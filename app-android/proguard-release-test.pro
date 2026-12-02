@@ -236,6 +236,7 @@
     public void setSelectedProfile*(org.oms.signer.session.WalletEnrollmentResult);
 }
 -keep,allowobfuscation interface org.oms.signer.session.CardIdentityStorage { *; }
+-keep,allowobfuscation interface org.oms.signer.session.CardIdentityCrypto { *; }
 -keep,allowobfuscation class org.oms.signer.session.AndroidCardIdentityCrypto { public <init>(); }
 -keep,allowobfuscation class org.oms.signer.session.EncryptedCardIdentityStorage {
     public <init>(org.oms.signer.session.RegistryFile, org.oms.signer.session.CardIdentityCrypto);

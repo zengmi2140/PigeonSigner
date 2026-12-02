@@ -36,13 +36,13 @@ fun checkReviewUi(test: Instrumentation) {
                 }
                 ui.seek("审核交易")
                 if (review.feeVerified) {
-                    ui.seek("手续费 ${review.feeSatFormatted} sats · ${review.feeRate} sat/vB")
+                    ui.seek("${review.feeSatFormatted} sats · ${review.feeRate} sat/vB")
                 } else {
                     ui.seek("对外付款合计（不含手续费）")
-                    ui.seek("未核验手续费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB · 请勿重复签名")
-                    ui.click("为什么会出现此提示？")
+                    ui.seek("申报矿工费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB")
+                    ui.click("关于未核验手续费")
                     ui.seek("交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。")
-                    ui.click("为什么会出现此提示？")
+                    ui.click("关于未核验手续费")
                 }
                 if (review.lockTime != 0u) ui.seek("时间锁 (nLockTime)：${review.lockTime}")
                 for (warning in review.warnings) when (warning.code) {
@@ -55,10 +55,11 @@ fun checkReviewUi(test: Instrumentation) {
                     else -> ui.seek(warning.message)
                 }
                 for((number,payment) in review.payments.withIndex()) {
-                    ui.seek("收款方 ${number+1}");ui.seek("输出 #${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
+                    ui.seek("收款方 ${number+1}");ui.seek("外部地址 · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
+                            ui.seek("逐字符核对付款输出 ${payment.output}")
                             val beforeDetail = confirmationEnabled()
                             ui.click("逐字符核对付款输出 ${payment.output}")
                             ui.await{host.state.value.page==HostPage.ADDRESS_DETAIL}
@@ -84,7 +85,7 @@ fun checkReviewUi(test: Instrumentation) {
                 for (change in review.change) {
                     ui.seek(change.address)
                     ui.seek("${change.amountBtc} BTC")
-                    ui.seek("输出 #${change.output} · 已由本钱包描述符验证")
+                    ui.seek("找零 · 退回本钱包")
                     ui.click("逐字符核对找零输出 ${change.output}")
                     ui.await { host.state.value.page == HostPage.ADDRESS_DETAIL }
                     ui.seek(change.address)

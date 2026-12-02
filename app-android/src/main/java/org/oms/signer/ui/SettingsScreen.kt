@@ -11,10 +11,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +83,7 @@ internal enum class SettingsPage(val title: String) {
         when (page) {
             SettingsPage.ROOT -> {
                 GroupLabel("安全与偏好")
-                SubtleCard(spacing = 0.dp) {
+                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     val passwordProtected = walletProfileState?.passwordProtectionEnabled == true
                     PreferenceRow(
                         icon = IconKind.LOCK,
@@ -104,8 +107,9 @@ internal enum class SettingsPage(val title: String) {
                     Hairline(46.dp)
                     PreferenceRow(icon = IconKind.NETWORK, title = "比特币网络") {
                         Row(
-                            Modifier.clip(AppShape.Pill).background(Soft).padding(3.dp),
+                            Modifier.clip(AppShape.Pill).background(NeutralBg).padding(3.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             NetworkSegment(
                                 "主网",
@@ -117,7 +121,7 @@ internal enum class SettingsPage(val title: String) {
                             NetworkSegment(
                                 "Signet",
                                 homeNetwork == AppNetwork.SIGNET,
-                                SignetOchre,
+                                WarningAccent,
                                 canSwitchNetwork,
                                 compact = true,
                             ) { onSelectHomeNetwork(AppNetwork.SIGNET) }
@@ -130,9 +134,8 @@ internal enum class SettingsPage(val title: String) {
                 if (walletProfileState?.authenticationUnavailable == true) {
                     Tiny("系统认证暂不可用，请重试。")
                 }
-                Spacer(Modifier.height(4.dp))
                 GroupLabel("帮助与关于")
-                SubtleCard(spacing = 0.dp) {
+                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     PreferenceRow(
                         icon = IconKind.LIST,
                         title = "使用指南",
@@ -141,7 +144,7 @@ internal enum class SettingsPage(val title: String) {
                     )
                     Hairline(46.dp)
                     PreferenceRow(
-                        icon = IconKind.WARNING,
+                        icon = IconKind.ALERT_CIRCLE,
                         title = "安全说明",
                         subtitle = "设备要求、备份保管与风险责任",
                         onClick = { open(SettingsPage.SAFETY) },
@@ -163,7 +166,7 @@ internal enum class SettingsPage(val title: String) {
                     Triple("3", "二维码传递数据", "先导出账户二维码至观察钱包，再扫码审核交易并贴卡签名。"),
                     Triple("4", "妥善保管纸质备份", "日常签名私钥始终留在硬件卡内；请将助记词与多签配置抄在纸上分开保管。"),
                 )
-                SubtleCard(spacing = 0.dp) {
+                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     steps.forEachIndexed { index, (number, title, body) ->
                         if (index > 0) Hairline(34.dp)
                         Row(
@@ -175,13 +178,12 @@ internal enum class SettingsPage(val title: String) {
                                 "$number.",
                                 Modifier.width(22.dp).padding(top = 1.dp),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = AppText.Body.copy(fontWeight = FontWeight.Bold),
                                 color = DeepInk,
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                                Text(body, fontSize = 12.sp, lineHeight = 18.sp, color = TextSecondary)
+                                Text(title, style = AppText.BodyStrong, color = DeepInk)
+                                Text(body, style = AppText.Secondary, color = TextSecondary)
                             }
                         }
                     }
@@ -217,20 +219,20 @@ internal enum class SettingsPage(val title: String) {
                         Sub("与观察钱包配合使用，通过二维码离线传递账户与交易。", center = true)
                     }
                 }
-                SubtleCard {
+                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     KeyValue("版本", version, mono = false)
-                    Divider()
+                    Hairline()
                     KeyValue("开源许可", "MIT / Apache-2.0", mono = false)
                 }
                 SubtleCard {
-                    Text("安装包签名证书指纹（SHA-256）", fontSize = 12.sp, color = TextTertiary)
+                    Text("安装包签名证书指纹（SHA-256）", style = AppText.Secondary, color = TextTertiary)
                     CertificateFingerprint(certFingerprint)
                 }
-                SubtleCard(spacing = 0.dp) {
+                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     PreferenceRow(
                         icon = IconKind.LIST,
                         title = "开源许可",
-                        subtitle = "查看随应用提供的第三方组件与品牌声明",
+                        subtitle = "查看第三方组件与品牌标志声明",
                         onClick = { open(SettingsPage.LICENSES) },
                     )
                 }
@@ -244,8 +246,7 @@ internal enum class SettingsPage(val title: String) {
     Text(
         text,
         Modifier.fillMaxWidth().padding(start = 4.dp),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
+        style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
         color = TextTertiary,
     )
 }
@@ -279,8 +280,8 @@ internal enum class SettingsPage(val title: String) {
             Icon(icon, if (brand) Color.White else DeepInk, size = if (brand) 34.dp else 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-            subtitle?.let { Text(it, fontSize = 11.sp, lineHeight = 15.sp, color = TextTertiary) }
+            Text(title, style = AppText.BodyStrong, color = DeepInk)
+            subtitle?.let { Text(it, style = AppText.Caption, color = TextTertiary) }
         }
         trailing()
     }
@@ -289,16 +290,15 @@ internal enum class SettingsPage(val title: String) {
 @Composable private fun LanguagePreferenceRow() {
     var open by remember { mutableStateOf(false) }
     Box {
-        PreferenceRow(icon = IconKind.GLOBE, title = "界面语言") {
+        PreferenceRow(icon = IconKind.GLOBE, title = "界面语言", onClick = { open = !open }) {
             Box(
                 Modifier.clip(AppShape.Control)
-                    .clickable(role = Role.Button) { open = !open }
                     .background(IconWellBg)
                     .border(1.dp, Hair, AppShape.Control)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("简体中文", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                    Text("简体中文", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
                     Box(Modifier.rotate(if (open) 180f else 0f)) {
                         Icon(IconKind.CHEVRON_DOWN, TextTertiary, size = 14.dp)
                     }
@@ -311,18 +311,18 @@ internal enum class SettingsPage(val title: String) {
             modifier = Modifier.background(SurfaceWhite),
         ) {
             DropdownMenuItem(
-                text = { Text("简体中文", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue) },
+                text = { Text("简体中文", style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = BrandBlue) },
                 trailingIcon = { Icon(IconKind.CHECK, BrandBlue, size = 16.dp) },
+                modifier = Modifier.background(InfoBg),
                 onClick = { open = false },
             )
             DropdownMenuItem(
-                text = { Text("English", fontSize = 13.sp, color = TextTertiary) },
+                text = { Text("English", style = AppText.Body, color = TextTertiary) },
                 trailingIcon = {
                     Text(
                         "即将支持",
-                        Modifier.clip(AppShape.Pill).background(Soft).padding(horizontal = 7.dp, vertical = 2.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                        style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
                         color = TextTertiary,
                     )
                 },
@@ -338,7 +338,7 @@ internal enum class SettingsPage(val title: String) {
         Modifier.fillMaxWidth().clip(AppShape.Small).background(IconWellBg).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (fingerprint == null) {
-            Text("未能读取签名证书", fontSize = 12.sp, color = TextTertiary)
+            Text("未能读取签名证书", style = AppText.Secondary, color = TextTertiary)
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (row in fingerprint.chunked(16)) {
@@ -348,8 +348,7 @@ internal enum class SettingsPage(val title: String) {
                                 group,
                                 Modifier.weight(1f),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
                                 color = DeepInk,
                                 textAlign = TextAlign.Center,
                             )
@@ -398,42 +397,52 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         LicenseRead(sections, incomplete)
     }
     if (read.incomplete) HintCard("部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。", kind = HintKind.WARNING)
-    Sub("点选组件查看随应用提供的完整许可与声明。")
-    var expanded by remember { mutableStateOf<Int?>(null) }
     read.sections.forEachIndexed { index, section ->
         val items = remember(section.owners) { section.owners.split(" / ") }
         val primaryTitle = remember(items) {
             if (items.size <= 2) section.owners else "${items[0]} 等 ${items.size} 个组件"
         }
-        val subtitle = if (expanded == index) "收起声明" else "查看声明"
-        SubtleCard {
-            PreferenceRow(
-                icon = IconKind.LIST,
-                title = primaryTitle,
-                subtitle = subtitle,
-                onClick = { expanded = if (expanded == index) null else index },
-            )
-            if (items.size > 2 && expanded != index) {
-                Tiny(section.owners)
+        var open by remember(section.owners) { mutableStateOf(index == 0) }
+        SubtleCard(
+            spacing = 6.dp,
+            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 4.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clip(AppShape.Control).clickable(role = Role.Button) { open = !open }
+                    .semantics {
+                        contentDescription = primaryTitle
+                        stateDescription = if (open) "已展开" else "已收起"
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    primaryTitle,
+                    Modifier.weight(1f),
+                    style = AppText.Body.copy(fontWeight = FontWeight.SemiBold),
+                    color = DeepInk,
+                )
+                DisclosureChevron(open)
             }
-            if (expanded == index) {
-                if (items.size > 2) {
-                    Tiny("适用组件：${section.owners}")
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(AppShape.Small)
-                        .background(IconWellBg)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        section.text.trim(),
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TextPrimary,
-                    )
+            if (open) {
+                Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (items.size > 2) {
+                        Tiny("适用组件：${section.owners}")
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(AppShape.Small)
+                            .background(IconWellBg)
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            section.text.trim(),
+                            style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
+                            color = TextPrimary,
+                        )
+                    }
                 }
             }
         }
@@ -491,7 +500,7 @@ internal val safetyTopics = listOf(
         paragraphs = listOf(
             "本应用目前不验证卡片的出厂证书或来源。成功读取卡片、显示指纹或核对本次使用内身份一致，都不代表已经认证卡片为正品。",
             "首次发送 PIN 时，存在被近距离主动攻击者截获的风险；当前卡片通道响应也缺少完整性认证。请使用来源可信、型号及版本受支持的卡片，并在可信环境中操作。",
-            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若本机「我的卡片」已保存的 Keycard 发生 PIN 锁定且你保留了 12 位 PUK 解锁码，可前往「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
+            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若本机「我的卡片」已保存的 Keycard 发生 PIN 锁定且你保留了 12 位 PUK，可前往「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
             "初始化与重置卡片：初始化会修改卡片状态；重置卡片会清除卡片中的钱包和相关设置。请在执行前确认目标卡片，并确保已有可用备份。",
             "重置卡片不能找回资金。如果清除了唯一可用的密钥且没有完整备份，对应资金可能永久无法使用。",
             "写卡或重置过程中发生中断时，操作可能已经生效。取消流程、退出应用或移开卡片，不能撤销卡片上已经执行的命令。结果未知时，请保留备份并按应用提示核实状态，不要盲目重复写入或清除。",
@@ -549,9 +558,9 @@ private fun apkSigningSha256(context: android.content.Context): String? = runCat
         colors = SwitchDefaults.colors(
             checkedThumbColor = SurfaceWhite,
             checkedTrackColor = BrandBlue,
-            uncheckedThumbColor = DeepInk,
-            uncheckedTrackColor = Soft,
-            uncheckedBorderColor = Line,
+            uncheckedThumbColor = SurfaceWhite,
+            uncheckedTrackColor = Line,
+            uncheckedBorderColor = Color.Transparent,
         ),
     )
 }

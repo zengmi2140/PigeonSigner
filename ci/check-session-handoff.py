@@ -76,7 +76,7 @@ def open_card_tools_if_needed():
 def start_card_init_session():
     open_card_tools_if_needed()
     click("初始化新卡，贴卡识别，设置身份、PIN 并写入钱包")
-    click("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
+    click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("初始化卡片"), "card-init page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 
@@ -84,7 +84,7 @@ def start_card_init_session():
 def start_card_reset_session():
     open_card_tools_if_needed()
     click("重置卡片，清空卡内钱包与 PIN，恢复未设置状态")
-    click("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
+    click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("重置卡片"), "card-reset page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 

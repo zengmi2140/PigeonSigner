@@ -45,7 +45,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    ui.seek("观察钱包无法识别？切换备用格式与调节速度");ui.onScreen("账户二维码")
+    ui.seek("切换导出格式与速度");ui.onScreen("账户二维码")
     val account=checkNotNull(host.state.value.accountExport)
     check(account.text==golden(0).text && account.accountType==kind && account.purpose==purpose.toUInt() && account.depth==3.toUByte())
     val cbor=accountCbor(account)
@@ -55,8 +55,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("account_cbor",android.util.Base64.encodeToString(cbor,android.util.Base64.NO_WRAP))
     })
     UiSnapshots.capture(test,"issue69-$name-account-ur")
-    ui.click("观察钱包无法识别？切换备用格式与调节速度")
-    ui.click("单张文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
+    ui.click("切换导出格式与速度")
+    ui.click("静态文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}

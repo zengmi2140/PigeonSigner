@@ -52,12 +52,12 @@ internal fun SessionController.rebuildCardRegistryImpl() {
                 requireNotNull(keycardRegistry).reset()
                 showKeycardRegistry()
             } catch (_: Exception) {
-                updateCardRegistry { it.copy(error = "无法重建卡片清单，请检查设备存储后重试。") }
+                updateCardRegistry { it.copy(error = "无法重建「我的卡片」记录，请检查设备存储后重试。") }
             }
         }
     }
     if (cardRegistryProtected) deviceAuthenticator.authenticate(
-        "重建卡片清单", "请验证锁屏凭据后重建这台手机的卡片记录。", rebuild,
+        "重建「我的卡片」记录", "请验证锁屏凭据后重建这台手机的卡片记录。", rebuild,
     ) else rebuild(DeviceAuthResult.AUTHENTICATED)
 }
 

@@ -44,7 +44,7 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     tapManageCard(test, ui, host, platform, pinSet = false, hasWallet = false)
     ui.click("设置 PIN / PUK")
     ui.await { host.state.value.page == HostPage.KEYCARD_CREDENTIALS && host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WARNING }
-    ui.seek("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。")
+    ui.seek("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK，本机不会保存。")
     ui.click("关于 PIN / PUK 传输")
     ui.seek("凭据仅在已核验卡片身份的加密连接中发送，身份不符的卡片收不到任何凭据。")
     ui.seek("卡片已有 PIN 时不会发送凭据，也不会覆盖。")

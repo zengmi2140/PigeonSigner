@@ -43,7 +43,7 @@ import org.oms.signer.session.SessionController
                 inputPrompt = {
                     CardActionTitle(pinTitle, center = true)
                     Sub(
-                        if (first) "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK 解锁码，请备好纸笔。"
+                        if (first) "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK，请备好纸笔。"
                         else "再次输入刚才的 6 位 PIN；连续错 3 次锁卡后需用 PUK 解锁。",
                         center = true,
                     )
@@ -107,7 +107,7 @@ import org.oms.signer.session.SessionController
                 when (view.stage) {
                     KeycardCredentialStage.WARNING -> {
                         Title("设置卡片 PIN / PUK", center = true)
-                        Sub("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。", center = true)
+                        Sub("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK，本机不会保存。", center = true)
                         Disclosure(
                             "关于 PIN / PUK 传输",
                             listOf(

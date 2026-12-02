@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-import subprocess,time,xml.etree.ElementTree as E,re,json
+import os,subprocess,time,xml.etree.ElementTree as E,re,json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from android_device_config import application_ids
 
-a=['adb','-d']
+serial=os.environ.get('OMS_ADB_SERIAL')
+a=['adb','-s',serial] if serial else ['adb','-d']
 application_id, _ = application_ids()
 MAIN_ACTIVITY = 'org.oms.signer.MainActivity'
 def sh(*args):return subprocess.check_output(a+list(args),text=True)
@@ -52,7 +53,7 @@ sh('shell','am','start','-W','-n',application_id+'/'+MAIN_ACTIVITY)
 if find(snap(),'用前须知') is not None: ack()
 click('卡片工具，管理已存卡片、初始化新卡与重置卡片')
 click('初始化新卡，贴卡识别，设置身份、PIN 并写入钱包')
-click('Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1')
+click('Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件')
 main=pid(application_id)
 for _ in range(40):
  old=pid(application_id+':session')
@@ -68,7 +69,7 @@ assert pid(application_id)==main,'home process changed'
 r=wait_for(lambda r:find(r,'卡片工具') is not None and find(r,'初始化新卡，贴卡识别，设置身份、PIN 并写入钱包') is not None,'did not return to card tools')
 assert find(r,'用前须知') is None
 click('初始化新卡，贴卡识别，设置身份、PIN 并写入钱包')
-click('Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1')
+click('Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件')
 r=wait_for(lambda r:find(r,'初始化卡片') is not None,'missing card init after reentry')
 click('返回')
 for _ in range(40):

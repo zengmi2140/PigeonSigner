@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -73,15 +74,15 @@ internal fun accountTypeName(kind: AccountType) = when(kind) {
 }
 
 private fun accountTypeHint(kind: AccountType, network: AppNetwork): String = when (kind) {
-    AccountType.P2WPKH -> "${if (network == AppNetwork.BITCOIN) "bc1q..." else "tb1q..."} 开头 · 手续费低，主流钱包默认（推荐）"
-    AccountType.P2TR -> "${if (network == AppNetwork.BITCOIN) "bc1p..." else "tb1p..."} 开头 · 新一代格式，多输入验证更强"
-    AccountType.P2SH_P2WPKH -> "${if (network == AppNetwork.BITCOIN) "3..." else "2..."} 开头 · 兼容较早期的钱包软件"
-    AccountType.P2PKH -> "${if (network == AppNetwork.BITCOIN) "1..." else "m/n..."} 开头 · 早期格式，仅在旧钱包要求时使用"
+    AccountType.P2WPKH -> "${if (network == AppNetwork.BITCOIN) "bc1q" else "tb1q"} 开头，手续费低，主流默认格式"
+    AccountType.P2TR -> "${if (network == AppNetwork.BITCOIN) "bc1p" else "tb1p"} 开头，新一代格式，多输入核验更强"
+    AccountType.P2SH_P2WPKH -> "${if (network == AppNetwork.BITCOIN) "3" else "2"} 开头，兼容早期观察钱包"
+    AccountType.P2PKH -> "${if (network == AppNetwork.BITCOIN) "1" else "m/n"} 开头，仅在旧钱包要求时使用"
     AccountType.P2WSH -> {
         val coinType = if (network == AppNetwork.BITCOIN) 0 else 1
-        "${if (network == AppNetwork.BITCOIN) "bc1q..." else "tb1q..."} 开头 · 主流多签格式（m/48h/${coinType}h）"
+        "${if (network == AppNetwork.BITCOIN) "bc1q" else "tb1q"} 开头，主流多签格式（m/48h/${coinType}h）"
     }
-    AccountType.P2SH_P2WSH -> "3.../2... 开头 · 兼容嵌套隔离见证多签"
+    AccountType.P2SH_P2WSH -> "${if (network == AppNetwork.BITCOIN) "3" else "2"} 开头，兼容嵌套隔离见证多签"
     AccountType.P2SH_MULTISIG -> "早期传统多签格式（m/45h）"
 }
 
@@ -91,25 +92,36 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val wallet = state.wallet ?: return
     val policyRequired = wallet.accountType.isMultisig && wallet.descriptor.isEmpty()
     if (state.enrollingWallet) {
+        val enrollSource = cardSessionLabel(session.selectedCardModel)
         Page(foot = {
             if (state.enrollmentAccount != null || wallet.accountType.isMultisig) {
-                Primary("保存钱包并继续", enabled = !state.busy, onClick = session::saveWalletEnrollment)
+                Primary(
+                    if (policyRequired) "保存钱包并继续" else "保存钱包",
+                    enabled = !state.busy,
+                    onClick = session::saveWalletEnrollment,
+                )
             }
             Ghost("仅本次临时使用", enabled = !state.busy, onClick = session::keepWalletTemporary)
         }) {
-            Title(if (policyRequired) "核对多签账户" else "核对钱包账户", center = true)
-            SubtleCard {
+            state.fingerprint?.takeIf { it.isNotEmpty() }?.let { fp ->
+                FingerprintBadgeCard(fp, sourceLabel = enrollSource)
+            } ?: Title(if (policyRequired) "核对多签账户" else "核对钱包账户", center = true)
+            SubtleCard(spacing = 0.dp) {
                 KeyValue("网络", walletNetworkLabel(wallet.network), mono = false)
+                Hairline()
                 KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
+                Hairline()
                 KeyValue("钱包指纹", spacedFingerprint(state.fingerprint.orEmpty()))
+                Hairline()
                 KeyValue("派生路径", wallet.path)
-                val xpub = state.enrollmentAccount?.accountXpub ?: state.walletXpub
-                xpub?.let { StackedMonoValue("账户 xpub", it) }
-                if (!policyRequired && state.cardSession.matchedRecord == null) {
-                    state.receiveAddress?.let { address ->
-                        StackedMonoValue("收款地址 0", address)
-                        Tiny("钱包归属尚未核验；请与观察钱包或备份记录对照。", center = true)
-                    }
+            }
+            val xpub = state.enrollmentAccount?.accountXpub ?: state.walletXpub
+            val firstAddress = if (!policyRequired && state.cardSession.matchedRecord == null) state.receiveAddress else null
+            if (xpub != null || firstAddress != null) {
+                SubtleCard(spacing = 8.dp) {
+                    xpub?.let { StackedMonoValue("账户 xpub", it) }
+                    if (xpub != null && firstAddress != null) Hairline()
+                    firstAddress?.let { StackedMonoValue("收款地址 0", it) }
                 }
             }
             if (policyRequired) {
@@ -119,8 +131,8 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         return
     }
     var showRisk by remember(wallet) { mutableStateOf(false) }
-    var showAccountDetails by remember(wallet) { mutableStateOf(false) }
     var showPolicyDetails by remember(wallet) { mutableStateOf(false) }
+    var pendingAddressNotice by remember(wallet) { mutableStateOf(false) }
     val configuredPolicy = remember(wallet.descriptor, wallet.network) {
         if (wallet.accountType.isMultisig && !policyRequired) {
             runCatching { inspectMultisig(wallet.network, wallet.descriptor, byteArrayOf()) }.getOrNull()
@@ -128,21 +140,21 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     }
     val sourceLabel = cardSessionLabel(session.selectedCardModel)
     Page(foot = {
-        Primary("扫描交易", enabled = !state.busy) {
+        Primary("扫描交易", enabled = !state.busy, icon = IconKind.QR) {
             if (policyRequired) showRisk = true else session.showPsbtScanner()
         }
     }) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xfffaf3e3))
+                .clip(AppShape.Large)
+                .background(WarningBg)
                 .drawBehind {
                     drawRoundRect(
-                        color = Color(0xffc49348),
-                        cornerRadius = CornerRadius(16.dp.toPx()),
+                        color = Color(0xffd97706),
+                        cornerRadius = CornerRadius(20.dp.toPx()),
                         style = Stroke(
-                            width = 1.3.dp.toPx(),
+                            width = 1.5.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
                         ),
                     )
@@ -156,15 +168,15 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 StatusBadge(
-                    "临时 · 离开即清空",
-                    color = SignetOchre,
-                    backgroundColor = SignetBg,
-                    borderColor = Color(0xffe5c896),
+                    if (policyRequired) "临时 · 待导入配置" else "临时 · 离开即清空",
+                    color = WarningAccent,
+                    backgroundColor = Color(0xfffef3c7),
+                    borderColor = Color(0xfffde68a),
                 )
                 Text(
                     sourceLabel,
                     color = TextSecondary,
-                    fontSize = 12.sp,
+                    style = AppText.Caption,
                     textAlign = TextAlign.End,
                 )
             }
@@ -179,29 +191,14 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 color = TextSecondary,
                 style = AppText.Secondary,
             )
-            if (wallet.accountType.isMultisig) {
-                Text(
-                    if (policyRequired) "尚未导入多签配置，暂无法完整验证找零与归属" else "多签钱包配置已验证",
-                    color = if (policyRequired) SignetOchre else OfflineGreen,
-                    style = AppText.Secondary,
-                )
-            }
-            Divider()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xfffde68a)))
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                    .clickable(role = Role.Button) { showAccountDetails = !showAccountDetails },
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("账户详情", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
-                    Icon(if (showAccountDetails) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, DeepInk, size = 14.dp)
-                }
-                Text(wallet.path, fontFamily = FontFamily.Monospace, style = AppText.Caption, color = TextSecondary)
-            }
-            if (showAccountDetails) {
-                val xpub = state.walletXpub ?: state.accountExport?.xpub
-                if (xpub != null) StackedMonoValue("账户 xpub", xpub)
+                Text("派生路径", style = AppText.Secondary, color = TextSecondary)
+                Text(wallet.path, fontFamily = FontFamily.Monospace, style = AppText.Secondary, color = DeepInk)
             }
         }
         SubtleCard {
@@ -213,28 +210,34 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                     enabled = !state.busy,
                     onClick = session::showAccountQr,
                 )
-                Divider()
+                Hairline(46.dp)
                 ListRow(
                     IconKind.SCAN,
                     "导入多签配置",
-                    "扫描并确认多签钱包完整配置",
+                    "扫描观察钱包导出的 BSMS / 描述符",
                     enabled = !state.busy,
                     onClick = session::showMultisigScanner,
                 )
-                Divider()
-                ListRow(IconKind.LIST, "收款地址", "导入多签配置后可查看与核验", enabled = false, onClick = {})
+                Hairline(46.dp)
+                ListRow(
+                    IconKind.LIST,
+                    "收款地址",
+                    "导入多签配置后可查看与核验",
+                    enabled = !state.busy,
+                    onClick = { pendingAddressNotice = !pendingAddressNotice },
+                )
             } else {
                 ListRow(IconKind.LIST, "收款地址", "查看收款与找零地址，或扫码核验属于本钱包", enabled = !state.busy, onClick = session::showAddress)
-                Divider()
+                Hairline(46.dp)
                 ListRow(
                     IconKind.QR,
-                    if (wallet.accountType.isMultisig) "导出多签公钥" else "导出账户",
-                    if (wallet.accountType.isMultisig) "出示二维码，在观察钱包组建多签钱包" else "出示二维码，连接到 Sparrow、BlueWallet 等观察钱包",
+                    "导出账户",
+                    "出示二维码连接观察钱包",
                     enabled = !state.busy,
                     onClick = session::showAccountQr,
                 )
                 if (wallet.accountType.isMultisig && !state.savedProfile) {
-                    Divider()
+                    Hairline(46.dp)
                     ListRow(
                         IconKind.SETTINGS,
                         "多签配置",
@@ -243,14 +246,15 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                         onClick = { showPolicyDetails = !showPolicyDetails },
                     )
                     if (showPolicyDetails) {
-                        Divider()
+                        Hairline()
                         if (configuredPolicy == null) {
                             HintCard("无法读取已确认的多签配置。", kind = HintKind.DANGER)
                         } else {
                             MultisigPolicyReviewContent(
                                 imported = configuredPolicy,
                                 network = wallet.network,
-                                intro = "这是本次会话已确认的多签策略。请按独立备份核对共同签名者与账户公钥。",
+                                showNetworkRow = false,
+                                localLabel = "本机 · $sourceLabel",
                                 isLocal = { cosigner ->
                                     isLocalCosigner(
                                         cosigner = cosigner,
@@ -263,7 +267,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                         }
                     }
                 } else if (!wallet.accountType.isMultisig && !state.savedProfile) {
-                    Divider()
+                    Hairline(46.dp)
                     ListRow(
                         IconKind.SETTINGS,
                         "账户设置",
@@ -274,12 +278,24 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 }
             }
         }
+        if (policyRequired && !state.savedProfile && pendingAddressNotice) {
+            HintCard(
+                "需先导入多签配置：在收齐其他共同签名者之前，无法单独派生多签收款地址。",
+                kind = HintKind.WARNING,
+            ) {
+                Spacer(Modifier.height(6.dp))
+                Ghost("扫码导入多签配置", enabled = !state.busy) {
+                    pendingAddressNotice = false
+                    session.showMultisigScanner()
+                }
+            }
+        }
         if (!state.savedProfile && state.cardSession.identityKey != null) {
             SubtleCard {
                 ListRow(
                     IconKind.CARD,
                     "保存到我的钱包",
-                    if (policyRequired) "先保存待配置钱包，下次免贴卡继续导入配置" else "保存后，下次无需贴卡即可查看地址并扫码审单",
+                    if (policyRequired) "先保存待配置钱包，下次免贴卡继续导入配置" else "保存后，下次无需贴卡即可审核交易",
                     enabled = !state.busy,
                     onClick = session::saveTemporaryCardToMyWallets,
                 )
@@ -319,12 +335,11 @@ private fun spacedFingerprint(value: String): String =
     var account by remember(initialAccount) { mutableStateOf(initialAccount) }
     var kind by remember(initialType) { mutableStateOf(initialType) }
     var multisig by remember(initialType) { mutableStateOf(initialType.isMultisig) }
-    var showAccountIndex by remember(initialAccount) { mutableStateOf(initialAccount != 0u) }
     val legacy = kind == AccountType.P2SH_MULTISIG
     val selectedAccount = if (legacy) 0u else account
     val changed = selectedAccount != initialAccount || kind != initialType
     val fromCardTap = state.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
-    Page(spacing = 8.dp, head = if (fromCardTap) ({ CardTapStepProgress(2) }) else null, foot = {
+    Page(spacing = 10.dp, head = if (fromCardTap) ({ CardTapStepProgress(2) }) else null, foot = {
         Primary(if (firstSelection) "继续" else if (changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
@@ -336,87 +351,72 @@ private fun spacedFingerprint(value: String): String =
                     kind = if (selected) AccountType.P2WSH else AccountType.P2WPKH
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
         if (fixed != null) Sub("按已扫描的多签配置读取账户 #$fixed。")
-        else Sub("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
         if (!firstSelection && wallet != null) {
-            Spacer(Modifier.height(8.dp))
-            SubtleCard {
+            SubtleCard(spacing = 0.dp) {
                 SummaryValue("网络", networkName(wallet.network), mono = false)
+                Hairline()
                 SummaryValue("地址类型", accountTypeName(wallet.accountType), mono = false)
+                Hairline()
                 SummaryValue("派生路径", wallet.path)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Label("地址类型")
+        Text("地址类型", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = TextTertiary)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             types.filter { it.isMultisig == multisig }.forEach { option ->
                 val selected = kind == option
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 62.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) SurfaceWhite else Color.Transparent)
-                        .then(if (selected) Modifier.border(1.dp, Color(0xffb4c9e8), RoundedCornerShape(12.dp)) else Modifier)
+                        .clip(AppShape.Inset)
+                        .background(SurfaceWhite)
+                        .border(if (selected) 1.5.dp else 1.dp, if (selected) BrandBlue else Hair, AppShape.Inset)
                         .selectable(selected, enabled = !state.busy, role = Role.RadioButton) { kind = option }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    RadioButton(selected = selected, onClick = null, enabled = !state.busy,
-                        colors = RadioButtonDefaults.colors(selectedColor = TextPrimary))
+                    RadioButton(
+                        selected = selected,
+                        onClick = null,
+                        enabled = !state.busy,
+                        colors = RadioButtonDefaults.colors(selectedColor = BrandBlue, unselectedColor = Line),
+                    )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(accountTypeName(option), color = TextPrimary, style = if (selected) AppText.BodyStrong else AppText.Body)
+                        Text(accountTypeName(option), color = DeepInk, style = AppText.BodyStrong)
                         Tiny(accountTypeHint(option, network))
                     }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
         if (fixed != null) KeyValue("账户编号", "#$fixed", mono = false)
         else if (legacy) Tiny("传统多签固定使用 m/45h。") else {
             SubtleCard {
                 Row(
-                    Modifier.fillMaxWidth()
-                        .clickable(enabled = !state.busy) { showAccountIndex = !showAccountIndex }
-                        .padding(vertical = 2.dp),
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("账户编号：#$account", style = AppText.BodyStrong, color = DeepInk)
-                        Tiny(if (account == 0u) "默认账户 #0（绝大多数钱包使用此项）" else "需与电脑观察钱包中的账户编号一致")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (showAccountIndex) "收起" else "修改", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = BrandBlue)
-                        Icon(if (showAccountIndex) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, BrandBlue, size = 14.dp)
-                    }
-                }
-                if (showAccountIndex) {
-                    Divider()
+                    Text("账户编号", style = AppText.BodyStrong, color = DeepInk)
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         StepButton("−", "账户编号减一", !state.busy && account > 0u) { account -= 1u }
                         Text(
-                            account.toString(),
-                            modifier = Modifier.width(120.dp),
+                            "#$account",
+                            modifier = Modifier.widthIn(min = 36.dp),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = AppText.BodyStrong,
                             textAlign = TextAlign.Center,
-                            color = TextPrimary,
+                            color = DeepInk,
                         )
                         StepButton("+", "账户编号加一", !state.busy && account < 0x7fffffffu) { account += 1u }
                     }
-                    Tiny("一般保持 0 即可；仅当你在电脑钱包建立了多个子账户时调整。", center = true)
                 }
             }
         }
         if (!firstSelection && wallet != null) {
-            Spacer(Modifier.height(6.dp))
             Tiny("卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 时无需重输。")
         }
     }
@@ -424,18 +424,17 @@ private fun spacedFingerprint(value: String): String =
 
 @Composable private fun SummaryValue(label: String, value: String, mono: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 14.sp, color = TextSecondary)
+        Text(label, style = AppText.Secondary, color = TextSecondary)
         Text(
             value,
             Modifier.weight(1f),
-            fontSize = 13.5.sp,
+            style = AppText.Secondary.copy(fontFamily = if (mono) FontFamily.Monospace else null),
             color = DeepInk,
             textAlign = TextAlign.End,
-            fontFamily = if (mono) FontFamily.Monospace else null,
         )
     }
 }
@@ -443,15 +442,14 @@ private fun spacedFingerprint(value: String): String =
 @Composable private fun StepButton(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) SurfaceWhite else Soft)
-            .border(1.dp, if (enabled) Line else Hair, RoundedCornerShape(12.dp))
+            .size(38.dp)
+            .clip(AppShape.Small)
+            .background(if (enabled) IconWellBg else Soft)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else Line)
+        Text(label, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else DisabledText)
     }
 }
 
@@ -510,28 +508,44 @@ internal fun SaveWalletProfile(
     BackHandler { if (!saving) onCancel() }
     Page(foot = {
         Primary(
-            if (saving) "正在保存" else "保存钱包",
+            when {
+                saving -> "正在保存"
+                result.account.accountType.isMultisig -> "保存并导出公钥"
+                else -> "保存钱包"
+            },
             enabled = !saving && validWalletName(name.trim()) &&
                 (!registrationRequired || records != null && normalizeCardLabel(cardLabel) != null),
         ) {
             onSave(name, cardLabel.takeIf { registrationRequired })
         }
-        Quiet("取消保存", enabled = !saving, onClick = onCancel)
+        Quiet("取消", enabled = !saving, onClick = onCancel)
     }) {
-        AppTextField(
-            value = name,
-            onValueChange = { value ->
-                if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value
-            },
-            label = "钱包名称",
-            maxLength = 32,
-            placeholder = defaultName,
-            enabled = !saving,
-        )
-        if (registrationRequired) {
-            CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
+        SubtleCard {
+            AppTextField(
+                value = name,
+                onValueChange = { value ->
+                    if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value
+                },
+                label = "钱包名称",
+                maxLength = 32,
+                placeholder = defaultName,
+                enabled = !saving,
+                filled = true,
+            )
         }
-        Tiny("取消保存不会影响卡片内的数据。", center = true)
+        if (registrationRequired) {
+            SubtleCard {
+                CardLabelField(
+                    value = cardLabel,
+                    onValueChange = { cardLabel = it },
+                    enabled = !saving,
+                    label = "卡片名称（首次保存实体卡）",
+                    placeholder = defaultLabel,
+                    hint = "用于在手机上区分不同实体卡，不修改卡片内部数据。",
+                    filled = true,
+                )
+            }
+        }
         if (registrationRequired && records == null) {
             HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
         }
@@ -571,14 +585,15 @@ internal fun SessionExitSheet(
     } }
     Page(foot = {
         if (!atEnd) Tiny("向下滚动核对全部签名者后解锁", center = true)
-        Primary("确认多签钱包", enabled = !state.busy && atEnd, onClick = session::confirmMultisig)
-        Ghost("返回扫描", enabled = !state.busy, onClick = session::returnToMultisigScanner)
+        Primary("保存多签配置", enabled = !state.busy && atEnd, onClick = session::confirmMultisig)
+        Quiet("返回钱包", enabled = !state.busy, onClick = session::returnToMultisigScanner)
     }) {
         if (imported != null) {
             MultisigPolicyReviewContent(
                 imported = imported,
                 network = wallet.network,
-                sessionOnlyNote = "校验和用于检错。确认后的配置仅用于本次使用。",
+                showNetworkRow = true,
+                localLabel = "本机 · ${cardSessionLabel(session.selectedCardModel)}",
                 isLocal = { cosigner ->
                     isLocalCosigner(
                         cosigner = cosigner,
@@ -589,13 +604,12 @@ internal fun SessionExitSheet(
                 },
             )
         } else {
-            Sub("请按每位共同签名者独立提供的信息核对门限、完整路径与账户 xpub。")
-            SubtleCard {
+            SubtleCard(spacing = 0.dp) {
                 KeyValue("网络", networkName(wallet.network), mono = false)
-                KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
+                Hairline()
+                KeyValue("地址格式", accountTypeName(wallet.accountType), mono = false)
             }
             CollapsibleRawMultisigDescriptor(preview.descriptor)
-            Tiny("校验和用于检错。确认后的配置仅用于本次使用。")
         }
     }
 }
@@ -638,14 +652,23 @@ internal fun SessionExitSheet(
     val lookup = state.addressBook.lookup
     val wallet = state.wallet
     val matched = lookup?.match != null
-    Page(foot = {
-        if (matched) {
-            Primary("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
-        } else {
-            Primary("重新扫描", enabled = !state.busy, onClick = session::showAddressScanner)
-            Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
-        }
-    }) {
+    val status = classifyAddressResult(
+        loading = lookup == null && state.busy,
+        invalid = lookup?.invalid == true,
+        failed = false,
+        match = lookup?.match,
+    )
+    Page(
+        centerBody = status == AddressResultStatus.INVALID || status == AddressResultStatus.FAILED,
+        foot = {
+            if (matched) {
+                Primary("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
+            } else {
+                Primary("重新扫描", enabled = !state.busy, onClick = session::showAddressScanner)
+                Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
+            }
+        },
+    ) {
         AddressVerificationResultContent(
             loading = lookup == null && state.busy,
             invalid = lookup?.invalid == true,

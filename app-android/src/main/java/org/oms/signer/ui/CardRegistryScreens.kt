@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,8 @@ import org.oms.signer.session.normalizeCardLabel
     enabled: Boolean = true,
     label: String = "卡片名称",
     placeholder: String = "例如：Satochip #1",
+    hint: String = "公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。",
+    filled: Boolean = false,
 ) {
     AppTextField(
         value = value,
@@ -67,8 +70,9 @@ import org.oms.signer.session.normalizeCardLabel
         maxLength = CARD_LABEL_MAX_LENGTH,
         placeholder = placeholder,
         enabled = enabled,
+        filled = filled,
     )
-    Tiny("公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。")
+    Tiny(hint)
 }
 
 @Composable internal fun CardRegistryScreen(
@@ -134,10 +138,15 @@ import org.oms.signer.session.normalizeCardLabel
             val visibleStrip = 56.dp + 39.dp * (scale - 1f)
             Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
                 records.forEachIndexed { index, record ->
+                    val itemScale = (1f - (records.size - 1 - index) * 0.024f).coerceAtLeast(0.88f)
                     HardwareCardFace(
                         record = record,
                         modifier = Modifier
                             .height(faceHeight)
+                            .graphicsLayer {
+                                scaleX = itemScale
+                                scaleY = itemScale
+                            }
                             .clickable(enabled = !state.busy, role = Role.Button) {
                                 session.showKeycardDetail(record.key, record.model)
                             },
@@ -296,13 +305,16 @@ import org.oms.signer.session.normalizeCardLabel
         }
 
         if (renaming) {
-            CardLabelField(
-                value = draftLabel,
-                onValueChange = { draftLabel = it },
-                enabled = !state.busy,
-                label = "修改卡片名称",
-                placeholder = record.displayName,
-            )
+            SubtleCard {
+                CardLabelField(
+                    value = draftLabel,
+                    onValueChange = { draftLabel = it },
+                    enabled = !state.busy,
+                    label = "修改卡片名称",
+                    placeholder = record.displayName,
+                    filled = true,
+                )
+            }
             Primary("保存", enabled = !state.busy && normalizeCardLabel(draftLabel) != null) {
                 session.renameKeycardRecord(draftLabel)
                 renaming = false
@@ -458,7 +470,7 @@ import org.oms.signer.session.normalizeCardLabel
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(if (danger) DangerBg else Soft),
+            Modifier.size(34.dp).clip(AppShape.Small).background(if (danger) DangerBg else IconWellBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, if (danger) DangerFg else if (enabled) DeepInk else TextSecondary, size = 18.dp)

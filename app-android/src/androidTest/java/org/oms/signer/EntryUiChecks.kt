@@ -50,7 +50,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     ui.seek("用前须知")
     ui.scrollToBottom("开始使用")
-    ui.click("查看完整使用风险与责任说明")
+    ui.click("查看完整使用风险与责任说明 ›")
     ui.seek("使用风险与责任说明")
     ui.seek("1 · 使用专用离线设备")
     UiSnapshots.capture(test, "u2-startup-details")

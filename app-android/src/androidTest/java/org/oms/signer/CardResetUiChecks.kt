@@ -103,8 +103,8 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.seek("贴卡示意：准备就绪，点击下方按钮开始贴卡")
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.seek("本次没有发送重置命令。")
-    ui.click("继续使用")
+    ui.seek("停止重置卡片？")
+    ui.click("继续重置")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     ui.click("贴卡识别")
     tapReset(test, ui, host, ResetUiChannel())

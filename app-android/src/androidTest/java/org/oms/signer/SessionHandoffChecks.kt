@@ -6,6 +6,14 @@ import android.os.Looper
 import android.os.Parcel
 import org.oms.signer.session.CardIdentityStorage
 
+private fun fails(block: () -> Unit): Boolean =
+    try {
+        block()
+        false
+    } catch (_: Throwable) {
+        true
+    }
+
 /** Binder contract is checked here; real process death is checked from the host script. */
 internal fun checkSessionHandoffBinder(): String {
     val handler = Handler(Looper.getMainLooper())
@@ -42,7 +50,7 @@ internal fun checkSessionHandoffBinder(): String {
         onDeath = {})
     check(registerSession(enrollment, SessionLifetime(handler) {}))
     check(readEnrollmentPolicy(enrollment) == "one use")
-    check(runCatching { readEnrollmentPolicy(enrollment) }.isFailure)
+    check(fails { readEnrollmentPolicy(enrollment) })
     enrollment.revoke()
 
     val profile = org.oms.signer.session.WalletEnrollmentResult(
@@ -51,14 +59,14 @@ internal fun checkSessionHandoffBinder(): String {
             "m/84h/1h/0h", "64D6B690",
             "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
         org.oms.signer.session.WalletSignerBinding(
-            "02" + "11".repeat(32),
+            "02" + "1111111111111111111111111111111111111111111111111111111111111111",
             org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
         ),
     )
     val selected = SessionHandoff(handler, enrollmentAction = SessionAction.PROFILE_CARD, profile = profile, onDeath = {})
     check(registerSession(selected, SessionLifetime(handler) {}))
     check(readSelectedProfile(selected) == profile)
-    check(runCatching { readSelectedProfile(selected) }.isFailure)
+    check(fails { readSelectedProfile(selected) })
     selected.revoke()
 
     val tempEnroll = org.oms.signer.session.WalletEnrollmentResult(
@@ -86,7 +94,7 @@ internal fun checkSessionHandoffBinder(): String {
             org.oms.signer.bindings.AppNetwork.SIGNET, org.oms.signer.bindings.AccountType.P2WPKH,
             "m/84h/1h/0h", "64D6B690",
             "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
-        org.oms.signer.session.WalletSignerBinding("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
+        org.oms.signer.session.WalletSignerBinding("02" + "1111111111111111111111111111111111111111111111111111111111111111", org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
         initializedCard = true,
     )
     val initEnroll = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD_INIT, onDeath = { })
@@ -128,24 +136,24 @@ private fun checkCardStorageHandoff(handler: Handler) {
         onDeath = {},
     )
     val client = SessionCardStorage(gateway)
-    check(runCatching { client.read() }.isFailure)
+    check(fails { client.read() })
     check(registerSession(gateway, SessionLifetime(handler) {}))
     check(client.read() == null)
     val record = byteArrayOf(3, 0, 0)
     client.write(record)
     check(checkNotNull(client.read()).contentEquals(record))
     foreground = false
-    check(runCatching { client.write(record) }.isFailure)
+    check(fails { client.write(record) })
     client.lock()
     foreground = true
-    check(runCatching { client.read() }.isFailure)
-    check(runCatching { client.reset(record) }.isFailure)
-    check(runCatching { client.unlock() }.isFailure)
+    check(fails { client.read() })
+    check(fails { client.reset(record) })
+    check(fails { client.unlock() })
     authenticated = true
     client.unlock()
     check(checkNotNull(client.read()).contentEquals(record))
     client.reset(record)
     check(client.read() == null)
     gateway.revoke()
-    check(runCatching { client.read() }.isFailure)
+    check(fails { client.read() })
 }

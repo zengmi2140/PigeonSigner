@@ -173,8 +173,8 @@ fun main() = runBlocking {
     }
 
     // Signed QR action labels and plain-Chinese summary behavior.
-    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("已扫码，返回钱包"))
-    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("已扫码，返回钱包", "已扫码，清空并离开"))
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("返回钱包"))
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("返回钱包", "清空并退出"))
     val singleOneProgress = SignProgress(1u, 1u, 1u, 1u)
     val singleOneText = org.oms.signer.ui.transaction.signedQrSummaryText(null, singleOneProgress)
     check(!singleOneText.contains("1 / 1") && !singleOneText.contains("1/1")) { "single-sig must hide redundant (1/1): $singleOneText" }
@@ -194,7 +194,7 @@ fun main() = runBlocking {
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
 
-    check(signingProgressText(3u, 12u) == "本机已验签 3 / 12 条")
+    check(signingProgressText(3u, 12u) == "已完成 3 / 12 条签名")
     check(multisigThresholdText(sampleReview.copy(thresholdMetAfterSigning = 1u), false) ==
         "本机签完后，预计 1 / 2 笔输入达到多签门限")
     check(multisigThresholdText(sampleReview.copy(thresholdMetAfterSigning = 1u), true) ==

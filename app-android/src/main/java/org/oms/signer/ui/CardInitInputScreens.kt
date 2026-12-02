@@ -303,16 +303,26 @@ internal class WordEntryControls(
 }
 
 @Composable internal fun Candidate(word: String, modifier: Modifier, description: String, enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = 44.dp).semantics { contentDescription = description },
-        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Line),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 42.dp).semantics { contentDescription = description },
+        shape = AppShape.Pill,
+        border = null,
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = InfoBg,
+            contentColor = BrandBlue,
+            disabledContainerColor = Soft,
+            disabledContentColor = DisabledText,
+        ),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
         // Draw a public dictionary label without putting the narrowed candidate in semantics.
         Canvas(Modifier.fillMaxWidth().height(22.dp)) {
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.rgb(0x22, 0x22, 0x22)
+                color = android.graphics.Color.rgb(0x1d, 0x4e, 0xd8)
                 textSize = 15.sp.toPx()
-                typeface = android.graphics.Typeface.MONOSPACE
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
                 textAlign = android.graphics.Paint.Align.CENTER
             }
             drawContext.canvas.nativeCanvas.drawText(word, size.width / 2,

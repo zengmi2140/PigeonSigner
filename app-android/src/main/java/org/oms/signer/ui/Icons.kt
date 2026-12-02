@@ -22,7 +22,7 @@ import org.oms.signer.R
 
 enum class IconKind {
     SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, WIFI_OFF, BLUETOOTH, LOCK, CARD, SEED, RESET,
-    CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, FORBIDDEN, PAUSE,
+    CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, ALERT_CIRCLE, FORBIDDEN, PAUSE,
     EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, PIGEON,
     SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, CLOCK, SPLIT_WINDOW, KEY,
 }
@@ -238,6 +238,11 @@ enum class IconKind {
                 drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
                 drawCircle(color, 0.9f * u, Offset(10 * u, 6.6f * u))
                 drawLine(color, Offset(10 * u, 9.4f * u), Offset(10 * u, 14.2f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.ALERT_CIRCLE -> {
+                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawLine(color, Offset(10 * u, 6.2f * u), Offset(10 * u, 10.8f * u), 1.7f * u, StrokeCap.Round)
+                drawCircle(color, 0.9f * u, Offset(10 * u, 13.8f * u))
             }
             IconKind.KEY -> {
                 drawCircle(color, 3.5f * u, Offset(6.5f * u, 10 * u), style = stroke)

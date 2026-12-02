@@ -166,25 +166,35 @@ class UiActions(private val test: Instrumentation) {
     }
 
     fun click(text:String) {
-        val started=SystemClock.elapsedRealtime()
         seek(text)
-        // Product action buttons drop clicks within 300ms of first composition (ACTION_COOLDOWN_NS).
-        val elapsed=SystemClock.elapsedRealtime()-started
-        if(elapsed<350)SystemClock.sleep(350-elapsed)
+        var clickableStarted = 0L
         val deadline=SystemClock.elapsedRealtime()+5000
         var lastState="missing"
         while(SystemClock.elapsedRealtime()<deadline) {
             test.waitForIdleSync()
             val currentRoot=root()
-            val target=clickableMatch(currentRoot,text) ?: find(currentRoot,text)
-            var node=target
+            var candidate=clickableMatch(currentRoot,text) ?: find(currentRoot,text)
+            while(candidate!=null && !(candidate.isClickable && candidate.isEnabled)) {
+                candidate=candidate.parent
+            }
+            if(candidate!=null) {
+                val now = SystemClock.elapsedRealtime()
+                if (clickableStarted == 0L) clickableStarted = now
+                // Product action buttons drop clicks within 300ms of first composition (ACTION_COOLDOWN_NS).
+                val remaining = 380L - (now - clickableStarted)
+                if (remaining > 0) {
+                    SystemClock.sleep(remaining)
+                    continue
+                }
+                if (candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    test.waitForIdleSync(); return
+                }
+            }
+            var node=find(currentRoot,text)
             val chain=StringBuilder()
             while(node!=null) {
                 if(chain.isNotEmpty())chain.append(" ^ ")
                 chain.append("${node.className}(clickable=${node.isClickable}, enabled=${node.isEnabled}, actions=${node.actionList})")
-                if(node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    test.waitForIdleSync();return
-                }
                 node=node.parent
             }
             lastState=chain.toString()

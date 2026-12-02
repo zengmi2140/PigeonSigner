@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,7 +113,7 @@ internal fun fullNetworkName(network: AppNetwork): String =
                     Text(
                         walletProfileAddressType(profile),
                         style = AppText.Secondary,
-                        color = finish.foreground,
+                        color = finish.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -124,15 +125,25 @@ internal fun fullNetworkName(network: AppNetwork): String =
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    signerLabel,
-                    Modifier.weight(0.62f, fill = false),
-                    style = AppText.Caption,
-                    color = finish.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                )
+                Row(
+                    Modifier
+                        .weight(0.62f, fill = false)
+                        .clip(AppShape.Pill)
+                        .background(if (finish.light) Color.White.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.10f))
+                        .border(1.dp, finish.edge, AppShape.Pill)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(IconKind.CARD, finish.foreground, size = 12.dp)
+                    Text(
+                        signerLabel,
+                        style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = finish.foreground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -176,42 +187,49 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
     Segmented(listOf("收款地址", "找零地址"), if (chain == AddressChain.RECEIVE) 0 else 1, enabled = enabled) {
         onChainChange(if (it == 0) AddressChain.RECEIVE else AddressChain.CHANGE)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
         for ((offset, address) in rows.withIndex()) {
             val index = first + offset
             val formattedIndex = index.toString().padStart(2, '0')
+            if (offset > 0) Hairline()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 52.dp)
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = "显示地址 $index 二维码") {
                         onShowQr(index)
                     }
                     .semantics { contentDescription = "显示地址 $index 二维码" }
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    formattedIndex,
-                    modifier = Modifier.width(34.dp),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.End,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(AppShape.Small)
+                        .background(InfoBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        formattedIndex,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = BrandBlue,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 GroupedAddress(address, Modifier.weight(1f), size = 14.sp)
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceWhite)
-                        .border(1.dp, Line, RoundedCornerShape(10.dp)),
+                        .size(30.dp)
+                        .clip(AppShape.Small)
+                        .background(IconWellBg),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(IconKind.QR, size = 18.dp)
+                    Icon(IconKind.QR, DeepInk, size = 16.dp)
                 }
             }
         }
@@ -244,9 +262,6 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
     val chainNum = if (chain == AddressChain.RECEIVE) 0 else 1
     Sheet(onDismiss = onDismiss) {
         Title("${if (chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 $index", center = true)
-        if (chain == AddressChain.CHANGE) {
-            HintCard("这是内部找零地址，日常收款请使用收款地址", kind = HintKind.WARNING)
-        }
         if (visible) {
             QrFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer(
@@ -255,11 +270,11 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         GroupedAddress(address, Modifier.fillMaxWidth(), size = 14.sp, center = true)
         Tiny("$derivationPath/$chainNum/$index", center = true, mono = true)
-        Spacer(Modifier.height(8.dp))
-        Ghost("关闭", onClick = onDismiss)
+        Spacer(Modifier.height(4.dp))
+        Quiet("关闭", onClick = onDismiss)
     }
 }
 
@@ -297,20 +312,20 @@ internal fun classifyAddressResult(
             Sub("正在查找…", center = true)
         }
         AddressResultStatus.INVALID -> {
-            BigMark(Mark.BAD)
-            Title("不是有效的地址", center = true)
-            Sub("请扫描比特币地址或 bitcoin: 链接。", center = true)
+            HeroBadge(IconKind.FORBIDDEN, HintKind.DANGER)
+            Title("不是有效的比特币地址", center = true)
+            Sub("请扫描有效的比特币地址或 bitcoin: 收款码。", center = true)
         }
         AddressResultStatus.FAILED -> {
-            BigMark(Mark.BAD)
+            HeroBadge(IconKind.FORBIDDEN, HintKind.DANGER)
             Title("无法完成地址核验", center = true)
             Sub("核验过程出错，请重新扫描。", center = true)
         }
         AddressResultStatus.MATCHED -> {
             val found = match ?: return
-            BigMark(Mark.OK)
-            Title("属于当前钱包", center = true)
-            Sub("已匹配当前账户派生地址，可安全用于核对。", center = true)
+            HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
+            Title("地址属于本钱包", center = true)
+            Sub("这是本钱包的收款地址，可以放心用于收款。", center = true)
             Spacer(Modifier.height(6.dp))
             AddressMatchCard(
                 match = found,
@@ -319,22 +334,44 @@ internal fun classifyAddressResult(
             )
         }
         AddressResultStatus.NOT_FOUND -> {
-            BigMark(Mark.BAD)
-            Title("未在已查范围内找到", center = true)
-            val scope = accountPath?.let { "当前账户（$it）" } ?: "当前账户"
-            Sub(
-                "已检查${scope}收款与找零地址索引 0–199。该地址可能属于其他账户或更高索引，在未独立核实前请勿向此地址收款。",
-                center = true,
-            )
-            crossNetworkScanMessage(expectedNetwork, detectedNetworkHint)?.let { message ->
+            if (detectedNetworkHint != null && detectedNetworkHint != expectedNetwork) {
+                HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
+                Title("地址所属网络与当前不符", center = true)
+                Sub("该地址属于${fullNetworkName(detectedNetworkHint)}，与当前钱包的${networkLabel}不一致。", center = true)
                 Spacer(Modifier.height(6.dp))
-                HintCard(message, kind = HintKind.WARNING)
+                SubtleCard(spacing = 0.dp) {
+                    KeyValue("当前网络", networkLabel, mono = false)
+                    Hairline()
+                    KeyValue("地址网络", fullNetworkName(detectedNetworkHint), mono = false)
+                }
+                address?.let {
+                    Spacer(Modifier.height(6.dp))
+                    SubtleCard {
+                        StackedMonoValue("扫描地址", it)
+                    }
+                }
+            } else {
+                HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
+                Title("未找到这个地址", center = true)
+                val scope = accountPath?.let { "当前账户（$it）" } ?: "本钱包"
+                Sub(
+                    "已核查${scope}收款与找零地址的前 200 个（索引 0–199）。确认归属前请勿用于收款。",
+                    center = true,
+                )
+                Spacer(Modifier.height(6.dp))
+                SubtleCard {
+                    KeyValue("当前网络", networkLabel, mono = false)
+                    address?.let {
+                        Hairline()
+                        StackedMonoValue("扫描地址", it)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                HintCard(
+                    "常见原因：地址索引超过 199、属于其他账户编号（如 #1），或不是本钱包的地址。",
+                    kind = HintKind.INFO,
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            SubtleCard {
-                KeyValue("当前网络", networkLabel, mono = false)
-            }
-            address?.let { StackedMonoValue("扫描到的地址", it) }
         }
     }
 }
@@ -361,7 +398,9 @@ internal fun isLocalCosigner(
     cosigner: PolicyCosignerView,
     index: Int? = null,
     isLocal: Boolean = false,
+    localLabel: String = "本机",
 ) {
+    val formattedFp = cosigner.fingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")
     SubtleCard {
         Row(
             Modifier.fillMaxWidth(),
@@ -374,24 +413,24 @@ internal fun isLocalCosigner(
                 color = DeepInk,
             )
             if (isLocal) {
-                StatusBadge(
-                    "本机",
-                    color = SuccessFg,
-                    backgroundColor = SuccessBg,
-                    borderColor = SuccessBorder,
-                    icon = IconKind.CHECK,
+                Text(
+                    localLabel,
+                    style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = OfflineGreen,
                 )
             }
         }
-        KeyValue("钱包指纹", cosigner.fingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" "))
-        KeyValue("派生路径", cosigner.path)
+        Text(
+            "钱包指纹 $formattedFp · ${cosigner.path}",
+            style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace),
+            color = TextSecondary,
+        )
         StackedMonoValue("账户 xpub", cosigner.xpub)
     }
 }
 
 @Composable internal fun CollapsibleRawMultisigDescriptor(descriptor: String) {
     var expanded by remember(descriptor) { mutableStateOf(false) }
-    val checksum = descriptor.substringAfterLast('#', missingDelimiterValue = "")
     SubtleCard {
         Row(
             Modifier
@@ -403,19 +442,25 @@ internal fun isLocalCosigner(
         ) {
             Text(
                 "查看多签钱包描述符",
-                style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
+                style = AppText.BodyStrong,
                 color = DeepInk,
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (expanded) "收起" else "展开", style = AppText.Caption, color = TextSecondary)
-                DisclosureChevron(expanded)
-            }
+            DisclosureChevron(expanded)
         }
         if (expanded) {
-            if (checksum.isNotEmpty()) {
-                KeyValue("描述符校验和", checksum)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(AppShape.Control)
+                    .background(IconWellBg)
+                    .padding(12.dp),
+            ) {
+                Text(
+                    descriptor,
+                    style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, lineHeight = 19.sp),
+                    color = DeepInk,
+                )
             }
-            StackedMonoValue("完整多签描述符", descriptor)
         }
     }
 }
@@ -424,17 +469,74 @@ internal fun isLocalCosigner(
 @Composable internal fun MultisigPolicyReviewContent(
     imported: ImportedMultisigView,
     network: AppNetwork,
-    intro: String = "请按每位共同签名者独立提供的信息核对门限、完整路径与账户 xpub。",
+    intro: String = "",
     sessionOnlyNote: String? = null,
+    showNetworkRow: Boolean = true,
+    localLabel: String = "本机",
     isLocal: (PolicyCosignerView) -> Boolean = { false },
 ) {
-    Sub(intro)
-    SubtleCard {
-        KeyValue("网络", fullNetworkName(network), mono = false)
-        KeyValue("签名门限", "${imported.threshold}-of-${imported.cosigners.size} 多签", mono = false)
+    if (showNetworkRow) {
+        SubtleCard(spacing = 0.dp) {
+            KeyValue("网络", fullNetworkName(network), mono = false)
+            Hairline()
+            KeyValue("签名门限", "${imported.threshold}-of-${imported.cosigners.size} 多签 · 原生隔离见证 P2WSH", mono = false)
+        }
+    } else {
+        SubtleCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("签名门限", style = AppText.Caption, color = TextTertiary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("${imported.threshold}-of-${imported.cosigners.size}", style = AppText.H2, color = DeepInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (i in 0 until imported.cosigners.size) {
+                                val active = i < imported.threshold.toInt()
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(AppShape.Pill)
+                                        .background(if (active) BrandBlue else Color.Transparent)
+                                        .then(
+                                            if (active) Modifier
+                                            else Modifier.border(1.5.dp, TextTertiary, AppShape.Pill),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(42.dp)
+                        .background(Hair),
+                )
+                Column(
+                    Modifier.weight(1f).padding(start = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("地址格式", style = AppText.Caption, color = TextTertiary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("原生隔离见证", style = AppText.BodyStrong, color = DeepInk)
+                        Text("P2WSH", style = AppText.Caption, color = TextSecondary)
+                    }
+                }
+            }
+        }
     }
     imported.cosigners.forEachIndexed { index, cosigner ->
-        CosignerCard(cosigner = cosigner, index = index, isLocal = isLocal(cosigner))
+        CosignerCard(
+            cosigner = cosigner,
+            index = index,
+            isLocal = isLocal(cosigner),
+            localLabel = localLabel,
+        )
     }
     CollapsibleRawMultisigDescriptor(imported.descriptor)
     if (sessionOnlyNote != null) {
@@ -451,7 +553,7 @@ internal fun isLocalCosigner(
     Sheet(onDismiss = onDismiss) {
         Title("尚未导入多签配置", center = true)
         Sub(
-            "本机无法确认其他共同签名者及找零归属。继续后只能有限验证，所有输出均按对外付款展示。请逐项核对。",
+            "当前尚未导入多签配置，本机无法确认其他共同签名者及找零归属。",
             center = true,
         )
         Primary("导入多签配置", onClick = onImportPolicy)
@@ -488,7 +590,7 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
                     renameInput = profile.name
                     stage = WalletManagementStage.RENAME
                 }
-                Divider()
+                Hairline(46.dp)
                 WalletManagementActionRow(
                     icon = IconKind.TRASH,
                     title = "移除",
@@ -522,7 +624,7 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
         WalletManagementStage.REMOVE -> Sheet(onDismiss = onDismiss) {
             Title("移除「${profile.name}」？", center = true)
             Sub(
-                "将从这台手机移除「${profile.name}」的公开资料。卡内的钱包与链上资金不会受到任何影响，随时可重新贴卡添加。",
+                "仅从本机移除该钱包记录，硬件卡内的密钥与链上资产不受影响。",
                 center = true,
             )
             DangerPrimary("移除钱包", enabled = !busy) {
@@ -551,7 +653,7 @@ private fun WalletManagementActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(35.dp).clip(AppShape.Control).background(if (danger) DangerBg else Soft),
+            Modifier.size(35.dp).clip(AppShape.Small).background(if (danger) DangerBg else IconWellBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, if (danger) DangerFg else DeepInk, size = 18.dp)
@@ -570,15 +672,27 @@ private fun WalletManagementActionRow(
     networkLabel: String? = null,
     networkTitle: String = "网络",
 ) {
-    SubtleCard {
-        walletName?.let { KeyValue("钱包", it, mono = false) }
-        networkLabel?.let { KeyValue(networkTitle, it, mono = false) }
+    SubtleCard(spacing = 0.dp) {
+        var needsDivider = false
+        walletName?.let {
+            KeyValue("钱包", it, mono = false)
+            needsDivider = true
+        }
+        networkLabel?.let {
+            if (needsDivider) Hairline()
+            KeyValue(networkTitle, it, mono = false)
+            needsDivider = true
+        }
+        if (needsDivider) Hairline()
         KeyValue("地址类型", "${if (match.chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 ${match.index}", mono = false)
+        Hairline()
         KeyValue("派生路径", match.path)
     }
     Spacer(Modifier.height(8.dp))
-    Label("核验地址")
-    GroupedAddress(match.address, Modifier.fillMaxWidth(), size = 15.sp)
+    SubtleCard {
+        Text("扫描地址", style = AppText.Caption, color = TextTertiary)
+        GroupedAddress(match.address, Modifier.fillMaxWidth(), size = 15.sp)
+    }
 }
 
 internal enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
@@ -607,12 +721,17 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     onImportPolicy: (() -> Unit)? = null,
     onReusePolicy: (() -> Unit)? = null,
 ) {
+    val hasPrimaryAction = onImportPolicy != null || onReusePolicy != null
     Page(spacing = 6.dp, foot = {
         when {
-            onImportPolicy != null -> Primary("扫码导入多签配置", onClick = onImportPolicy)
-            onReusePolicy != null -> Primary("用此公钥再建一个多签钱包", onClick = onReusePolicy)
+            onImportPolicy != null -> Primary("导入多签配置", icon = IconKind.QR, onClick = onImportPolicy)
+            onReusePolicy != null -> Primary("再用此公钥新建多签钱包", icon = IconKind.QR, onClick = onReusePolicy)
         }
-        Ghost("完成", onClick = onDone)
+        if (hasPrimaryAction) {
+            Quiet("返回钱包", onClick = onDone)
+        } else {
+            Primary("完成", onClick = onDone)
+        }
     }) {
         AccountExportContent(data, visible)
     }
@@ -632,9 +751,17 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     var frameTotal by remember(data, mode, density) { mutableIntStateOf(1) }
     val cbor = remember(data, mode) { mode.cbor(data) }
     val urType = mode.urType
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val formatLabel = when (mode) {
+        AccountExportMode.UR_ACCOUNT -> "UR Crypto-Account 动态码"
+        AccountExportMode.UR_HDKEY -> "UR Crypto-HDKey 动态码"
+        AccountExportMode.TEXT -> "静态文本码"
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val height = minOf(204.dp, qrSize(280.dp * LocalDensity.current.fontScale))
-        Tiny(accountExportUse(mode), center = true)
+        Sub(
+            if (data.accountType.isMultisig) "请用观察钱包扫描二维码加入多签" else "请用观察钱包扫描二维码导入账户",
+            center = true,
+        )
         if (failed) {
             Sub("二维码生成失败，请返回钱包后重试。", center = true)
         } else if (visible) {
@@ -656,26 +783,29 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                 )
             }
             Tiny(
-                if (mode == AccountExportMode.TEXT) formatQrFrameProgress(1, 1)
-                else formatQrFrameProgress(frameCurrent, frameTotal),
-                center = true,
-            )
-            Tiny(
-                when (mode) {
-                    AccountExportMode.UR_ACCOUNT -> "UR · crypto-account"
-                    AccountExportMode.UR_HDKEY -> "UR · crypto-hdkey"
-                    AccountExportMode.TEXT -> "单张文本码"
+                if (mode != AccountExportMode.TEXT && frameTotal > 1) {
+                    "$formatLabel · ${formatQrFrameProgress(frameCurrent, frameTotal)}"
+                } else {
+                    formatLabel
                 },
                 center = true,
             )
         }
-        SubtleCard(spacing = 2.dp) {
-            KeyValue("地址类型", accountTypeName(data.accountType), mono = false)
-            KeyValue("指纹路径", data.origin)
+        SubtleCard(spacing = 8.dp) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(accountTypeName(data.accountType), style = AppText.BodyStrong, color = DeepInk)
+                Text(
+                    data.origin,
+                    style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                    color = TextSecondary,
+                )
+            }
+            Hairline()
             StackedMonoValue("扩展公钥 (xpub)", data.xpub)
-        }
-        if (data.accountType.isMultisig) {
-            Tiny("此二维码只包含本机共同签名者公钥。", center = true)
         }
         SubtleCard {
             Row(
@@ -687,20 +817,33 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "观察钱包无法识别？切换备用格式与调节速度",
-                    style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
+                    "切换导出格式与速度",
+                    style = AppText.BodyStrong,
                     color = DeepInk,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (showFallbackControls) "收起" else "展开", style = AppText.Caption, color = TextSecondary)
-                    DisclosureChevron(showFallbackControls)
-                }
+                DisclosureChevron(showFallbackControls)
             }
             if (showFallbackControls) {
-                Segmented(listOf("crypto-account", "crypto-hdkey", "单张文本码"), mode.ordinal) {
-                    mode = AccountExportMode.entries[it]
-                    paused = false
-                    failed = false
+                Text("导出格式", style = AppText.Caption, color = TextTertiary)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Chip("Crypto-Account", selected = mode == AccountExportMode.UR_ACCOUNT) {
+                        mode = AccountExportMode.UR_ACCOUNT
+                        paused = false
+                        failed = false
+                    }
+                    Chip("Crypto-HDKey", selected = mode == AccountExportMode.UR_HDKEY) {
+                        mode = AccountExportMode.UR_HDKEY
+                        paused = false
+                        failed = false
+                    }
+                    Chip("静态文本码", selected = mode == AccountExportMode.TEXT) {
+                        mode = AccountExportMode.TEXT
+                        paused = false
+                        failed = false
+                    }
                 }
                 if (mode != AccountExportMode.TEXT) {
                     TextButton(onClick = { showQrControls = !showQrControls }) {
@@ -710,7 +853,7 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                                 style = AppText.Secondary,
                                 color = TextSecondary,
                             )
-                            Icon(if (showQrControls) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
+                            DisclosureChevron(showQrControls)
                         }
                     }
                     if (showQrControls) {

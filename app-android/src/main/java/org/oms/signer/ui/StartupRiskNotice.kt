@@ -56,14 +56,14 @@ private val noticeItems = listOf(
     }
     BackHandler { if (details) details = false }
     Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).clickable(
+        Modifier.fillMaxSize().background(Color(0x8c0f172a)).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {}
-        ).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 24.dp),
+        ).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceWhite).padding(20.dp),
+            Modifier.fillMaxWidth().clip(AppShape.Large).background(SurfaceWhite).padding(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Title(if (details) "使用风险与责任说明" else "用前须知", center = true)
@@ -72,16 +72,16 @@ private val noticeItems = listOf(
                     Modifier.weight(1f, fill = false).verticalScroll(detailScroll),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Sub(SAFETY_INTRO)
+                    Text(SAFETY_INTRO, style = AppText.Secondary, color = TextSecondary)
                     safetyTopics.forEach { topic ->
                         Column(
                             Modifier.fillMaxWidth().clip(AppShape.Control).background(IconWellBg)
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(topic.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+                            Text(topic.title, style = AppText.Body.copy(fontWeight = FontWeight.Bold), color = DeepInk)
                             topic.paragraphs.forEach { paragraph ->
-                                Text(paragraph, fontSize = 12.sp, lineHeight = 19.sp, color = TextSecondary)
+                                Text(paragraph, style = AppText.Secondary, color = TextSecondary)
                             }
                         }
                     }
@@ -95,7 +95,7 @@ private val noticeItems = listOf(
                     ) {
                         Column(
                             Modifier.fillMaxWidth().clip(AppShape.Inset).background(IconWellBg)
-                                .padding(horizontal = 13.dp),
+                                .padding(horizontal = 13.dp, vertical = 2.dp),
                         ) {
                             noticeItems.forEachIndexed { index, (title, body) ->
                                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
@@ -105,20 +105,19 @@ private val noticeItems = listOf(
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     Box(
-                                        Modifier.size(20.dp).clip(AppShape.Pill).background(Soft),
+                                        Modifier.size(22.dp).clip(AppShape.Pill).background(Soft),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             "${index + 1}",
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            style = AppText.Caption.copy(fontWeight = FontWeight.Bold),
                                             color = Color(0xff334155),
                                         )
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                                        Text(body, fontSize = 12.sp, lineHeight = 18.sp, color = TextSecondary)
+                                        Text(title, style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+                                        Text(body, style = AppText.Secondary, color = TextSecondary)
                                     }
                                 }
                             }
@@ -126,9 +125,8 @@ private val noticeItems = listOf(
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             TextButton(onClick = { details = true }) {
                                 Text(
-                                    "查看完整使用风险与责任说明",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    "查看完整使用风险与责任说明 ›",
+                                    style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color(0xff334155),
                                 )
                             }
@@ -152,9 +150,7 @@ private val noticeItems = listOf(
                     enabled = readToEnd && !saving,
                     onClick = onAcknowledge,
                 )
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = onExit, enabled = !saving) { Text("退出", color = TextSecondary) }
-                }
+                Quiet("退出", enabled = !saving, onClick = onExit)
             }
         }
     }

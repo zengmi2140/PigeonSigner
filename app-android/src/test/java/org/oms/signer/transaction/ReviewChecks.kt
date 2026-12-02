@@ -83,12 +83,12 @@ fun main() = runBlocking {
                 if (view.feeVerified) {
                     check(view.totalSpendSat == view.totalPaymentSat + view.feeSat) { name }
                     check(summary.primaryBtc == view.totalSpendBtc && summary.unverifiedFeeWarning == null) { name }
-                    check(summary.feeSummaryText == "手续费 ${view.feeSatFormatted} sats · ${view.feeRate} sat/vB") { name }
-                    check(summary.consumedInputsText?.startsWith("消耗输入：${view.inputCount} 笔") == true) { name }
+                    check(summary.feeSummaryText == "${view.feeSatFormatted} sats · ${view.feeRate} sat/vB") { name }
+                    check(summary.consumedInputsText?.startsWith("${view.inputCount} 笔") == true) { name }
                 } else {
                     check(view.totalSpendSat == null && view.totalSpendBtc == null && view.feePercent == null) { name }
                     check(summary.primaryBtc == view.totalPaymentBtc && summary.feeSummaryText == null) { name }
-                    check(summary.unverifiedFeeWarning?.contains("请勿重复签名") == true) { name }
+                    check(summary.unverifiedFeeWarning == "申报矿工费：${view.feeSatFormatted} sats · ${view.feeRate} sat/vB") { name }
                 }
             } else {
                 try { tx.review(); error("rejected external case accepted: $name") }
@@ -151,8 +151,8 @@ fun main() = runBlocking {
     check(verifiedSummary.title == "本次总转出（含手续费）")
     check(verifiedSummary.primaryBtc == "0.01005000" && verifiedSummary.primarySatsText == "1,005,000 sats")
     check(review.inputSat == 100_000_000uL && review.inputSat != review.totalSpendSat)
-    check(verifiedSummary.consumedInputsText == "消耗输入：1 笔 · 共 1.00000000 BTC")
-    check(verifiedSummary.feeSummaryText == "手续费 5,000 sats · ${review.feeRate} sat/vB")
+    check(verifiedSummary.consumedInputsText == "1 笔 · 共 1.00000000 BTC")
+    check(verifiedSummary.feeSummaryText == "5,000 sats · ${review.feeRate} sat/vB")
     check(verifiedSummary.unverifiedFeeWarning == null)
 
     host.confirmAndSign(review.sessionId, review.transactionId + 1u); idle()
@@ -212,7 +212,7 @@ fun main() = runBlocking {
     check(unverifiedSummary.primarySatsText == "${unverifiedReview.totalPaymentSatFormatted} sats")
     check(unverifiedSummary.feeSummaryText == null)
     check(unverifiedSummary.title == "对外付款合计（不含手续费）")
-    check(unverifiedSummary.unverifiedFeeWarning == "未核验手续费：${unverifiedReview.feeSatFormatted} sats · ${unverifiedReview.feeRate} sat/vB · 请勿重复签名")
+    check(unverifiedSummary.unverifiedFeeWarning == "申报矿工费：${unverifiedReview.feeSatFormatted} sats · ${unverifiedReview.feeRate} sat/vB")
     check(unverifiedSummary.consumedInputsText == null)
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(unverifiedReview, unverifiedMultisig = false))
     compatHost.confirmAndSign(unverifiedReview.sessionId, unverifiedReview.transactionId); idle(compatHost)

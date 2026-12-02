@@ -43,7 +43,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     ), "keycard-unknown-risk") {
         ui.seek("确认这是你的卡片")
         ui.seek("查看卡片身份信息")
-        ui.seek("确认是我的卡，继续")
+        ui.seek("确认继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     }
     // 未登记身份确认之后才选账户；从账户页返回会撤销这次身份核验。
@@ -74,7 +74,6 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     ), "keycard-unknown-wallet") {
         ui.seek("进入临时钱包")
         ui.seek("账户 xpub")
-        ui.seek("收款地址 0")
         ui.seek("现在可以移开卡片。确认一致后点击下方按钮继续；若不一致，请取消。")
     }
     publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",

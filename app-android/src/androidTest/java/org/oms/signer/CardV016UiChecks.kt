@@ -290,7 +290,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
             "busy=${host.state.value.busy}, notice=${host.state.value.cardReset?.notice}, fakeInspections=${port.inspections}, " +
             "channelCommands=${inspectionChannel.instructions.size}, channelClosed=${inspectionChannel.closed}"
     }
-    ui.seek("重置会清除卡内钱包、PIN 与标签，无法撤销。")
+    ui.seek("重置会清除卡内钱包、PIN 与标签，无法撤销。恢复原钱包需助记词及原密码短语（如有）。")
     ui.click("我已备份助记词，了解重置无法撤销")
     ui.click("开始重置卡片")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }

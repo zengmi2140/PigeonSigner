@@ -70,15 +70,15 @@ import org.oms.signer.session.cardSessionLabel
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 val color = when {
                     index == clamped - 1 -> BrandBlue
-                    index < clamped - 1 -> SuccessFg
-                    else -> TextTertiary
+                    index < clamped - 1 -> OfflineGreen
+                    else -> Color(0xff94a3b8)
                 }
                 Box(
                     Modifier.fillMaxWidth().height(4.dp).clip(AppShape.Pill)
                         .background(if (index < clamped) color else Soft),
                 )
                 Text(
-                    "${index + 1} $name",
+                    "${index + 1}. $name",
                     Modifier.fillMaxWidth(),
                     style = AppText.Caption.copy(
                         fontWeight = if (index == clamped - 1) FontWeight.Bold else FontWeight.Medium,
@@ -107,41 +107,43 @@ import org.oms.signer.session.cardSessionLabel
 @Composable internal fun FingerprintBadgeCard(
     fingerprint: String,
     sourceLabel: String? = null,
-    caption: String = "钱包指纹（8 位核验码）",
+    caption: String = "8 位钱包指纹",
     light: Boolean = false,
 ) {
-    val bg = if (light) SurfaceWhite else DeepInk
+    val bgBrush = if (light) {
+        Brush.linearGradient(listOf(SurfaceWhite, SurfaceWhite))
+    } else {
+        Brush.linearGradient(listOf(Color(0xff1e3a8a), Color(0xff0f172a)))
+    }
     val fg = if (light) DeepInk else SurfaceWhite
-    val capColor = if (light) TextSecondary else Color(0xffb7c2d2)
+    val capColor = if (light) TextSecondary else Color(0xffbfdbfe)
+    val headerText = if (light) {
+        sourceLabel ?: caption
+    } else if (sourceLabel != null) {
+        "$caption · $sourceLabel"
+    } else {
+        caption
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(AppShape.Inset)
-            .background(bg)
-            .then(if (light) Modifier.border(1.dp, Hair, AppShape.Inset) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .clip(AppShape.Large)
+            .background(bgBrush)
+            .then(if (light) Modifier.border(1.dp, Hair, AppShape.Large) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(caption, color = capColor, style = AppText.Caption)
-            if (sourceLabel != null) {
-                Text(sourceLabel, color = capColor, style = AppText.Caption)
-            }
-        }
+        Text(headerText, Modifier.fillMaxWidth(), color = capColor, style = AppText.Caption, textAlign = TextAlign.Center)
         Text(
             fingerprint.uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(vertical = 4.dp)
                 .semantics { contentDescription = fingerprint },
             style = AppText.Display.copy(
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
             ),
             textAlign = TextAlign.Center,
@@ -413,17 +415,18 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
 }
 
 @Composable internal fun CardNumberedList(items: List<String>) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    SubtleCard(spacing = 0.dp) {
         items.forEachIndexed { index, item ->
+            if (index > 0) Hairline()
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                     contentDescription = "第 ${index + 1} 条：$item"
-                },
+                }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Soft), contentAlignment = Alignment.Center) {
-                    Text((index + 1).toString(), style = AppText.BodyStrong, color = DeepInk)
+                Box(Modifier.size(26.dp).clip(CircleShape).background(InfoBg), contentAlignment = Alignment.Center) {
+                    Text((index + 1).toString(), style = AppText.Secondary.copy(fontWeight = FontWeight.Bold), color = BrandBlue)
                 }
                 CardInstruction(item, Modifier.weight(1f))
             }

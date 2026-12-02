@@ -50,9 +50,15 @@ internal val NeutralBg = Color(0xfff1f5f9)
 internal val NeutralBorder = Color(0xffe2e8f0)
 internal val IconWellBg = Color(0xfff5f7fa)
 
-internal val OfflineGreen = SuccessFg
+internal val OfflineGreen = Color(0xff059669)
 internal val OfflineBg = SuccessBg
-internal val SignetOchre = WarningFg
+internal val SuccessOutline = Color(0xffa7f3d0)
+internal val InfoOutline = Color(0xffbfdbfe)
+internal val WarningAccent = Color(0xffb45309)
+internal val WarningOutline = Color(0xfffde68a)
+internal val DangerAccent = Color(0xffdc2626)
+internal val DangerOutline = Color(0xfffecaca)
+internal val SignetOchre = WarningAccent
 internal val SignetBg = WarningBg
 
 internal object AppShape {
@@ -66,18 +72,18 @@ internal object AppShape {
 
 internal object AppText {
     val Display = TextStyle(
-        fontSize = 28.sp, lineHeight = 34.sp,
+        fontSize = 30.sp, lineHeight = 36.sp,
         fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
         fontFeatureSettings = "tnum",
     )
-    val Value = Display.copy(fontSize = 24.sp, lineHeight = 30.sp)
-    val H1 = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
-    val H2 = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+    val Value = Display.copy(fontSize = 26.sp, lineHeight = 32.sp)
+    val H1 = TextStyle(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val H2 = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     val BodyStrong = H2
-    val Body = TextStyle(fontSize = 13.sp, lineHeight = 20.sp)
-    val Quiet = Body.copy(fontWeight = FontWeight.Medium)
-    val Secondary = TextStyle(fontSize = 12.sp, lineHeight = 18.sp)
-    val Caption = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    val Body = TextStyle(fontSize = 15.sp, lineHeight = 22.sp)
+    val Quiet = Body.copy(fontWeight = FontWeight.SemiBold)
+    val Secondary = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+    val Caption = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 internal val LocalPageScroll = staticCompositionLocalOf<ScrollState> { error("page scroll missing") }

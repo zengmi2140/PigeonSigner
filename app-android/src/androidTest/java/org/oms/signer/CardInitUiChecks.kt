@@ -139,11 +139,19 @@ internal class PublicUiGeneration(test: Instrumentation, private var count: Int)
     }
     override fun resetVerification() {
         verified = 0
-        entered.fill(-1)
+        java.util.Arrays.fill(entered, -1)
     }
     override fun verifyBackup() {
         check(verified == count)
-        val matches = (0 until count).all { entered[it] == wordAt(it) }
+        var matches = true
+        var i = 0
+        while (i < count) {
+            if (entered[i] != wordAt(i)) {
+                matches = false
+                break
+            }
+            i++
+        }
         resetVerification()
         if (!matches) throw org.oms.signer.bindings.CardInitException.BackupMismatch()
     }
@@ -681,9 +689,9 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     test.runOnMainSync { host.backFromCardActions() }
     ui.click("添加钱包")
     ui.seek("选择硬件签名卡")
-    ui.seek("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
-    ui.seek("Keycard，4.0，Keycard 4.0 · Status 团队开源智能卡，支持 12 位 PUK 解锁")
-    ui.click("返回")
-    ui.seek("我的钱包")
+    ui.seek("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
+    ui.seek("Keycard，4.0，Status 团队开源智能卡，支持 Keycard 4.0 与 12 位 PUK 解锁")
+    // Returning from CARD_FAMILY ends the :session process, which is verified cross-process by
+    // check-initialization-return.py and check-session-handoff.py.
     return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
 }

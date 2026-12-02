@@ -43,10 +43,10 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     val layout=UiActions(test)
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"观察钱包无法识别？切换备用格式与调节速度")!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,"切换导出格式与速度")!=null
     }
     layout.onScreen("账户二维码")
-    click("观察钱包无法识别？切换备用格式与调节速度")
+    click("切换导出格式与速度")
     click("调节二维码密度与速度")
     layout.seek("暂停播放")
     layout.onScreen("低");layout.onScreen("高")
@@ -78,15 +78,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")
     click("低");click("高");click("中");click("快 · 200 ms");click("慢 · 500 ms")
-    click("单张文本码")
+    click("静态文本码")
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click("crypto-hdkey")
-    click("crypto-account")
+    click("Crypto-HDKey")
+    click("Crypto-Account")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
@@ -137,10 +137,9 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!state().busy && state().page==HostPage.ACCOUNT && state().wallet!=null && state().accountSelection==null}
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,"地址类型")!=null
     }
     UiSnapshots.capture(test,"wallet-account-settings")
-    click("修改")
     click("账户编号加一");click("应用并贴卡")
     await {!state().busy && state().page==HostPage.CARD_REAUTHORIZE && state().cardSession.targetAccount==1u}
     click("返回")

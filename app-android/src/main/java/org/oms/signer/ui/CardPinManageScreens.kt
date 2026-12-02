@@ -12,11 +12,16 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIssuer
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
+import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.CardPinManageStage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardSessionLabel
+
+private fun pinManageTapMessage(nfc: NfcReaderState): String =
+    if (nfc.status == NfcReaderStatus.IDLE || nfc.status == NfcReaderStatus.SCANNING) ""
+    else cardNfcMessage(nfc.status)
 
 @Composable
 internal fun CardPinManageScreen(
@@ -94,7 +99,7 @@ internal fun CardPinManageScreen(
                     revision = view.pinRevision,
                     notice = {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            StatusBadge(pillText, color = TextSecondary, backgroundColor = Soft, borderColor = Line)
+                            StatusBadge(pillText, color = TextSecondary, backgroundColor = IconWellBg)
                         }
                         val triesLeft = probe?.pinTriesRemaining
                         val triesLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
@@ -140,8 +145,7 @@ internal fun CardPinManageScreen(
                         StatusBadge(
                             "$cardCaption · PUK 剩余 $triesLabel",
                             color = TextSecondary,
-                            backgroundColor = Soft,
-                            borderColor = Line,
+                            backgroundColor = IconWellBg,
                         )
                     }
                     if (triesLow && view.notice == null) {
@@ -170,7 +174,7 @@ internal fun CardPinManageScreen(
             ) {
                 if (view.waitingForTap) {
                     TapWaiting(
-                        message = cardNfcMessage(nfc.status),
+                        message = pinManageTapMessage(nfc),
                         title = "贴卡识别",
                         instruction = "${promptTarget}贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。",
                         animate = state.foreground && !state.endConfirmation,
@@ -327,7 +331,7 @@ internal fun CardPinManageScreen(
                 },
             ) {
                 TapWaiting(
-                    message = cardNfcMessage(nfc.status),
+                    message = pinManageTapMessage(nfc),
                     title = if (unblockFlow) "贴卡执行 PUK 解锁" else "贴卡提交新 PIN",
                     instruction = "请将「$cardCaption」贴在手机背面感应区，完成前请勿移开。",
                     animate = state.foreground && !state.endConfirmation,
@@ -355,7 +359,7 @@ internal fun CardPinManageScreen(
             ) {
                 if (view.waitingForTap) {
                     TapWaiting(
-                        message = cardNfcMessage(nfc.status),
+                        message = pinManageTapMessage(nfc),
                         title = "贴卡只读检查",
                         instruction = "请贴回同一张卡只读检查状态，不会再次提交修改指令。",
                         animate = state.foreground && !state.endConfirmation,
@@ -388,7 +392,7 @@ internal fun CardPinManageScreen(
                 },
             ) {
                 TapWaiting(
-                    message = cardNfcMessage(nfc.status),
+                    message = pinManageTapMessage(nfc),
                     title = "贴卡单次验证新 PIN",
                     instruction = "请将「$cardCaption」贴在手机背面感应区，完成前请勿移开。",
                     animate = state.foreground && !state.endConfirmation,

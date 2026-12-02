@@ -23,7 +23,7 @@ fun checkMultisigUi(test: Instrumentation) {
             "",
             null,
         ),
-        WalletSignerBinding("02" + "11".repeat(32), CardModel.SATOCHIP_V0_16),
+        WalletSignerBinding("02" + "1111111111111111111111111111111111111111111111111111111111111111", CardModel.SATOCHIP_V0_16),
     )
     check(defaultWalletProfileName(pendingEnrollment, null) == "多签钱包 #1") {
         "pending P2WSH must default to a multisig wallet name before its descriptor is imported"
@@ -37,15 +37,15 @@ fun checkMultisigUi(test: Instrumentation) {
     val activity = openCardProfileWallet(test)
     val host = activity.session
     UiSnapshots.capture(test, "issue70-wallet-verified")
-    ui.seek("多签钱包配置已验证")
-    ui.seek("保存后，下次无需贴卡即可查看地址并扫码审单")
+    ui.seek("临时 · 离开即清空")
+    ui.seek("保存后，下次无需贴卡即可审核交易")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
-    ui.click("导出多签公钥")
+    ui.click("导出账户")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT_QR }
     check(host.state.value.accountExport?.text == cosigner)
     ui.click("完成")
-    ui.seek("多签钱包配置已验证")
+    ui.seek("临时 · 离开即清空")
     ui.click("收款地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressBook.rows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })

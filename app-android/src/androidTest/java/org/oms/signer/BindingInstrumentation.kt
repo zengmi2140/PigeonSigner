@@ -85,7 +85,13 @@ class BindingInstrumentation : HostInstrumentation() {
         }
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
-        lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
+        lifecyclePhase = arguments?.getString("phase")?.let {
+            try {
+                Integer.parseInt(it)
+            } catch (_: NumberFormatException) {
+                0
+            }
+        } ?: 0
         lifecycleOperation = arguments?.getString("operation") ?: "retain"
         if (arguments?.getString("suite") == "singlesig") singleSigCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         if (arguments?.getString("suite") == "keycardmanage") keycardManageCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
@@ -171,7 +177,7 @@ class BindingInstrumentation : HostInstrumentation() {
                     try {
                         val descriptor = fixture.readUTF()
                         val cosigner = fixture.readUTF()
-                        val close = cosigner.indexOf(']')
+                        val close = findChar(cosigner, ']')
                         val origin = cosigner.substring(1, close)
                         val fp = origin.substring(0, 8).uppercase(java.util.Locale.ROOT)
                         val path = "m/" + origin.substring(9)
@@ -200,7 +206,7 @@ class BindingInstrumentation : HostInstrumentation() {
                         input.close()
                     }
                     val cosigner = checkNotNull(foundText)
-                    val close = cosigner.indexOf(']')
+                    val close = findChar(cosigner, ']')
                     val xpub = cosigner.substring(close + 1)
                     val account = PublicWalletAccount(AppNetwork.SIGNET, kind, "m/${purpose}h/1h/0h", "73C5DA0A", xpub, null)
                     org.oms.signer.session.WalletEnrollmentResult(
@@ -433,7 +439,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 initAccount.network,
                 AccountType.P2WPKH,
                 initAccount.path,
-                initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+                hexUpper(initAccount.masterFingerprint),
                 initAccount.accountXpub,
                 null,
             )
@@ -471,6 +477,25 @@ class BindingInstrumentation : HostInstrumentation() {
             check(initAccount.masterFingerprint.size == 4)
         }
     }
+    private fun findChar(text: String, target: Char): Int {
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == target) return i
+            i++
+        }
+        return -1
+    }
+
+    private fun hexUpper(bytes: ByteArray): String {
+        val hex = "0123456789ABCDEF"
+        val out = StringBuilder(bytes.size * 2)
+        for (value in bytes) {
+            val unsigned = value.toInt() and 0xff
+            out.append(hex[unsigned ushr 4]).append(hex[unsigned and 0x0f])
+        }
+        return out.toString()
+    }
+
     private fun fixture(name: String): ByteArray {
         val input = context.assets.open(name)
         val output = java.io.ByteArrayOutputStream()
@@ -515,7 +540,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 initAccount.network,
                 AccountType.P2WPKH,
                 initAccount.path,
-                initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+                hexUpper(initAccount.masterFingerprint),
                 initAccount.accountXpub,
                 null,
             )

@@ -44,7 +44,7 @@ internal fun checkWalletPersistenceU3(test: Instrumentation, args: Bundle): Stri
     if (phase == "save") {
         check(coordinator.startup.state.value.profiles.isEmpty())
         test.runOnMainSync { coordinator.acceptEnrollment(WalletEnrollmentResult(account, binding, walletName = FIXTURE_NAME)) }
-        ui.click("保存钱包")
+        ui.click("保存并导出公钥")
         ui.await { coordinator.startup.state.value.profiles.singleOrNull()?.pendingMultisig == true }
         ui.seek("待配置")
         val saved = coordinator.startup.state.value.profiles.single()
@@ -64,8 +64,8 @@ internal fun checkWalletPersistenceU3(test: Instrumentation, args: Bundle): Stri
         ui.click("导入多签配置")
         ui.seek("扫描多签配置")
         ui.seek("核对多签配置")
-        ui.scrollToBottom("确认多签钱包")
-        ui.click("确认多签钱包")
+        ui.scrollToBottom("保存多签配置")
+        ui.click("保存多签配置")
         ui.await { coordinator.startup.state.value.profiles.singleOrNull()?.account?.multisigDescriptor == policy.descriptor }
         val completed = coordinator.startup.state.value.profiles.single()
         check(completed.profileId == id && completed.colorSlot == slot)

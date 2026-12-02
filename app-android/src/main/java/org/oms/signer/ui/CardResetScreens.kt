@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +40,11 @@ private fun resetTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
     NfcReaderStatus.IDLE, NfcReaderStatus.SCANNING -> ""
 }
 
-internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let { "重置卡片" }
+internal fun cardResetPageTitle(view: CardResetView?): String? = when (view?.stage) {
+    null -> null
+    CardResetStage.CONFIRM -> "确认重置"
+    else -> "重置卡片"
+}
 
 @Composable internal fun CardResetScreen(state: HostState, session: SessionController, nfc: NfcReaderState, words: List<String>) {
     val flow = session.cardReset
@@ -82,7 +87,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let { "�
                 } else {
                     if (!view.removed) Tiny("请先移开卡片，再进入初始化。", center = true)
                     Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
-                    Ghost("返回卡片工具", enabled = enabled, onClick = session::cancelCardReset)
+                    Quiet("返回卡片工具", enabled = enabled, onClick = session::cancelCardReset)
                 }
             }
             CardResetStage.STOPPED -> Primary("返回卡片工具", enabled = enabled, onClick = session::cancelCardReset)
@@ -117,7 +122,9 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let { "�
             CardResetStage.CONFIRM -> {
                 Title("确认重置卡片", center = true)
                 view.targetLabel?.let { label ->
-                    StatusBadge("目标卡片：$label", color = TextPrimary, backgroundColor = Soft, icon = IconKind.CARD)
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        StatusBadge("目标卡片：$label", color = TextSecondary, backgroundColor = IconWellBg, icon = IconKind.CARD)
+                    }
                 }
                 Sub(
                     when {
@@ -192,7 +199,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let { "�
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             repeat(view.totalSteps) { idx ->

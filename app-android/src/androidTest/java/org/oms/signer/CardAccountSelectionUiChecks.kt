@@ -45,7 +45,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
         }
     }
     test.waitForIdleSync()
-    ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
+    ui.seek("原生隔离见证")
     ui.onScreen("地址类型")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "网络") == null)
@@ -54,7 +54,6 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
     ui.click("传统 P2PKH")
-    ui.click("修改")
     ui.click("账户编号加一")
     ui.click("继续")
     check(applied == (1u to AccountType.P2PKH))
@@ -79,11 +78,10 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
         }
     }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null }
-    ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
+    ui.seek("原生隔离见证")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
     ui.click("传统 P2PKH")
-    ui.click("修改")
     ui.click("账户编号加一")
     ui.click("应用并贴卡")
     check(applied == (1u to AccountType.P2PKH))
@@ -131,7 +129,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(
         walletReference = reference.copy(firstReceiveAddress = null),
     )))
-    ui.seek("请核对电脑钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
+    ui.seek("请核对观察钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "multisig account confirmation must not show a single-signature receive address"
     }

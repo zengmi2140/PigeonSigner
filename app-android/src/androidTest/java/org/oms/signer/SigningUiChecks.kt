@@ -40,7 +40,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boole
             val dummyProgress = SignProgress(review.sessionId, review.transactionId, 3u, 12u)
             val value = active.copy(transaction = active.transaction.copy(signProgress = dummyProgress))
             UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-over-eight") {
-                ui.seek("本机已验签 3 / 12 条")
+                ui.seek("已完成 3 / 12 条签名")
                 ui.click("返回")
                 ui.seek("放弃这笔未签完的交易？")
                 UiSnapshots.capture(test, "27-signing-abandon-sheet")
@@ -58,7 +58,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boole
                 signReason = "Disconnected",
             )
             UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, transaction = paused), "28-interrupted") {
-                ui.seek("本机已验签 1 / 3 条")
+                ui.seek("1 / 3")
                 ui.click("放弃交易")
                 ui.seek("放弃这笔未签完的交易？")
                 ui.click("继续签名")
@@ -79,13 +79,13 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boole
                     check(qrBounds.width() >= (232 * metrics.density).toInt() - 1) { "QR frame did not reach 232 dp" }
                 }
                 UiSnapshots.capture(test, "29-signed-export")
-                ui.seek("已扫码，返回钱包")
-                ui.seek("已扫码，清空并离开")
+                ui.seek("返回钱包")
+                ui.seek("清空并退出")
                 ui.click("调节二维码密度与速度")
                 ui.seek("单帧密度")
                 ui.seek("切换速度")
                 ui.click("低")
-                ui.click("慢")
+                ui.click("慢速")
             }
         }
         if(round==0) {

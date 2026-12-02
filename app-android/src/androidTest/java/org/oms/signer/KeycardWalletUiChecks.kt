@@ -34,7 +34,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
     tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
     ui.click("创建或导入钱包")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE && !host.state.value.busy }
-    ui.seek("创建或导入钱包")
+    ui.seek("选择密钥来源")
     ui.await {
         ui.find(test.uiAutomation.rootInActiveWindow, "创建新的助记词") != null &&
             ui.find(test.uiAutomation.rootInActiveWindow, "导入已有助记词") != null

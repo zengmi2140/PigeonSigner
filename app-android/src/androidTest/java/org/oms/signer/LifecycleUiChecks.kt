@@ -313,7 +313,7 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: Strin
     ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardSession.waitingForTap }
     test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardSession.attemptToken) }
     ui.await { !host.state.value.busy && !host.state.value.cardSession.waitingForTap }
-    ui.click("确认是我的卡，继续")
+    ui.click("确认继续")
     ui.await { host.state.value.page == HostPage.ACCOUNT }
     ui.click("继续")
     ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }

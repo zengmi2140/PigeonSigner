@@ -134,7 +134,7 @@ internal fun hostErrorTitle(error: HostError): String = when (error) {
     HostError.CARD_TWO_FACTOR -> "卡片开启了双重验证"
     HostError.CARD_PIN_REJECTED -> "PIN 不正确"
     HostError.CARD_PIN_BLOCKED -> "卡片 PIN 已锁定"
-    HostError.CARD_WRONG_PUK -> "PUK 解锁码不正确"
+    HostError.CARD_WRONG_PUK -> "12 位 PUK 不正确"
     HostError.CARD_PUK_BLOCKED -> "卡片 PUK 已锁定"
     HostError.CARD_PIN_NOT_BLOCKED -> "卡片 PIN 未锁定"
     HostError.CARD_SAME_PIN -> "新旧 PIN 不能相同"
@@ -180,7 +180,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.CARD_PIN_BLOCKED -> if (model == CardModel.KEYCARD4)
         "卡片 PIN 已锁定。\n你的卡内资金与链上资产没有受到影响。\n若这张卡已保存在本机，可前往「卡片工具 → 我的卡片」进入对应卡片详情，使用 12 位 PUK 重设 PIN；未保存的已锁定卡片不支持从该入口直接解锁。若无 PUK，需使用助记词备份在「重置卡片」后恢复。"
         else "卡片 PIN 已锁定。\n你的卡内资金与链上资产没有受到影响。\n该卡片协议不支持 PUK 解锁，若已备好助记词可前往「卡片工具 → 重置卡片」后重新导入。"
-    HostError.CARD_WRONG_PUK -> "输入的 PUK 解锁码不正确。\n你的卡内钱包没有受到影响，但连续输错 PUK 将永久锁死。\n请仔细对照纸质备份后重试。"
+    HostError.CARD_WRONG_PUK -> "输入的 12 位 PUK 不正确。\n你的卡内钱包没有受到影响，但连续输错 PUK 将永久锁死。\n请仔细对照纸质备份后重试。"
     HostError.CARD_PUK_BLOCKED -> "卡片 PUK 尝试次数已耗尽并永久锁定。\n卡内钱包无法再通过 PUK 解锁，但链上资金不受影响。\n请备好助记词后前往「卡片工具 → 重置卡片」。"
     HostError.CARD_PIN_NOT_BLOCKED -> "当前卡片 PIN 尚未锁定。\n你的卡内钱包和设置不受影响。\n无需使用 PUK 解锁，可直接前往修改卡片 PIN。"
     HostError.CARD_SAME_PIN -> "新 PIN 与当前正在使用的 PIN 相同。\n卡片设置没有被修改。\n请换一组不同的数字作为新 PIN。"

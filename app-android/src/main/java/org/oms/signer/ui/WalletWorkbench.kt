@@ -450,7 +450,7 @@ internal fun WalletWorkbench(
                                     if (homeNetwork == AppNetwork.SIGNET) {
                                         "当前处于 Signet 测试网，暂无测试网钱包。你的主网钱包已安全保留，可在右上角「设置」中切回查看。"
                                     } else {
-                                        "连接你的硬件卡片，开始安全的二维码离线签名"
+                                        "连接 Satochip 或 Keycard 硬件签名卡，通过二维码离线审核与签名交易。"
                                     },
                                     center = true,
                                 )
@@ -586,20 +586,20 @@ private fun CompactToolCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(AppShape.Large)
             .background(SurfaceWhite)
-            .border(1.dp, Hair, RoundedCornerShape(12.dp))
+            .border(1.dp, Hair, AppShape.Large)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$detail" }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Soft),
+            Modifier.size(34.dp).clip(AppShape.Small).background(IconWellBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, TextSecondary, size = 18.dp)
+            Icon(icon, DeepInk, size = 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = AppText.BodyStrong, color = TextPrimary)
@@ -639,7 +639,11 @@ private fun WalletDeck(
                         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 280),
                         label = "walletDeckReorderOffset",
                     )
-                    val scaleTarget = if (isDragging) 1.025f else 1f
+                    val scaleTarget = if (isDragging) {
+                        1.025f
+                    } else {
+                        (1f - (profiles.size - 1 - index) * 0.024f).coerceAtLeast(0.88f)
+                    }
                     val itemScale by animateFloatAsState(
                         targetValue = scaleTarget,
                         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
@@ -792,16 +796,16 @@ private fun HomeWalletCard(
                 scaleX = itemScale
                 scaleY = itemScale
             }
-            .shadow(if (isReorderDragging) 14.dp else 0.dp, RoundedCornerShape(14.dp), clip = false)
-            .clip(RoundedCornerShape(14.dp)),
+            .shadow(if (isReorderDragging) 14.dp else 0.dp, AppShape.Large, clip = false)
+            .clip(AppShape.Large),
     ) {
         Row(
             Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(AppShape.Large)
                 .background(SurfaceWhite)
-                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .border(1.dp, Hair, AppShape.Large)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
@@ -873,19 +877,26 @@ private fun HomeWalletCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(profile.name, Modifier.weight(1f), style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
+                        Text(
+                            profile.name,
+                            Modifier.weight(1f, fill = false),
+                            style = AppText.BodyStrong,
+                            color = if (enabled) DeepInk else TextSecondary,
+                        )
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Soft)
-                                .border(1.dp, Line, RoundedCornerShape(20.dp))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .clip(AppShape.Pill)
+                                .background(IconWellBg)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 fpUpper.chunked(4).joinToString(" "),
                                 Modifier.semantics { contentDescription = fpUpper },
-                                style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
-                                color = TextPrimary,
+                                style = AppText.Caption.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = DeepInk,
                             )
                         }
                     }

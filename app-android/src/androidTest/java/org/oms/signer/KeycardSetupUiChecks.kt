@@ -20,9 +20,7 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
     val testDirectory = java.io.File.createTempFile("keycard-journal-", "", context.cacheDir)
     check(testDirectory.delete() && testDirectory.mkdir())
     try {
-        val key = ByteArray(SETUP_KEY_HEX.length / 2) { index ->
-            SETUP_KEY_HEX.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-        }
+        val key = decodeTestHex(SETUP_KEY_HEX)
         validateCardIdentityKey(key)
         val certificate = java.util.Arrays.copyOf(key, key.size + 65)
         val journal = AndroidKeycardSetupJournal(testDirectory)

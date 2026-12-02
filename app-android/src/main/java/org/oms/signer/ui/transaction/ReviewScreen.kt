@@ -59,43 +59,52 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.DangerFg
+import org.oms.signer.ui.AppShape
 import org.oms.signer.ui.AppText
-import org.oms.signer.ui.BigMark
+import org.oms.signer.ui.BrandBlue
+import org.oms.signer.ui.DangerAccent
+import org.oms.signer.ui.DangerOutline
 import org.oms.signer.ui.DeepInk
 import org.oms.signer.ui.Disabled
 import org.oms.signer.ui.DisclosureChevron
 import org.oms.signer.ui.DisabledText
-import org.oms.signer.ui.Divider
 import org.oms.signer.ui.Ghost
 import org.oms.signer.ui.GroupedAddress
+import org.oms.signer.ui.Hair
+import org.oms.signer.ui.Hairline
+import org.oms.signer.ui.HeroBadge
 import org.oms.signer.ui.HintCard
 import org.oms.signer.ui.HintKind
 import org.oms.signer.ui.Icon
 import org.oms.signer.ui.IconKind
+import org.oms.signer.ui.IconWellBg
 import org.oms.signer.ui.TextPrimary
 import org.oms.signer.ui.Line
 import org.oms.signer.ui.LocalPageScroll
 import org.oms.signer.ui.LocalReducedMotion
-import org.oms.signer.ui.Mark
+import org.oms.signer.ui.OfflineGreen
 import org.oms.signer.ui.TextSecondary
+import org.oms.signer.ui.TextTertiary
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.SurfaceWhite
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Quiet
 import org.oms.signer.ui.Sheet
-import org.oms.signer.ui.Soft
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.SuccessBg
-import org.oms.signer.ui.SuccessBorder
 import org.oms.signer.ui.SuccessFg
+import org.oms.signer.ui.SuccessOutline
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
+import org.oms.signer.ui.WarningAccent
+import org.oms.signer.ui.WarningBg
+import org.oms.signer.ui.WarningOutline
 import org.oms.signer.ui.rememberAppHaptics
 import org.oms.signer.ui.accountScriptLabel
 
@@ -142,10 +151,10 @@ internal fun buildReviewSummaryCard(
             title = "本次总转出（含手续费）",
             primaryBtc = verifiedSpendBtc,
             primarySatsText = "$verifiedSpendSats sats",
-            feeSummaryText = "手续费 ${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
+            feeSummaryText = "${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
             unverifiedFeeWarning = null,
             breakdownText = breakdown,
-            consumedInputsText = "消耗输入：${review.inputCount} 笔 · 共 $inputBtc BTC",
+            consumedInputsText = "${review.inputCount} 笔 · 共 $inputBtc BTC",
         )
     } else {
         ReviewSummaryCardModel(
@@ -153,7 +162,7 @@ internal fun buildReviewSummaryCard(
             primaryBtc = review.totalPaymentBtc,
             primarySatsText = "${review.totalPaymentSatFormatted} sats",
             feeSummaryText = null,
-            unverifiedFeeWarning = "未核验手续费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB · 请勿重复签名",
+            unverifiedFeeWarning = "申报矿工费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
             breakdownText = breakdown,
             consumedInputsText = null,
         )
@@ -232,20 +241,32 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     val summary = remember(review, state.transaction.unverifiedMultisigScan) {
         buildReviewSummaryCard(review, state.transaction.unverifiedMultisigScan)
     }
-    val sourceLabel = if (state.savedProfile) {
+    val cardName = state.cardSession.matchedRecord?.displayName
+        ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
+    val walletPillLeft = if (state.savedProfile) {
         val wName = state.walletName?.takeIf { it.isNotBlank() } ?: "已保存钱包"
-        val cName = state.cardSession.matchedRecord?.displayName
-            ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
-        "付款钱包：$wName · 使用「$cName」签名"
+        "付款：$wName"
     } else {
-        val cName = state.cardSession.matchedRecord?.displayName
-            ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
-        "付款钱包：临时钱包（使用「$cName」，离开即清空）"
+        "付款：临时钱包"
     }
+    val walletPillRight = if (state.savedProfile) "使用「$cardName」" else "「$cardName」· 离开即清空"
+    val networkName = if (review.network == AppNetwork.SIGNET) "Signet" else "主网"
     Page(
         bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true },
         head = {
-            SubtleCard { Text(sourceLabel, color = TextPrimary, style = AppText.Secondary.copy(fontWeight = FontWeight.Medium)) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(AppShape.Pill)
+                    .background(SurfaceWhite)
+                    .border(1.dp, Hair, AppShape.Pill)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(walletPillLeft, color = DeepInk, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold))
+                Text(walletPillRight, color = TextSecondary, style = AppText.Caption)
+            }
         },
         foot = {
             if (!hasScrolledToBottom && pageScroll.maxValue > 0) {
@@ -256,11 +277,11 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 risky = risky,
                 onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
         },
     ) {
-        ReviewTotalCard(summary)
+        ReviewTotalCard(summary, networkName)
         if (state.transaction.unverifiedMultisigScan) {
             SubtleCard {
                 ReviewNotice(
@@ -295,14 +316,17 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
         }
         for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
-                OutputHeading("收款方 ${number + 1}", "输出 #${payment.output} · ${payment.kind}")
+                OutputHeading("收款方 ${number + 1}", "外部地址 · ${payment.kind}")
                 if (payment.suspectedChange) Tiny("疑似找零（未验证，仍按对外转出展示）")
                 Amount(payment.amountBtc, payment.amountSatFormatted, large = true)
                 payment.ownReceiveIndex?.let { Tiny("注意：这是本钱包收款地址 #$it（非找零，仍按付款展示）") }
                 when (val destination = payment.destination) {
                     is PaymentDestination.Address -> {
                         GroupedAddress(destination.address, size = 14.sp)
-                        CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
+                        CheckLink(
+                            description = "逐字符核对付款输出 ${payment.output}",
+                            color = BrandBlue,
+                        ) { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
                         Tiny("附加数据（OP_RETURN 十六进制）")
@@ -325,30 +349,35 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "✓ 找零 · 退回本钱包",
-                        style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
+                        "找零 · 退回本钱包",
+                        style = AppText.BodyStrong,
                         color = SuccessFg,
                     )
                     Text(
                         listOfNotNull("索引 ${change.index}", state.wallet?.accountType?.let(::accountScriptLabel)).joinToString(" · "),
                         Modifier.weight(1f),
                         style = AppText.Caption,
-                        color = SuccessFg,
+                        color = OfflineGreen,
                         textAlign = TextAlign.End,
                     )
                 }
-                Tiny("输出 #${change.output} · 已由本钱包描述符验证")
                 Amount(change.amountBtc, change.amountSatFormatted, large = false)
                 GroupedAddress(change.address, size = 14.sp)
-                CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
+                CheckLink(
+                    description = "逐字符核对找零输出 ${change.output}",
+                    color = OfflineGreen,
+                ) { session.showTransactionAddress(change.address) }
             }
         }
     }
 }
 
-@Composable private fun ReviewTotalCard(summary: ReviewSummaryCardModel) {
-    SubtleCard {
-        Text(summary.title, style = AppText.BodyStrong, color = TextSecondary)
+@Composable private fun ReviewTotalCard(summary: ReviewSummaryCardModel, networkName: String) {
+    SubtleCard(spacing = 8.dp) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(summary.title, style = AppText.Secondary, color = TextSecondary)
+            Text(networkName, style = AppText.Caption, color = TextSecondary)
+        }
         Text(
             buildAnnotatedString {
                 append(summary.primaryBtc)
@@ -364,27 +393,71 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
             style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace),
             color = TextSecondary,
         )
-        summary.consumedInputsText?.let { Text(it, style = AppText.Secondary, color = TextPrimary) }
-        summary.feeSummaryText?.let { feeLine ->
-            Divider()
-            Text(feeLine, style = AppText.Secondary, color = TextPrimary)
+        if (summary.consumedInputsText != null && summary.feeSummaryText != null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(AppShape.Inset)
+                    .background(IconWellBg)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("消耗输入", style = AppText.Secondary, color = TextSecondary)
+                    Text(
+                        summary.consumedInputsText,
+                        style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                        color = DeepInk,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("网络手续费", style = AppText.Secondary, color = TextSecondary)
+                    Text(
+                        summary.feeSummaryText,
+                        style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                        color = DeepInk,
+                    )
+                }
+            }
         }
-        Text(summary.breakdownText, style = AppText.Caption, color = TextSecondary)
         summary.unverifiedFeeWarning?.let { warning ->
             ReviewNotice(
-                warning,
-                "为什么会出现此提示？",
-                "交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。",
+                headline = "手续费未核验 · 请勿重复签名",
+                message = warning,
+                question = "关于未核验手续费",
+                detail = "交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。",
             )
         }
     }
 }
 
-@Composable private fun ReviewNotice(message: String, question: String, detail: String) {
+@Composable private fun ReviewNotice(
+    message: String,
+    question: String,
+    detail: String,
+    headline: String? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
-    HintCard(message, kind = HintKind.WARNING)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(AppShape.Inset)
+            .background(WarningBg)
+            .border(1.dp, WarningOutline, AppShape.Inset)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (headline != null) {
+            Text(headline, style = AppText.Secondary.copy(fontWeight = FontWeight.Bold), color = WarningAccent)
+        }
+        Text(
+            message,
+            style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+            color = WarningAccent,
+        )
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.padding(top = 6.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -405,7 +478,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     val reducedMotion = LocalReducedMotion.current
     val haptics = rememberAppHaptics()
     val latestConfirm by rememberUpdatedState(onConfirm)
-    val shape = RoundedCornerShape(14.dp)
+    val shape = AppShape.Pill
     val thumbSize = 48.dp
     val trackPadding = 4.dp
 
@@ -418,28 +491,28 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
 
     val trackBg = when {
         !enabled -> Disabled
-        risky -> Color(0xfffbe9e7)
-        else -> Soft
+        risky -> SurfaceWhite
+        else -> IconWellBg
     }
     val trackBorder = when {
         !enabled -> Line
-        risky -> DangerFg
+        risky -> DangerOutline
         else -> Line
     }
     val fillBg = when {
         !enabled -> Color.Transparent
-        risky -> DangerFg.copy(alpha = 0.22f)
-        else -> DeepInk.copy(alpha = 0.14f)
+        risky -> DangerAccent.copy(alpha = 0.14f)
+        else -> DeepInk.copy(alpha = 0.10f)
     }
     val thumbBg = when {
         !enabled -> DisabledText.copy(alpha = 0.55f)
-        risky -> DangerFg
+        risky -> DangerAccent
         else -> DeepInk
     }
     val labelColor = when {
         !enabled -> DisabledText
-        risky -> DangerFg
-        else -> TextPrimary
+        risky -> DangerAccent
+        else -> DeepInk
     }
 
     BoxWithConstraints(
@@ -482,7 +555,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 .padding(trackPadding)
                 .offset { IntOffset((progress.value * maxSlidePx).roundToInt(), 0) }
                 .size(thumbSize)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(AppShape.Pill)
                 .background(thumbBg)
                 .pointerInput(enabled, maxSlidePx, reducedMotion) {
                     if (!enabled) return@pointerInput
@@ -517,15 +590,15 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
 }
 
 @Composable private fun OutputCard(isChange: Boolean, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = AppShape.Large
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (isChange) SuccessBg else SurfaceWhite)
-            .border(1.dp, if (isChange) SuccessBorder else Line, shape)
+            .border(1.dp, if (isChange) SuccessOutline else Hair, shape)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         content()
     }
@@ -534,7 +607,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
 @Composable private fun OutputHeading(title: String, detail: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = AppText.BodyStrong, color = DeepInk)
-        Text(detail, Modifier.weight(1f), style = AppText.Caption, color = TextSecondary, textAlign = TextAlign.End)
+        Text(detail, Modifier.weight(1f), style = AppText.Caption, color = TextTertiary, textAlign = TextAlign.End)
     }
 }
 
@@ -558,13 +631,13 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     }
 }
 
-@Composable private fun CheckLink(description: String, onClick: () -> Unit) {
+@Composable private fun CheckLink(description: String, color: Color = BrandBlue, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         modifier = Modifier.semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
     ) {
-        Text("核对完整地址（支持逐字比对） →", style = AppText.Secondary, color = DeepInk, textDecoration = TextDecoration.Underline)
+        Text("核对完整地址 →", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = color)
     }
 }
 
@@ -616,11 +689,11 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     Page(centerBody = true, foot = {
         Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction)
     }) {
-        BigMark(Mark.BAD)
+        HeroBadge(IconKind.FORBIDDEN, HintKind.DANGER)
         Title("交易未签名", center = true)
         state.transaction.rejection?.let {
             Sub(it.reason, center = true)
-            Sub("请在观察钱包检查钱包和账户，然后重新扫描交易。", center = true)
+            Sub("请在观察钱包中核对所选账户后重新扫描。", center = true)
         }
     }
 }

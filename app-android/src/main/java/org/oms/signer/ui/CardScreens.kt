@@ -113,73 +113,99 @@ import org.oms.signer.session.satochipIdentityMessage
         }, body = waiting)
         return
     }
-    Page(head = head, foot = {
-        inputPrompt()
-        val dotRows = pinDotRows(length, fixedSlots)
-        val largeDots = dotRows.size == 1 && dotRows.single() <= 6
-        Canvas(
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp)
-                .height(if (dotRows.size == 1) 16.dp else 30.dp)
-                .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
-        ) {
-            val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
-            val gap = (if (largeDots) 14.dp else 10.dp).toPx()
-            var index = 0
-            dotRows.forEachIndexed { row, count ->
-                val start = center.x - (count - 1) * (2 * radius + gap) / 2
-                val y = if (dotRows.size == 1) center.y else (7 + row * 16).dp.toPx()
-                repeat(count) { column ->
-                    val dot = Offset(start + column * (2 * radius + gap), y)
-                    if (index++ < length) drawCircle(TextPrimary, radius, dot)
-                    else drawCircle(TextPrimary, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
-                }
-            }
-        }
-        val digitsEnabled = submitEnabled && length < input.lengths.last
-        val editingEnabled = submitEnabled && length > 0
-        val addDigit: (Int) -> Unit = { digit ->
-            if (input.appendDigit(digit)) length = input.length
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            for (first in 1..7 step 3) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    for (digit in first until first + 3) {
-                        KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
-                            addDigit(digit)
+    Page(
+        centerBody = targetCard != null,
+        head = head,
+        foot = {
+            inputPrompt()
+            if (targetCard == null) {
+                val dotRows = pinDotRows(length, fixedSlots)
+                val largeDots = dotRows.size == 1 && dotRows.single() <= 6
+                Canvas(
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp)
+                        .height(if (dotRows.size == 1) 16.dp else 30.dp)
+                        .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
+                ) {
+                    val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
+                    val gap = (if (largeDots) 14.dp else 10.dp).toPx()
+                    var index = 0
+                    dotRows.forEachIndexed { row, count ->
+                        val start = center.x - (count - 1) * (2 * radius + gap) / 2
+                        val y = if (dotRows.size == 1) center.y else (7 + row * 16).dp.toPx()
+                        repeat(count) { column ->
+                            val dot = Offset(start + column * (2 * radius + gap), y)
+                            if (index++ < length) drawCircle(DeepInk, radius, dot)
+                            else drawCircle(Line, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true) {
-                    input.clear()
-                    length = input.length
+            val digitsEnabled = submitEnabled && length < input.lengths.last
+            val editingEnabled = submitEnabled && length > 0
+            val addDigit: (Int) -> Unit = { digit ->
+                if (input.appendDigit(digit)) length = input.length
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                for (first in 1..7 step 3) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        for (digit in first until first + 3) {
+                            KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
+                                addDigit(digit)
+                            }
+                        }
+                    }
                 }
-                KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) { addDigit(0) }
-                KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true) {
-                    input.backspace()
-                    length = input.length
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true) {
+                        input.clear()
+                        length = input.length
+                    }
+                    KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) { addDigit(0) }
+                    KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true) {
+                        input.backspace()
+                        length = input.length
+                    }
                 }
             }
-        }
-        Primary(submitLabel, enabled = submitEnabled && length in input.lengths) {
-            val bytes = input.takeValidatedBytes() ?: return@Primary
-            length = input.length
-            try {
-                submitted = onSubmit(bytes)
-            } finally {
-                bytes.fill(0)
+            Primary(submitLabel, enabled = submitEnabled && length in input.lengths) {
+                val bytes = input.takeValidatedBytes() ?: return@Primary
+                length = input.length
+                try {
+                    submitted = onSubmit(bytes)
+                } finally {
+                    bytes.fill(0)
+                }
             }
-        }
-    }) {
+        },
+    ) {
         if (targetCard != null) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                StatusBadge("目标卡片：$targetCard", color = NeutralFg, backgroundColor = Soft, borderColor = Line)
+                StatusBadge("目标卡片：$targetCard", color = TextSecondary, backgroundColor = IconWellBg)
             }
             CardActionTitle(title, center = true)
             val lengths = input.lengths
             val lengthHint = if (lengths.first == lengths.last) "${lengths.first}" else "${lengths.first}–${lengths.last}"
-            CardInstruction("输入 $lengthHint 位数字，贴卡后验证。", center = true)
+            CardInstruction("输入 $lengthHint 位数字，贴卡核对同卡后验证", center = true)
+            val dotRows = pinDotRows(length, fixedSlots)
+            val largeDots = dotRows.size == 1 && dotRows.single() <= 6
+            Canvas(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)
+                    .height(if (dotRows.size == 1) 16.dp else 30.dp)
+                    .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
+            ) {
+                val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
+                val gap = (if (largeDots) 14.dp else 10.dp).toPx()
+                var index = 0
+                dotRows.forEachIndexed { row, count ->
+                    val start = center.x - (count - 1) * (2 * radius + gap) / 2
+                    val y = if (dotRows.size == 1) center.y else (7 + row * 16).dp.toPx()
+                    repeat(count) { column ->
+                        val dot = Offset(start + column * (2 * radius + gap), y)
+                        if (index++ < length) drawCircle(DeepInk, radius, dot)
+                        else drawCircle(Line, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
+                    }
+                }
+            }
         }
         notice()
     }
@@ -287,11 +313,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             }
             Ghost(if (selectedFamily == null) "取消" else "返回选择卡型", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
-            BigMark(Mark.ALERT)
-            Title("未能自动识别卡片")
-            Sub(state.cardSession.message ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。")
+            HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
+            Title("未能自动识别卡片", center = true)
+            Sub(state.cardSession.message ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。", center = true)
             if (canChooseVersion) {
-                Tiny("如果自动识别持续失败，可点击下方「手动选择卡型 / 版本」指定协议继续。")
+                Tiny("如果自动识别持续失败，可点击下方「手动选择卡型 / 版本」指定协议继续。", center = true)
             }
         }
         return
@@ -317,11 +343,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     onClick = session::confirmCardIdentity)
             }
             if (!verifyOnly && state.cardSession.canAcceptRisk) {
-                Primary("确认是我的卡，继续", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                Primary("确认继续", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::acceptUnknownCardRisk)
             }
             if (satochip012Unregistered) {
-                Primary("确认是我的卡，继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                Primary("确认继续", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::acceptUnregisteredSatochip012Fallback)
             }
             Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk || satochip012Unregistered)) "取消" else "返回",
@@ -363,13 +389,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     }
                 }
                 if (registered) {
-                    BigMark(Mark.OK)
+                    HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
                     Title("已认出：${matchedRecord?.displayName ?: modelLabel}", center = true)
                     matchedRecord?.let { record ->
                         Sub("${cardSessionLabel(record.model)} · ${record.sourceLabel()}", center = true)
                     }
                 } else {
-                    BigMark(Mark.ALERT)
+                    HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
                     Title("本机未记录的卡片", center = true)
                     HintCard("这台手机还没有保存过这张卡片。", kind = HintKind.WARNING)
                 }
@@ -385,33 +411,19 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         else -> "无出厂硬件证书链"
                     }
                     val tone = if (satochip012Unregistered) HintKind.DANGER else HintKind.WARNING
-                    CardIdentityStatusCard(modelLabel, rows = listOf(
-                        Triple("证书状态", certificate, tone),
-                        Triple("本机记录", "未保存", HintKind.WARNING),
-                    ))
                     val riskText = when {
                         satochip012Unregistered ->
                             "Satochip 0.12 需先验证 PIN 才能读取卡片身份。首次 PIN 会在核验身份前发送，请确认环境安全。"
                         keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE ->
-                            "此卡使用测试证书。请勿对来路不明的卡片输入 PIN。"
-                        keycard -> "本应用未核验此卡的出厂证书。请勿对来路不明的卡片输入 PIN。"
-                        else -> "此卡无出厂硬件证书链。请勿对来路不明的卡片输入 PIN。"
+                            "此卡使用测试证书，且尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
+                        keycard -> "本应用不验证出厂证书，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
+                        else -> "$modelLabel 无出厂证书链，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
                     }
                     HintCard(riskText, kind = tone)
-                    Tiny("确认后仅在本次使用中核对这张卡。保存钱包时才会把卡片加入「我的卡片」。")
                     val techDetails = buildList {
                         add("卡片型号：${org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel}")
-                        add("本机登记记录：尚未登记")
-                        if (keycard) {
-                            val certLabel = when (keycardStatus) {
-                                KeycardIdentityStatus.TEST_CERTIFICATE -> "测试证书"
-                                KeycardIdentityStatus.UNKNOWN_ISSUER -> "未知签发者（无内置出厂校验）"
-                                else -> "未确认"
-                            }
-                            add("证书状态：$certLabel")
-                        } else {
-                            add("证书状态：无出厂硬件证书链")
-                        }
+                        add("证书状态：$certificate")
+                        add("本机登记记录：未保存")
                         state.cardSession.verifiedKey?.let { key ->
                             add("卡片身份信息：\n${key.chunked(22).joinToString("\n")}")
                         } ?: if (satochip012Unregistered) {
@@ -450,11 +462,30 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     name: String,
     rows: List<Triple<String, String, HintKind?>>,
     subtitle: String? = null,
+    leadingIcon: IconKind? = IconKind.CARD,
 ) {
-    SubtleCard {
-        CardActionTitle(name)
-        subtitle?.let { Tiny(it) }
-        for ((label, value, alert) in rows) {
+    SubtleCard(spacing = 8.dp) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            leadingIcon?.let { icon ->
+                Box(
+                    Modifier.size(36.dp).clip(AppShape.Small).background(IconWellBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, DeepInk, size = 18.dp)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = AppText.H2, color = DeepInk)
+                subtitle?.let { Tiny(it) }
+            }
+        }
+        if (rows.isNotEmpty()) Hairline()
+        rows.forEachIndexed { index, (label, value, alert) ->
+            if (index > 0) Hairline()
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -520,7 +551,7 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
         }
         if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardSession.targetAccount}，需要重新贴卡。")
         else if (!signing && !firstUse && state.savedProfile && boundCardName != null) {
-            Sub("请贴入「$boundCardName」")
+            Sub("请贴近「$boundCardName」")
         }
         state.cardSession.message?.let { Sub(it) }
         if (!nfcReady) cardEntryMessage(nfcState.availability, model)?.let { Sub(it) }
@@ -586,7 +617,7 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     val showUnverifiedReceiveAddress = state.enrollingWallet && !registered && reference?.firstReceiveAddress != null
     Page(foot = {
         Primary(
-            if (state.enrollingWallet) "完成并保存钱包" else "进入临时钱包",
+            if (state.enrollingWallet) "保存钱包" else "进入临时钱包",
             enabled = !state.busy,
             onClick = session::confirmCardWalletFingerprint,
         )
@@ -602,19 +633,28 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
         when {
             registered -> Sub("请核对下方钱包指纹、派生路径与账户 xpub 是否和观察钱包一致。")
             showUnverifiedReceiveAddress -> Sub("请核对下方钱包指纹、派生路径、账户 xpub 与收款地址 0。")
-            reference?.firstReceiveAddress == null -> Sub("请核对电脑钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
+            reference?.firstReceiveAddress == null -> Sub("请核对观察钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
             else -> Sub("请核对下方钱包指纹、派生路径与账户 xpub。如不一致，请取消。")
         }
         Spacer(Modifier.height(12.dp))
         FingerprintBadgeCard(state.cardSession.fingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
-        SubtleCard {
+        SubtleCard(spacing = 0.dp) {
             KeyValue("网络", networkName(state.homeNetwork), mono = false)
+            Hairline()
             KeyValue("账户", "#${state.cardSession.targetAccount ?: 0u}", mono = false)
             reference?.let {
+                Hairline()
                 KeyValue("派生路径", it.path)
+            }
+        }
+        reference?.let {
+            SubtleCard(spacing = 8.dp) {
                 StackedMonoValue("账户 xpub", it.xpub)
                 if (showUnverifiedReceiveAddress) {
-                    it.firstReceiveAddress?.let { address -> StackedMonoValue("收款地址 0", address) }
+                    it.firstReceiveAddress?.let { address ->
+                        Hairline()
+                        StackedMonoValue("收款地址 0", address)
+                    }
                 }
             }
         }

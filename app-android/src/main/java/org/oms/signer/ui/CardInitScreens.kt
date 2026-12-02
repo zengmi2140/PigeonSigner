@@ -59,13 +59,19 @@ internal const val CARD_INIT_RISK = "本应用当前不验证卡片硬件出厂�
 internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02X".format(it) } ?: ""
 
-internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
-    CardInitStage.SOURCE -> "准备密钥"
-    CardInitStage.FINGERPRINT -> "钱包指纹"
-    CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD -> "抄写助记词"
-    CardInitStage.REENTER -> "核对助记词"
-    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_ENTRY -> "导入助记词"
-    CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "密码短语"
+internal fun cardInitTitle(view: CardInitView): String = when {
+    view.stage in setOf(
+        CardInitStage.PIN,
+        CardInitStage.CONFIRM,
+        CardInitStage.WRITE,
+        CardInitStage.VERIFY,
+    ) && view.setupComplete -> "写入助记词"
+    view.stage == CardInitStage.SOURCE -> "准备密钥"
+    view.stage == CardInitStage.FINGERPRINT -> "钱包指纹"
+    view.stage in setOf(CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD) -> "抄写助记词"
+    view.stage == CardInitStage.REENTER -> "核对助记词"
+    view.stage in setOf(CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_ENTRY) -> "导入助记词"
+    view.stage in setOf(CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT) -> "密码短语"
     else -> "初始化卡片"
 }
 
@@ -156,7 +162,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }) {
                 if (collecting) {
                     TapWaiting(
-                        cardNfcMessage(nfcState.status),
+                        if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status),
                         title = if (view.writing) "保持贴合" else "贴卡获取随机数",
                         instruction = "贴在手机背面感应区，完成前请勿移开。",
                         placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
@@ -304,7 +310,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.PASSPHRASE_CHOICE -> InitPage {
-            CardActionTitle("要使用密码短语吗？")
+            CardActionTitle("要使用密码短语吗？", center = true)
             HintCard("密码短语不是卡片 PIN，输错会进入其他空钱包而不报错；一旦遗忘，仅凭助记词无法找回资金。", kind = HintKind.WARNING)
             ModeCard("不使用密码短语", "推荐大多数用户选择，恢复时只需 ${view.wordCount} 词助记词", enabled = enabled, accented = true, appIcon = IconKind.CHECK, onClick = flow::skipPassphrase)
             ModeCard("使用密码短语", "高级功能，需单独备份，遗忘将无法恢复资金", enabled = enabled, appIcon = IconKind.KEY, onClick = flow::enterPassphrase)
@@ -322,10 +328,11 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                     )
                     Quiet("返回修改", enabled = enabled, onClick = flow::resumePassphraseEditing)
                 }) {
-                    CardActionTitle("核对密码短语")
+                    CardActionTitle("核对密码短语", center = true)
                     Sub(
                         if (view.source == CardInitSource.GENERATE) "请逐格确认字符、大小写与符号完全一致，下一步将再次输入核对。"
                         else "请逐格确认字符、大小写与符号完全一致。",
+                        center = true,
                     )
                     PassphraseReviewContent(view.passphraseLength, view.passphraseRevision, view.stage, flow::readPassphrase)
                 }
@@ -538,8 +545,9 @@ private fun cardInitProgressStep(view: CardInitView): Int? = when {
     else -> when (view.stage) {
         CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE ->
             if (view.setupComplete) 3 else 1
-        CardInitStage.RESULT, CardInitStage.FINGERPRINT -> 3
-        CardInitStage.STOPPED, CardInitStage.SEEDED -> null
+        CardInitStage.VERIFY, CardInitStage.RESULT, CardInitStage.FINGERPRINT -> 3
+        CardInitStage.SEEDED -> 1
+        CardInitStage.STOPPED -> null
         else -> 2
     }
 }

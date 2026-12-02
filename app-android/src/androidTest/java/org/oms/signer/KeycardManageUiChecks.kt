@@ -182,7 +182,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     // Request end confirmation once, keep session so the suite finishes on the expected page.
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.click("继续使用")
+    ui.click("继续重置")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
         "PASS: direct reset entry from an identified card without registration trust; no physical NFC")

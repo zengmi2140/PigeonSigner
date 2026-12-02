@@ -25,10 +25,10 @@ fun checkStartupPreference(test: Instrumentation, scenario: String): String {
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     if (revision >= STARTUP_NOTICE_REVISION) {
-        ui.seek("卡片工具，我的卡片、初始化、PIN 管理、重置")
+        ui.seek("卡片工具，管理已存卡片、初始化新卡与重置卡片")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "临时使用，助记词或贴卡") == null)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
-        ui.click("应用设置")
+        ui.click("设置")
         ui.click("安全说明")
         ui.seek("1 · 使用专用离线设备")
         check(prefs.getInt(STARTUP_NOTICE_PREFERENCE, 0) == revision)

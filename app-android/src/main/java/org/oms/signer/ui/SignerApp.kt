@@ -362,37 +362,43 @@ internal fun SignerApp(
                 ) {
                     val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
                     if (network == AppNetwork.SIGNET && !paused && state.page != HostPage.ENDED) {
-                        Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                            Text("Signet 测试网", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
+                        Column(Modifier.fillMaxWidth().background(SignetBg)) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                Text("Signet 测试网", style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = WarningAccent)
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(WarningOutline))
                         }
                     }
                     val exitCopy = sessionExitCopy(state)
                     val activeChrome = if (workbenchHome) workbenchChrome else null
-                    TopBar(
-                        title = if (paused || gated || state.error != null) null else settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state, session.selectedCardModel),
-                        showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
-                            !state.transaction.confirmSigningAbandon &&
-                            (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
-                                state.page in backPages ||
-                                    (state.page == HostPage.CARD_INIT && initView != null && (initView.stage in initBackStages ||
-                                        (initView.stage in setOf(CardInitStage.WRITE, CardInitStage.VERIFY) && !initView.writing)))
-                                )),
-                        connectivity = state.connectivity,
-                        home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
-                        viewToggle = activeChrome?.viewToggle,
-                        busy = state.busy && !signingPage,
-                        onBack = {
-                            when {
-                                settingsPage != null -> returnFromSettings()
-                                activeChrome != null -> activeChrome.onBack?.invoke()
-                                else -> back()
-                            }
-                        },
-                        onInfo = {
-                            settingsDirectReturnHome = false
-                            settingsPage = SettingsPage.ROOT
-                        },
-                    )
+                    val showTopBar = !paused && !gated && !inMultiWindow && state.error == null &&
+                        state.page != HostPage.ENDED && profileGate == null
+                    if (showTopBar) {
+                        TopBar(
+                            title = settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state, session.selectedCardModel),
+                            showBack = !state.endConfirmation && !state.transaction.confirmSigningAbandon &&
+                                (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
+                                    state.page in backPages ||
+                                        (state.page == HostPage.CARD_INIT && initView != null && (initView.stage in initBackStages ||
+                                            (initView.stage in setOf(CardInitStage.WRITE, CardInitStage.VERIFY) && !initView.writing)))
+                                    )),
+                            connectivity = state.connectivity,
+                            home = activeChrome?.walletHome == true && pendingEnrollment == null,
+                            viewToggle = activeChrome?.viewToggle,
+                            busy = state.busy && !signingPage,
+                            onBack = {
+                                when {
+                                    settingsPage != null -> returnFromSettings()
+                                    activeChrome != null -> activeChrome.onBack?.invoke()
+                                    else -> back()
+                                }
+                            },
+                            onInfo = {
+                                settingsDirectReturnHome = false
+                                settingsPage = SettingsPage.ROOT
+                            },
+                        )
+                    }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
                     Box(Modifier.weight(1f)) {
                         when {
@@ -514,7 +520,9 @@ internal fun SignerApp(
                                     Title(exitCopy.sheetTitle, center = true)
                                     Sub(exitCopy.sheetBody, center = true)
                                     state.cardReset?.let {
-                                        HintCard(cardResetOutcomeMessage(it.outcome))
+                                        if (it.outcome != org.oms.signer.bindings.CardResetOutcome.NOT_SENT) {
+                                            HintCard(cardResetOutcomeMessage(it.outcome))
+                                        }
                                     }
                                     DangerPrimary(exitCopy.confirmLabel) {
                                         session.keepSession()
