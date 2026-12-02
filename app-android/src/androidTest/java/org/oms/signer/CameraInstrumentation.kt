@@ -68,8 +68,8 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("返回")
     await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")
-    check(node("退出本次使用")!=null) { "wallet home must keep the end-session action" }
-    click("退出本次使用")
+    check(node("退出本次使用") == null) { "legacy top-bar exit button must stay removed" }
+    click("返回")
     await { activity.session.state.value.endConfirmation }
     check(activity.session.state.value.page==HostPage.WALLET)
     click("继续使用")
@@ -91,8 +91,10 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
     writeSessionStatus(test, CAMERA_STATUS, summary)
-    test.runOnMainSync {activity.session.requestEnd()}
-    click("清空并退出")
+    check(activity.session.state.value.page == HostPage.WALLET)
+    click("返回")
+    await { activity.session.state.value.endConfirmation }
+    click(org.oms.signer.session.sessionExitCopy(activity.session.state.value).confirmLabel)
     SystemClock.sleep(15000)
     error("camera session process survived explicit shutdown")
 }

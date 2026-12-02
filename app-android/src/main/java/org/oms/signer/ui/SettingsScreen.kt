@@ -110,7 +110,7 @@ internal enum class SettingsPage(val title: String) {
                             NetworkSegment(
                                 "主网",
                                 homeNetwork == AppNetwork.BITCOIN,
-                                AirmailBlue,
+                                BrandBlue,
                                 canSwitchNetwork,
                                 compact = true,
                             ) { onSelectHomeNetwork(AppNetwork.BITCOIN) }
@@ -308,7 +308,7 @@ internal enum class SettingsPage(val title: String) {
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.background(PaperWhite),
+            modifier = Modifier.background(SurfaceWhite),
         ) {
             DropdownMenuItem(
                 text = { Text("简体中文", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue) },
@@ -432,7 +432,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = Ink,
+                        color = TextPrimary,
                     )
                 }
             }
@@ -547,7 +547,7 @@ private fun apkSigningSha256(context: android.content.Context): String? = runCat
         onCheckedChange = onToggle,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = PaperWhite,
+            checkedThumbColor = SurfaceWhite,
             checkedTrackColor = BrandBlue,
             uncheckedThumbColor = DeepInk,
             uncheckedTrackColor = Soft,

@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,24 +153,18 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     showBack: Boolean,
     connectivity: Connectivity,
     home: Boolean,
-    showEnd: Boolean,
-    endLabel: String,
     busy: Boolean,
     onBack: () -> Unit,
-    onEnd: () -> Unit,
     onInfo: () -> Unit,
     viewToggle: HomeViewToggle? = null,
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(PaperColor)
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AppBg)
             .padding(horizontal = if (home) 18.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Reserve matching sides on legacy pages so the title stays centered and never covers the exit.
-        val trailingWidth = if (showEnd) 24.dp + 12.dp + (13 * endLabel.length).dp * fontScale
-        else if (connectivity.offline) 32.dp else 12.dp + 39.dp * fontScale
-        val exitMaxWidth = maxWidth * 0.45f
+        val trailingWidth = if (connectivity.offline) 32.dp else 12.dp + 39.dp * fontScale
         val titleInset = maxOf(48.dp, trailingWidth).coerceAtMost(maxWidth * 0.43f)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
@@ -205,16 +197,6 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 }
                 ChromeButton(IconKind.SETTINGS, "应用设置", !busy, onInfo)
             }
-            if (showEnd) {
-                TextButton(
-                    onClick = onEnd,
-                    modifier = Modifier.heightIn(min = 48.dp).widthIn(max = exitMaxWidth)
-                        .semantics { contentDescription = "退出本次使用" },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                ) {
-                    Text(endLabel, style = AppText.Quiet, color = TextSecondary, textAlign = TextAlign.Center)
-                }
-            }
         }
         if (title != null && !home) {
             Text(
@@ -234,7 +216,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(34.dp).background(PaperWhite, AppShape.Pill).border(1.dp, Hair, AppShape.Pill),
+            Modifier.size(34.dp).background(SurfaceWhite, AppShape.Pill).border(1.dp, Hair, AppShape.Pill),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, if (enabled) DeepInk else DisabledText, size = 19.dp)
@@ -258,7 +240,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             .padding(horizontal = if (compact) 10.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = if (active) PaperWhite else TextSecondary)
+        Text(label, style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = if (active) SurfaceWhite else TextSecondary)
     }
 }
 
@@ -334,7 +316,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     }
 }
 
-internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNull(
+private fun connectionSummary(connectivity: Connectivity): String = listOfNotNull(
     if (!connectivity.airplane) "飞行模式已关闭" else null,
     if (connectivity.wifi) "Wi-Fi 已开启" else null,
     if (connectivity.bluetooth) "蓝牙已开启" else null,

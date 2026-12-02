@@ -63,7 +63,7 @@ private val noticeItems = listOf(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PaperWhite).padding(20.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceWhite).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Title(if (details) "使用风险与责任说明" else "用前须知", center = true)
@@ -141,7 +141,7 @@ private val noticeItems = listOf(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(24.dp)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, PaperWhite))),
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, SurfaceWhite))),
                         )
                     }
                 }
@@ -153,7 +153,7 @@ private val noticeItems = listOf(
                     onClick = onAcknowledge,
                 )
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = onExit, enabled = !saving) { Text("退出", color = Mid) }
+                    TextButton(onClick = onExit, enabled = !saving) { Text("退出", color = TextSecondary) }
                 }
             }
         }

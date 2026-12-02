@@ -165,7 +165,7 @@ private fun CardFamilyChoice(
         Modifier
             .fillMaxWidth()
             .clip(AppShape.Inset)
-            .background(if (enabled) PaperWhite else Color(0xfff1efeb))
+            .background(if (enabled) SurfaceWhite else NeutralBg)
             .border(1.dp, if (enabled) Line else Hair, AppShape.Inset)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$badge，$detail" }
@@ -175,7 +175,7 @@ private fun CardFamilyChoice(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(48.dp).clip(AppShape.Control).background(PaperWhite).border(1.dp, Hair, AppShape.Control),
+            Modifier.size(48.dp).clip(AppShape.Control).background(SurfaceWhite).border(1.dp, Hair, AppShape.Control),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -192,7 +192,7 @@ private fun CardFamilyChoice(
             }
             Text(detail, style = AppText.Secondary, color = TextSecondary)
         }
-        Icon(IconKind.CHEVRON, if (enabled) Mid else TextSecondary, size = 18.dp)
+        Icon(IconKind.CHEVRON, if (enabled) TextSecondary else TextSecondary, size = 18.dp)
     }
 }
 

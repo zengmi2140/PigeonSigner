@@ -1,6 +1,7 @@
 package org.oms.signer
 
 import android.content.Context
+import androidx.core.content.edit
 
 internal enum class HomeViewMode(val storedValue: String) { Deck("deck"), List("list") }
 
@@ -12,6 +13,6 @@ internal class HomeViewPreference(context: Context) {
             HomeViewMode.List
         } else HomeViewMode.Deck
         set(value) {
-            preferences.edit().putString("home_view_mode", value.storedValue).apply()
+            preferences.edit { putString("home_view_mode", value.storedValue) }
         }
 }

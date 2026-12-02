@@ -116,20 +116,20 @@ fun main() {
         "wpkh(...)",
     )
     val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = false))
-    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并退出" &&
+    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION &&
         cardWalletExit.sheetTitle == "清空并退出本次使用？" &&
         cardWalletExit.sheetBody == "将清空本次临时钱包与未完成的交易数据。" &&
         cardWalletExit.confirmLabel == "清空并退出")
     val savedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = true))
-    check(savedWalletExit.kind == SessionExitKind.CARD_SESSION && savedWalletExit.topBarLabel == "退出")
+    check(savedWalletExit.kind == SessionExitKind.CARD_SESSION && savedWalletExit.confirmLabel == "退出")
     val reauthExit = sessionExitCopy(HostState(page = HostPage.CARD_REAUTHORIZE, wallet = dummyWallet, savedProfile = false))
-    check(reauthExit.kind == SessionExitKind.CARD_SESSION && reauthExit.topBarLabel == "退出")
+    check(reauthExit.kind == SessionExitKind.CARD_SESSION && reauthExit.confirmLabel == "退出")
     val cardToolsExit = sessionExitCopy(HostState(page = HostPage.CARD_ACTIONS))
-    check(cardToolsExit.kind == SessionExitKind.CARD_SESSION && cardToolsExit.topBarLabel == "退出")
+    check(cardToolsExit.kind == SessionExitKind.CARD_SESSION && cardToolsExit.confirmLabel == "退出")
     val cardInitSetupExit = sessionExitCopy(HostState(page = HostPage.CARD_INIT, cardInit = CardInitView(stage = CardInitStage.PIN)))
-    check(cardInitSetupExit.kind == SessionExitKind.CARD_SESSION && cardInitSetupExit.topBarLabel == "退出")
+    check(cardInitSetupExit.kind == SessionExitKind.CARD_SESSION && cardInitSetupExit.confirmLabel == "退出")
     val cardInitSeedExit = sessionExitCopy(HostState(page = HostPage.CARD_INIT, cardInit = CardInitView(stage = CardInitStage.BACKUP_WORDS)))
-    check(cardInitSeedExit.kind == SessionExitKind.SEED_IN_MEMORY && cardInitSeedExit.topBarLabel == "清空并退出")
+    check(cardInitSeedExit.kind == SessionExitKind.SEED_IN_MEMORY && cardInitSeedExit.confirmLabel == "清空并退出")
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
 
@@ -143,6 +143,7 @@ fun main() {
     val forbiddenTerms = listOf(
         "PIN 码", "常用钱包", "结束会话", "您", "Authentikey", "识别指纹", "返回卡片操作", "签名介质",
         "临时种子", "SeedQR", "CompactSeedQR", "输入助记词临时使用", "临时使用，助记词或贴卡",
+        "卡片工具 → 修改 PIN / PUK 解锁",
     )
     val copySamples = buildList {
         for (error in HostError.entries) {
@@ -166,7 +167,6 @@ fun main() {
         for (status in org.oms.signer.card.NfcReaderStatus.entries) add(cardNfcMessage(status))
         for (avail in NfcAvailability.entries) cardEntryMessage(avail, null)?.let { add(it) }
         for (exit in listOf(cardWalletExit, cardToolsExit, cardInitSetupExit, cardInitSeedExit, cardResetExit)) {
-            add(exit.topBarLabel)
             add(exit.sheetTitle)
             add(exit.sheetBody)
             add(exit.confirmLabel)
@@ -179,6 +179,11 @@ fun main() {
         for (term in forbiddenTerms) {
             check(!sample.contains(term)) { "Forbidden legacy term '$term' found in: $sample" }
         }
+    }
+
+    val keycardBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
+    check(keycardBlocked.contains("「卡片工具 → 我的卡片」") && keycardBlocked.contains("未保存")) {
+        "locked Keycard error copy must follow option B"
     }
 
     // Shared 8-section safety copy (startup notice details + settings safety page) stays aligned with
@@ -194,6 +199,29 @@ fun main() {
     }
     for (term in listOf("您", "恢复出厂", "联网钱包")) {
         check(!safetySource.contains(term)) { "Forbidden legacy term '$term' found in the safety copy" }
+    }
+
+    // U6: retired assets & legacy UI/compat symbols must remain removed, while official brand assets stay intact.
+    check(!java.io.File("src/main/res/drawable-nodpi/pigeon_messenger.webp").exists()) {
+        "Retired pigeon_messenger.webp must stay deleted"
+    }
+    for (asset in listOf(
+        "src/main/res/drawable/ic_launcher.xml",
+        "src/main/res/drawable/brand_pigeon.xml",
+        "src/main/res/drawable-nodpi/brand_satochip.png",
+        "src/main/res/drawable-nodpi/brand_keycard.png",
+    )) {
+        check(java.io.File(asset).isFile) { "Required brand asset missing: $asset" }
+    }
+    val retiredUiTokens = listOf(
+        "AirmailFrame", "airmailStripes", "paperSurface", "AirmailRed", "AirmailBlue",
+        "PaperColor", "PaperWhite", "PaperTextField", "pigeon_messenger", "退出本次使用",
+    )
+    java.io.File("src/main/java/org/oms/signer/ui").walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+        val content = file.readText()
+        for (token in retiredUiTokens) {
+            check(!content.contains(token)) { "Retired UI token '$token' found in ${file.path}" }
+        }
     }
 
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")

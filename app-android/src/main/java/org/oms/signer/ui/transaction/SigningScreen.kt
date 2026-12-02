@@ -22,7 +22,7 @@ import org.oms.signer.ui.AppText
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.CardTapPlacement
 import org.oms.signer.ui.DangerPrimary
-import org.oms.signer.ui.Ink
+import org.oms.signer.ui.TextPrimary
 import org.oms.signer.ui.Mark
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PhaseSteps
@@ -96,7 +96,7 @@ internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boo
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (total > 0u) {
-                    Text(signingProgressText(completed, total), style = AppText.BodyStrong, color = Ink, textAlign = TextAlign.Center)
+                    Text(signingProgressText(completed, total), style = AppText.BodyStrong, color = TextPrimary, textAlign = TextAlign.Center)
                     if (total <= 8u) {
                         PhaseSteps(completed.toInt(), total.toInt())
                     } else {

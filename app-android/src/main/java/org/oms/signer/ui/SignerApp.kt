@@ -41,7 +41,6 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderController
-import org.oms.signer.session.CardInitSource
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.ExpectedCardTarget
 import org.oms.signer.session.HostPage
@@ -77,15 +76,17 @@ private val backPages = setOf(
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
-    HostPage.CARD_RESET, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
+    HostPage.CARD_FINGERPRINT, HostPage.CARD_RESET, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
-    HostPage.REVIEW, HostPage.REJECTED, HostPage.ACCOUNT, HostPage.SIGNING, HostPage.INTERRUPTED, HostPage.SIGNED_QR,
+    HostPage.REVIEW, HostPage.REJECTED, HostPage.ACCOUNT, HostPage.WALLET, HostPage.SIGNING, HostPage.INTERRUPTED,
+    HostPage.SIGNED_QR,
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE,
     CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
-    CardInitStage.BACKUP_WORDS, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
-    CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED,
+    CardInitStage.BACKUP_WORDS, CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE,
+    CardInitStage.PASSPHRASE_REPEAT, CardInitStage.FINGERPRINT, CardInitStage.PIN,
+    CardInitStage.IDENTIFY, CardInitStage.SEEDED, CardInitStage.RESULT, CardInitStage.STOPPED,
 )
 
 @Composable
@@ -175,10 +176,12 @@ internal fun SignerApp(
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
     var settingsDirectReturnHome by remember { mutableStateOf(false) }
-    LaunchedEffect(state.page) {
-        if (state.page != HostPage.CARD_ACTIONS && state.cardInitFinished) {
-            session.dismissCardInitFinished()
+    LaunchedEffect(state.page, state.cardInitFinished) {
+        if (!state.cardInitFinished) return@LaunchedEffect
+        if (state.page == HostPage.CARD_ACTIONS) {
+            delay(3000)
         }
+        session.dismissCardInitFinished()
     }
     val returnFromSettings = {
         if (settingsDirectReturnHome && settingsPage == SettingsPage.USAGE) {
@@ -339,24 +342,11 @@ internal fun SignerApp(
             HostPage.KEYCARD_DETAIL,
         ) && it.stage != WalletProfileStage.Open
     }
-    val inSession = state.page !in entryPages && state.page != HostPage.ENDED
     val signingPage = state.page == HostPage.SIGNING || state.page == HostPage.INTERRUPTED
-    val hideEnd = signingPage || state.page in setOf(
-        HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT, HostPage.ACCOUNT,
-        HostPage.CARD_FAMILY, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION,
-        HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE,
-        HostPage.KEYCARD_SETUP, HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE,
-        HostPage.CARD_INIT, HostPage.CARD_RESET,
-        HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
-    )
-    val useWalletBack = state.page == HostPage.WALLET && !state.enrollingWallet || state.page in setOf(
-        HostPage.ACCOUNT_QR, HostPage.POLICY_SCAN, HostPage.POLICY_REVIEW,
-        HostPage.ADDRESS, HostPage.ADDRESS_SCAN, HostPage.ADDRESS_RESULT,
-    )
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = DeepInk, onPrimary = Color.White,
-            secondary = Mid, background = PaperColor, surface = PaperWhite, onSurface = Ink,
+            secondary = TextSecondary, background = AppBg, surface = SurfaceWhite, onSurface = TextPrimary,
         ),
     ) {
         CompositionLocalProvider(
@@ -367,7 +357,7 @@ internal fun SignerApp(
                 state.page == HostPage.HOME
             Box(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
+                    Modifier.fillMaxSize().background(AppBg).statusBarsPadding().safeDrawingPadding()
                         .then(if (showStartupRisk || sessionWaiting) Modifier.clearAndSetSemantics { } else Modifier),
                 ) {
                     val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
@@ -384,15 +374,12 @@ internal fun SignerApp(
                             !state.transaction.confirmSigningAbandon &&
                             (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                 state.page in backPages ||
-                                    (state.page == HostPage.WALLET && !state.enrollingWallet) ||
-                                    (state.page == HostPage.CARD_INIT && (initView?.stage in initBackStages ||
-                                        (initView?.stage == CardInitStage.PASSPHRASE_CHOICE && initView.source == CardInitSource.GENERATE)))
+                                    (state.page == HostPage.CARD_INIT && initView != null && (initView.stage in initBackStages ||
+                                        (initView.stage in setOf(CardInitStage.WRITE, CardInitStage.VERIFY) && !initView.writing)))
                                 )),
                         connectivity = state.connectivity,
                         home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
                         viewToggle = activeChrome?.viewToggle,
-                        showEnd = inSession && !paused && !state.endConfirmation && !hideEnd && !useWalletBack,
-                        endLabel = exitCopy.topBarLabel,
                         busy = state.busy && !signingPage,
                         onBack = {
                             when {
@@ -401,7 +388,6 @@ internal fun SignerApp(
                                 else -> back()
                             }
                         },
-                        onEnd = session::requestEnd,
                         onInfo = {
                             settingsDirectReturnHome = false
                             settingsPage = SettingsPage.ROOT
@@ -517,13 +503,13 @@ internal fun SignerApp(
                             }
                         }
                         if (paused && !inMultiWindow && state.page != HostPage.ENDED) {
-                            Box(Modifier.fillMaxSize().background(PaperColor))
+                            Box(Modifier.fillMaxSize().background(AppBg))
                         }
                         if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
                             if (state.isTemporaryWalletExit) {
                                 SessionExitSheet(exitCopy, session::keepSession, { session.endSession() })
                             } else if (state.page == HostPage.CARD_RESET) {
-                                Box(Modifier.fillMaxSize().background(PaperColor))
+                                Box(Modifier.fillMaxSize().background(AppBg))
                                 Sheet(onDismiss = session::keepSession) {
                                     Title(exitCopy.sheetTitle, center = true)
                                     Sub(exitCopy.sheetBody, center = true)
@@ -538,7 +524,7 @@ internal fun SignerApp(
                                 }
                             } else {
                                 // Other flows may contain secrets or camera data beneath the sheet.
-                                Box(Modifier.fillMaxSize().background(PaperColor))
+                                Box(Modifier.fillMaxSize().background(AppBg))
                                 Sheet(onDismiss = session::keepSession) {
                                     Title(exitCopy.sheetTitle, center = true)
                                     Sub(exitCopy.sheetBody, center = true)

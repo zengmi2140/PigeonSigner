@@ -197,7 +197,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
                     modifier = Modifier.width(34.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    color = Faint,
+                    color = TextTertiary,
                     maxLines = 1,
                     softWrap = false,
                     textAlign = TextAlign.End,
@@ -207,7 +207,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(PaperWhite)
+                        .background(SurfaceWhite)
                         .border(1.dp, Line, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -224,7 +224,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
                 onPageChange(page - 1)
             }
         }
-        Text("$first – ${first + pageSize - 1}", style = AppText.Secondary, color = Mid)
+        Text("$first – ${first + pageSize - 1}", style = AppText.Secondary, color = TextSecondary)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             Chip("下一页", enabled = enabled && page < pageCount - 1) {
                 onPageChange(page + 1)
@@ -248,7 +248,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
             HintCard("这是内部找零地址，日常收款请使用收款地址", kind = HintKind.WARNING)
         }
         if (visible) {
-            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            QrFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer(
                     "address", null, address, 30, false, onFrame = {}, onFailure = {},
                     description = "地址二维码", height = minOf(220.dp, qrSize()),
@@ -503,7 +503,7 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
         }
         WalletManagementStage.RENAME -> Sheet(onDismiss = onDismiss) {
             Title("重命名钱包", center = true)
-            PaperTextField(
+            AppTextField(
                 value = renameInput,
                 onValueChange = { value ->
                     if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) renameInput = value
@@ -638,7 +638,7 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
         if (failed) {
             Sub("二维码生成失败，请返回钱包后重试。", center = true)
         } else if (visible) {
-            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            QrFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer(
                     type = urType,
                     cbor = cbor,

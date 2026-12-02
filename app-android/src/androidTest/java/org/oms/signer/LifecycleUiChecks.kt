@@ -272,10 +272,9 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; portrait rotation retained; internal navigation and camera plateau where applicable")})
         if(phase==1)cameras.unregisterAvailabilityCallback(availability)
         try {
-            if (host.state.value.page == HostPage.CARD_INIT) test.runOnMainSync { host.requestEnd() }
-            else ui.click("退出本次使用")
+            test.runOnMainSync { host.requestEnd() }
             ui.await{host.state.value.endConfirmation}
-            ui.seek("清空并离开")
+            ui.seek(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
         } catch(failure:Exception) {
             test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}; paused=${ui.find(test.uiAutomation.rootInActiveWindow,"会话已暂停")!=null}")})
             throw failure
@@ -286,10 +285,9 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ui.await { !host.state.value.endConfirmation }
         check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
-        if (host.state.value.page == HostPage.CARD_INIT) test.runOnMainSync { host.requestEnd() }
-        else ui.click("退出本次使用")
+        test.runOnMainSync { host.requestEnd() }
         ui.await{host.state.value.endConfirmation}
-        ui.click("清空并离开")
+        ui.click(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
     }
     SystemClock.sleep(15000)
     error("lifecycle process survived expected shutdown")

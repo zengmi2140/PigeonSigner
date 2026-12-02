@@ -163,7 +163,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 )
                 Text(
                     sourceLabel,
-                    color = Mid,
+                    color = TextSecondary,
                     fontSize = 12.sp,
                     textAlign = TextAlign.End,
                 )
@@ -176,7 +176,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             Text(
                 "${accountTypeName(wallet.accountType)} · ${networkName(wallet.network)}",
                 Modifier.fillMaxWidth(),
-                color = Mid,
+                color = TextSecondary,
                 style = AppText.Secondary,
             )
             if (wallet.accountType.isMultisig) {
@@ -356,7 +356,7 @@ private fun spacedFingerprint(value: String): String =
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 62.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) PaperWhite else Color.Transparent)
+                        .background(if (selected) SurfaceWhite else Color.Transparent)
                         .then(if (selected) Modifier.border(1.dp, Color(0xffb4c9e8), RoundedCornerShape(12.dp)) else Modifier)
                         .selectable(selected, enabled = !state.busy, role = Role.RadioButton) { kind = option }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -364,7 +364,7 @@ private fun spacedFingerprint(value: String): String =
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     RadioButton(selected = selected, onClick = null, enabled = !state.busy,
-                        colors = RadioButtonDefaults.colors(selectedColor = Ink))
+                        colors = RadioButtonDefaults.colors(selectedColor = TextPrimary))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(accountTypeName(option), color = TextPrimary, style = if (selected) AppText.BodyStrong else AppText.Body)
                         Tiny(accountTypeHint(option, network))
@@ -388,8 +388,8 @@ private fun spacedFingerprint(value: String): String =
                         Tiny(if (account == 0u) "默认账户 #0（绝大多数钱包使用此项）" else "需与电脑观察钱包中的账户编号一致")
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (showAccountIndex) "收起" else "修改", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = AirmailBlue)
-                        Icon(if (showAccountIndex) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, AirmailBlue, size = 14.dp)
+                        Text(if (showAccountIndex) "收起" else "修改", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = BrandBlue)
+                        Icon(if (showAccountIndex) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, BrandBlue, size = 14.dp)
                     }
                 }
                 if (showAccountIndex) {
@@ -407,7 +407,7 @@ private fun spacedFingerprint(value: String): String =
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            color = Ink,
+                            color = TextPrimary,
                         )
                         StepButton("+", "账户编号加一", !state.busy && account < 0x7fffffffu) { account += 1u }
                     }
@@ -428,7 +428,7 @@ private fun spacedFingerprint(value: String): String =
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 14.sp, color = Mid)
+        Text(label, fontSize = 14.sp, color = TextSecondary)
         Text(
             value,
             Modifier.weight(1f),
@@ -445,7 +445,7 @@ private fun spacedFingerprint(value: String): String =
         modifier = Modifier
             .size(48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) PaperWhite else Soft)
+            .background(if (enabled) SurfaceWhite else Soft)
             .border(1.dp, if (enabled) Line else Hair, RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -518,7 +518,7 @@ internal fun SaveWalletProfile(
         }
         Quiet("取消保存", enabled = !saving, onClick = onCancel)
     }) {
-        PaperTextField(
+        AppTextField(
             value = name,
             onValueChange = { value ->
                 if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value

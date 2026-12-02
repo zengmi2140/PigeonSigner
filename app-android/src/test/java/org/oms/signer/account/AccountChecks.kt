@@ -74,8 +74,10 @@ private fun checkDefaultAccountQr(data: AccountExportView, expectedType: String)
 
 fun main() = runBlocking {
     val permittedSignetLiterals = mapOf(
+        "session/SessionCardRegistry.kt" to listOf("if (summary.network == AppNetwork.SIGNET)"),
         "session/SessionTransactions.kt" to listOf("scannedNetwork == AppNetwork.SIGNET", "activeNetwork == AppNetwork.SIGNET"),
         "MainActivity.kt" to listOf("AppNetwork.SIGNET"),
+        "ui/CardRegistryScreens.kt" to listOf("if (wallet.network == AppNetwork.SIGNET)"),
         "ui/SettingsScreen.kt" to listOf("homeNetwork == AppNetwork.SIGNET", "onSelectHomeNetwork(AppNetwork.SIGNET)"),
         "ui/WalletWorkbench.kt" to listOf("if (homeNetwork == AppNetwork.SIGNET)"),
         "ui/WalletScreens.kt" to listOf("if (network == AppNetwork.SIGNET)"),

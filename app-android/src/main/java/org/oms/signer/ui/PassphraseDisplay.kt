@@ -96,7 +96,7 @@ private object PublicGlyphBlocks {
         Modifier
             .fillMaxWidth()
             .clip(AppShape.Inset)
-            .background(PaperWhite)
+            .background(SurfaceWhite)
             .border(1.dp, Hair, AppShape.Inset)
             .heightIn(min = 56.dp, max = 128.dp)
             .verticalScroll(rememberScrollState())
@@ -125,7 +125,7 @@ private object PublicGlyphBlocks {
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(Modifier.size(10.dp)) {
-                            drawCircle(color = Ink, radius = 3.5.dp.toPx())
+                            drawCircle(color = TextPrimary, radius = 3.5.dp.toPx())
                         }
                     }
                 }
@@ -174,7 +174,7 @@ private object PublicGlyphBlocks {
                                     val type = Character.getType(point)
                                     when {
                                         point == 0x2022 -> drawCircle(
-                                            color = Ink,
+                                            color = TextPrimary,
                                             radius = 3.2.dp.toPx(),
                                             center = center,
                                         )

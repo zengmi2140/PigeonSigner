@@ -157,5 +157,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         now.set(60000)
         check(expired.receive(expected.receive[0].toByteArray(java.nio.charset.StandardCharsets.US_ASCII)) is PublicScanResult.Error)
     } finally {expired.close();expired.close()}
+    click("返回")
+    await { state().page == HostPage.WALLET }
     test.sendStatus(1,Bundle().apply {putString("account_checks","PASS: external account goldens; UR/text switch and pause; paged address list, QR sheet, bounded scan lookup found/not-found; account/network invalidation; optical untested")})
 }

@@ -462,7 +462,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.WRITE -> if (view.writing) InitPage(center = true) {
             TapWaiting("", title = if (view.setupComplete) "正在写入助记词" else "正在设置 PIN", placement = CardTapPlacement.ATTACHED,
                 instruction = "贴在手机背面感应区，完成前请勿移开。")
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = TextPrimary, trackColor = Soft)
         } else TapStage(view, nfcState, flow, enabled, nfcReady,
             if (view.setupComplete) "贴卡写入" else "贴卡设置",
             if (view.setupComplete) "请贴回刚才识别的同一张卡，完成前请勿移开。" else "完成 PIN 设置并核对卡片，不会写入助记词。",
@@ -470,7 +470,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.VERIFY -> if (view.writing) InitPage(center = true) {
             TapWaiting("", title = "保持贴合", placement = CardTapPlacement.ATTACHED,
                 instruction = "正在只读核对卡片状态。")
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = TextPrimary, trackColor = Soft)
         } else TapStage(view, nfcState, flow, enabled, nfcReady, "核对写入结果",
             "写入中途连接中断。请留好纸质备份，贴回同一张卡只读确认状态（不会重复写入）。",
             animate = visible && state.foreground && !state.endConfirmation)
@@ -569,16 +569,16 @@ private fun cardInitProgressStep(view: CardInitView): Int? = when {
             val top = (position / 2) * rowHeight
             val cellSize = Size(columnWidth - gap, rowHeight - gap)
             val radius = CornerRadius(8.dp.toPx())
-            drawRoundRect(PaperWhite, Offset(x, top), cellSize, radius)
+            drawRoundRect(SurfaceWhite, Offset(x, top), cellSize, radius)
             drawRoundRect(Line, Offset(x, top), cellSize, radius, style = Stroke(1.dp.toPx()))
             val canvas = drawContext.canvas.nativeCanvas
             paint.textSize = 11.sp.toPx()
-            paint.color = Faint.toArgb()
+            paint.color = TextTertiary.toArgb()
             paint.textScaleX = 1f
             val y = top + cellSize.height / 2 - (paint.ascent() + paint.descent()) / 2
             canvas.drawText((position + 1).toString().padStart(2, '0'), x + 8.dp.toPx(), y, paint)
             paint.textSize = 16.sp.toPx()
-            paint.color = Ink.toArgb()
+            paint.color = TextPrimary.toArgb()
             val wordX = x + 32.dp.toPx()
             val available = cellSize.width - 36.dp.toPx()
             val width = paint.measureText(words[index])

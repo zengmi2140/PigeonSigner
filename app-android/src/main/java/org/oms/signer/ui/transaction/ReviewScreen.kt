@@ -63,7 +63,7 @@ import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.AirmailRed
+import org.oms.signer.ui.DangerFg
 import org.oms.signer.ui.AppText
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.DeepInk
@@ -77,14 +77,14 @@ import org.oms.signer.ui.HintCard
 import org.oms.signer.ui.HintKind
 import org.oms.signer.ui.Icon
 import org.oms.signer.ui.IconKind
-import org.oms.signer.ui.Ink
+import org.oms.signer.ui.TextPrimary
 import org.oms.signer.ui.Line
 import org.oms.signer.ui.LocalPageScroll
 import org.oms.signer.ui.LocalReducedMotion
 import org.oms.signer.ui.Mark
-import org.oms.signer.ui.Mid
+import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Page
-import org.oms.signer.ui.PaperWhite
+import org.oms.signer.ui.SurfaceWhite
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Quiet
 import org.oms.signer.ui.Sheet
@@ -94,8 +94,6 @@ import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.SuccessBg
 import org.oms.signer.ui.SuccessBorder
 import org.oms.signer.ui.SuccessFg
-import org.oms.signer.ui.TextPrimary
-import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 import org.oms.signer.ui.rememberAppHaptics
@@ -313,7 +311,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                             destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
-                            color = Ink,
+                            color = TextPrimary,
                         )
                     }
                 }
@@ -425,23 +423,23 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     }
     val trackBorder = when {
         !enabled -> Line
-        risky -> AirmailRed
+        risky -> DangerFg
         else -> Line
     }
     val fillBg = when {
         !enabled -> Color.Transparent
-        risky -> AirmailRed.copy(alpha = 0.22f)
+        risky -> DangerFg.copy(alpha = 0.22f)
         else -> DeepInk.copy(alpha = 0.14f)
     }
     val thumbBg = when {
         !enabled -> DisabledText.copy(alpha = 0.55f)
-        risky -> AirmailRed
+        risky -> DangerFg
         else -> DeepInk
     }
     val labelColor = when {
         !enabled -> DisabledText
-        risky -> AirmailRed
-        else -> Ink
+        risky -> DangerFg
+        else -> TextPrimary
     }
 
     BoxWithConstraints(
@@ -513,7 +511,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(IconKind.ARROW_RIGHT, PaperWhite, size = 18.dp)
+            Icon(IconKind.ARROW_RIGHT, SurfaceWhite, size = 18.dp)
         }
     }
 }
@@ -524,7 +522,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (isChange) SuccessBg else PaperWhite)
+            .background(if (isChange) SuccessBg else SurfaceWhite)
             .border(1.dp, if (isChange) SuccessBorder else Line, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -586,20 +584,20 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(PaperWhite)
+                            .background(SurfaceWhite)
                             .border(1.dp, Line, RoundedCornerShape(8.dp))
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("第 ${index + 1} 位", style = AppText.Caption, color = Mid)
+                            Text("第 ${index + 1} 位", style = AppText.Caption, color = TextSecondary)
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 address[index].toString(),
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Ink,
+                                color = TextPrimary,
                             )
                         }
                     }

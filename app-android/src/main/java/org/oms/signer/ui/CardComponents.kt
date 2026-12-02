@@ -110,8 +110,8 @@ import org.oms.signer.session.cardSessionLabel
     caption: String = "钱包指纹（8 位核验码）",
     light: Boolean = false,
 ) {
-    val bg = if (light) PaperWhite else DeepInk
-    val fg = if (light) DeepInk else PaperWhite
+    val bg = if (light) SurfaceWhite else DeepInk
+    val fg = if (light) DeepInk else SurfaceWhite
     val capColor = if (light) TextSecondary else Color(0xffb7c2d2)
     Column(
         Modifier
@@ -151,7 +151,7 @@ import org.oms.signer.session.cardSessionLabel
 }
 
 internal data class CardFinish(val top: Color, val bottom: Color, val light: Boolean = false) {
-    val foreground = if (light) DeepInk else PaperWhite
+    val foreground = if (light) DeepInk else SurfaceWhite
     val secondary = if (light) TextSecondary else Color(0xffe2e8f0)
     val edge = if (light) DeepInk.copy(alpha = 0.095f) else Color.White.copy(alpha = 0.11f)
     val rim = Color.White.copy(alpha = if (light) 1f else 0.20f)
@@ -228,7 +228,7 @@ private fun cardBrand(model: CardModel): Int =
         Image(
             painterResource(cardBrand(model)),
             contentDescription = null,
-            modifier = Modifier.size(32.dp).clip(AppShape.Small).background(PaperWhite)
+            modifier = Modifier.size(32.dp).clip(AppShape.Small).background(SurfaceWhite)
                 .border(1.dp, Hair, AppShape.Small).padding(4.dp),
         )
         Column {
@@ -367,10 +367,10 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     ) {
         Box(
             Modifier.size(width = 82.dp, height = 136.dp)
-                .background(PaperWhite, AppShape.Inset)
+                .background(SurfaceWhite, AppShape.Inset)
                 .border(
                     width = if (listening) 2.5.dp else 1.5.dp,
-                    color = if (listening) AirmailBlue.copy(alpha = pulseAlpha) else Line,
+                    color = if (listening) BrandBlue.copy(alpha = pulseAlpha) else Line,
                     shape = AppShape.Inset,
                 ),
         )
@@ -386,7 +386,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
         ) {
             EmvChip(15.dp)
             Box(Modifier.align(Alignment.BottomEnd)) {
-                Icon(IconKind.CONTACTLESS, PaperWhite, size = 14.dp)
+                Icon(IconKind.CONTACTLESS, SurfaceWhite, size = 14.dp)
             }
         }
     }
@@ -428,16 +428,5 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
                 CardInstruction(item, Modifier.weight(1f))
             }
         }
-    }
-}
-
-@Composable internal fun CardResultLine(text: String, kind: IconKind, color: Color = SuccessFg) {
-    Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = text },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(kind, color, size = 22.dp)
-        CardInstruction(text)
     }
 }

@@ -579,7 +579,7 @@ private fun WalletDetailActionRow(
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, if (enabled) AirmailBlue else TextSecondary, size = 22.dp)
+            Icon(icon, if (enabled) BrandBlue else TextSecondary, size = 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)

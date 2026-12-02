@@ -98,7 +98,7 @@ internal class WordGridState(
                     }
                     val bgColor = when {
                         highlighted -> Color(0xfffffbeb)
-                        entered -> PaperWhite
+                        entered -> SurfaceWhite
                         else -> Color(0xfff8fafc)
                     }
                     val shape = RoundedCornerShape(8.dp)
@@ -187,7 +187,7 @@ internal class WordEntryControls(
     LaunchedEffect(keys.position, controls.target, scroll.maxValue) {
         scroll.animateScrollTo((keys.position / 2 * rowHeight).toInt().coerceAtMost(scroll.maxValue))
     }
-    BoxWithConstraints(Modifier.fillMaxSize().paperSurface()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(AppBg)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val extraHeight = if (controls.editing != null || notice != null) 48.dp * scale else 0.dp
         val compact = maxHeight < 454.dp + 52.dp * (scale - 1f) + extraHeight
@@ -253,7 +253,7 @@ internal class WordEntryControls(
     // Only the length of the private prefix is shown, never its letters.
     Canvas(Modifier.fillMaxWidth().height(10.dp).clearAndSetSemantics {}) {
         repeat(keys.prefixLength) { index ->
-            drawCircle(Ink, 3.5.dp.toPx(), center.copy(x = (6 + 12 * index).dp.toPx()))
+            drawCircle(TextPrimary, 3.5.dp.toPx(), center.copy(x = (6 + 12 * index).dp.toPx()))
         }
     }
     // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
@@ -363,7 +363,7 @@ internal class PassphraseKeys(
                 Text(
                     if (revealed) "隐藏明文" else "显示明文核对",
                     style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
-                    color = Ink,
+                    color = TextPrimary,
                 )
             }
         }
@@ -485,7 +485,7 @@ internal class PassphraseKeys(
     }
     Box(
         modifier.heightIn(min = 42.dp).clip(AppShape.Control)
-            .background(if (function || !enabled) Soft else PaperWhite)
+            .background(if (function || !enabled) Soft else SurfaceWhite)
             .border(1.dp, Hair, AppShape.Control)
             .clickable(enabled = enabled, role = Role.Button) {
                 haptics.tap()

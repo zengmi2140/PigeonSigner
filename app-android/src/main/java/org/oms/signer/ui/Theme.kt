@@ -1,6 +1,7 @@
 package org.oms.signer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -12,26 +13,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val PaperColor = Color(0xfff2f4f8)
-internal val PaperWhite = Color.White
+internal val AppBg = Color(0xfff2f4f8)
+internal val SurfaceWhite = Color.White
 internal val DeepInk = Color(0xff0f172a)
 internal val TextPrimary = DeepInk
 internal val TextSecondary = Color(0xff475569)
 internal val TextTertiary = Color(0xff64748b)
-internal val Ink = TextPrimary
-internal val Mid = TextSecondary
-internal val Faint = TextTertiary
 internal val Line = Color(0xffcbd5e1)
 internal val Hair = DeepInk.copy(alpha = 0.075f)
 internal val Soft = Color(0xffe2e8f0)
@@ -56,13 +50,10 @@ internal val NeutralBg = Color(0xfff1f5f9)
 internal val NeutralBorder = Color(0xffe2e8f0)
 internal val IconWellBg = Color(0xfff5f7fa)
 
-internal val AirmailRed = Color(0xffd0473f)
-internal val AirmailBlue = BrandBlue
 internal val OfflineGreen = SuccessFg
 internal val OfflineBg = SuccessBg
 internal val SignetOchre = WarningFg
 internal val SignetBg = WarningBg
-internal val SignetBannerBorder = WarningBorder
 
 internal object AppShape {
     val Large = RoundedCornerShape(24.dp)
@@ -96,55 +87,23 @@ internal val LocalViewport = compositionLocalOf { 600.dp }
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
- * Striped airmail pattern modifier. Draws repeating 45-degree diagonal stripes of
- * AirmailRed (7dp), PaperWhite (5dp), AirmailBlue (7dp), and PaperWhite (5dp).
- */
-internal fun Modifier.airmailStripes(): Modifier = this.drawBehind {
-    val redPx = 7.dp.toPx()
-    val white1Px = 5.dp.toPx()
-    val bluePx = 7.dp.toPx()
-    val white2Px = 5.dp.toPx()
-
-    val maxExtent = maxOf(size.width, size.height) * 2.5f
-
-    rotate(-45f, center) {
-        var x = -maxExtent
-        while (x < maxExtent) {
-            drawRect(AirmailRed, Offset(x, -maxExtent), Size(redPx, maxExtent * 2))
-            x += redPx
-            drawRect(PaperWhite, Offset(x, -maxExtent), Size(white1Px, maxExtent * 2))
-            x += white1Px
-            drawRect(AirmailBlue, Offset(x, -maxExtent), Size(bluePx, maxExtent * 2))
-            x += bluePx
-            drawRect(PaperWhite, Offset(x, -maxExtent), Size(white2Px, maxExtent * 2))
-            x += white2Px
-        }
-    }
-}
-
-/**
- * Standard airmail frame for QR codes and envelopes.
- * INVARIANT: Inner padding is enforced at >= 12.dp with pure white background so stripes
+ * Clean white card frame for QR codes.
+ * INVARIANT: Inner padding is kept generous (>= 12.dp) on pure white background so borders
  * NEVER intrude into the 4-module quiet zone of QR codes.
  */
-@Composable internal fun AirmailFrame(
+@Composable internal fun QrFrame(
     modifier: Modifier = Modifier,
-    innerPadding: PaddingValues = PaddingValues(12.dp),
+    innerPadding: PaddingValues = PaddingValues(14.dp),
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier = modifier
             .clip(AppShape.Inset)
-            .airmailStripes()
-            .padding(6.dp)
-            .clip(AppShape.Small)
-            .background(Color.White)
+            .background(SurfaceWhite)
+            .border(1.dp, Hair, AppShape.Inset)
             .padding(innerPadding),
         contentAlignment = Alignment.Center,
     ) {
         content()
     }
 }
-
-// Compatibility entry point for pages that still use the old surface modifier.
-internal fun Modifier.paperSurface(): Modifier = background(PaperColor)

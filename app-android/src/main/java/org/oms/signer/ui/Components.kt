@@ -95,7 +95,7 @@ private val LocalSheet = staticCompositionLocalOf { false }
             with(scope) { latestFoot() }
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize().background(PaperColor)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(AppBg)) {
         val compact = maxHeight < compactHeight
         CompositionLocalProvider(LocalViewport provides maxHeight) {
             Column(Modifier.fillMaxSize()) {
@@ -123,7 +123,7 @@ private val LocalSheet = staticCompositionLocalOf { false }
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .background(PaperColor)
+                                .background(AppBg)
                                 .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -180,19 +180,8 @@ private val LocalSheet = staticCompositionLocalOf { false }
     )
 }
 
-@Composable internal fun Mono(text: String, size: TextUnit = 13.sp, bold: Boolean = false, color: Color = TextPrimary) {
-    Text(
-        text = text,
-        fontFamily = FontFamily.Monospace,
-        fontSize = size,
-        lineHeight = size * 1.5f,
-        fontWeight = if (bold) FontWeight.Bold else null,
-        color = color,
-    )
-}
-
-@Composable private fun actionModifier(): Modifier =
-    if (LocalSheet.current) Modifier.widthIn(min = 152.dp) else Modifier.fillMaxWidth()
+@Composable private fun Modifier.actionModifier(): Modifier =
+    if (LocalSheet.current) widthIn(min = 152.dp) else fillMaxWidth()
 
 private val actionShape = AppShape.Pill
 private const val ACTION_COOLDOWN_NS = 300_000_000L
@@ -217,7 +206,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -235,7 +224,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -252,7 +241,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) Color(0xffa9b0b6) else Hair),
@@ -265,7 +254,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun DangerGhost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) DangerFg.copy(alpha = 0.5f) else Hair),
@@ -278,7 +267,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun Quiet(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
     ) {
         Text(text, style = AppText.Quiet, color = if (enabled) TextSecondary else DisabledText)
@@ -329,7 +318,7 @@ private fun Modifier.describe(description: String?): Modifier =
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(AppShape.Pill)
-                    .background(if (on) PaperWhite else Color.Transparent)
+                    .background(if (on) SurfaceWhite else Color.Transparent)
                     .semantics { this.selected = on }
                     .clickable(enabled = enabled && !on, role = Role.Tab) { onSelect(index) },
                 contentAlignment = Alignment.Center,
@@ -337,7 +326,7 @@ private fun Modifier.describe(description: String?): Modifier =
                 Text(
                     option,
                     style = AppText.Secondary.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-                    color = if (on) DeepInk else Mid,
+                    color = if (on) DeepInk else TextSecondary,
                 )
             }
         }
@@ -413,7 +402,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
     }
 }
 
-@Composable internal fun PaperTextField(
+@Composable internal fun AppTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -434,7 +423,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(AppShape.Control)
-                .background(PaperWhite)
+                .background(SurfaceWhite)
                 .border(if (focused) 1.5.dp else 1.dp, if (focused) DeepInk else Line, AppShape.Control)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -545,7 +534,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, if (enabled) AirmailBlue else TextSecondary, size = if (icon == IconKind.PIGEON) 34.dp else 22.dp)
+            Icon(icon, if (enabled) BrandBlue else TextSecondary, size = if (icon == IconKind.PIGEON) 34.dp else 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
@@ -566,48 +555,11 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
-@Composable internal fun RoundIllustration(symbol: String, success: Boolean = false, danger: Boolean = false) {
-    val color = if (success) SuccessFg else if (danger) DangerFg else AirmailBlue
-    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(80.dp).clip(AppShape.Inset)
-                .background(if (danger) DangerBg else Soft),
-            contentAlignment = Alignment.Center,
-        ) {
-            ModeIconSymbol(symbol, color, 34.dp)
-        }
-    }
-}
-
-@Composable private fun ModeIconSymbol(symbol: String, color: Color, size: Dp) {
-    val kind = when (symbol) {
-        "▣" -> IconKind.CARD
-        "✳", "✦", "✧" -> IconKind.SEED
-        "↗" -> IconKind.SIGN
-        "↺" -> IconKind.RESET
-        "✈" -> IconKind.AIRPLANE
-        "✓" -> IconKind.CHECK
-        "!" -> IconKind.WARNING
-        "Ⅱ" -> IconKind.PAUSE
-        "○" -> IconKind.CIRCLE
-        "✉" -> IconKind.MAIL
-        "⌨" -> IconKind.KEYBOARD
-        "🔑" -> IconKind.KEY
-        "▦" -> IconKind.QR
-        else -> null
-    }
-    if (kind != null) Icon(kind, color, size)
-    else Text(symbol, style = AppText.Body.copy(fontWeight = FontWeight.Medium), color = color)
-}
-
 @Composable internal fun ModeCard(
     title: String,
     detail: String,
     enabled: Boolean,
-    badge: String? = null,
-    icon: String? = null,
     appIcon: IconKind? = null,
-    brandResource: Int? = null,
     accented: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -615,7 +567,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         modifier = Modifier
             .fillMaxWidth()
             .clip(AppShape.Inset)
-            .background(if (enabled) PaperWhite else Color(0xfff1efeb))
+            .background(if (enabled) SurfaceWhite else NeutralBg)
             .then(
                 if (enabled) Modifier.border(
                     1.dp,
@@ -636,42 +588,19 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        brandResource?.let {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(it),
-                contentDescription = null,
-                modifier = Modifier.size(36.dp),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            )
-        }
-        icon?.let { ModeIcon(it, enabled) }
         appIcon?.let {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(it, AirmailBlue, size = 22.dp) }
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(it, BrandBlue, size = 22.dp) }
         }
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    title,
-                    Modifier.weight(1f, fill = false),
-                    style = AppText.H2,
-                    color = if (enabled) DeepInk else TextSecondary,
-                )
-                badge?.let {
-                    Text(
-                        it,
-                        Modifier
-                            .clip(AppShape.Small)
-                            .background(if (enabled) SuccessBg else Color(0xffe7e9eb))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        style = AppText.Caption,
-                        color = if (enabled) SuccessFg else TextSecondary,
-                    )
-                }
-            }
+            Text(
+                title,
+                style = AppText.H2,
+                color = if (enabled) DeepInk else TextSecondary,
+            )
             Spacer(Modifier.height(4.dp))
             Text(detail, style = AppText.Secondary, color = TextSecondary)
         }
-        if (enabled) Icon(IconKind.CHEVRON, Mid, size = 18.dp)
+        if (enabled) Icon(IconKind.CHEVRON, TextSecondary, size = 18.dp)
     }
 }
 
@@ -701,7 +630,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 .fillMaxWidth()
                 .heightIn(max = sheetHeight)
                 .clip(AppShape.Sheet)
-                .background(PaperWhite)
+                .background(SurfaceWhite)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -723,7 +652,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         modifier = modifier
             .fillMaxWidth()
             .clip(AppShape.Large)
-            .background(PaperWhite)
+            .background(SurfaceWhite)
             .border(1.dp, Hair, AppShape.Large)
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(spacing),
@@ -898,7 +827,7 @@ private fun HintKind.tone(): HintTone = when (this) {
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(AppShape.Control)
-            .background(if (checked) WarningBg else PaperWhite)
+            .background(if (checked) WarningBg else SurfaceWhite)
             .border(1.dp, if (checked) WarningFg else Line, AppShape.Control)
             .clickable(enabled = enabled, role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),

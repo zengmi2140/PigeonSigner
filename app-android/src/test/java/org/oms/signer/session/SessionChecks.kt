@@ -294,5 +294,137 @@ fun main() = runBlocking {
     check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), emptyList()) == "多签钱包 #1")
     val existingMultisig = existingSingle.copy(profileId = java.util.UUID.randomUUID(), name = "多签钱包 #1")
     check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), listOf(existingMultisig)) == "多签钱包 #2")
+
+    // U6 cross-stage integration regression: WALLET back (both enrolling & temporary), CARD_FINGERPRINT back,
+    // cross-network card registry lookup & deletion guard, and barTitle coverage across all HostPages.
+    run {
+        val validAccount = org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
+            repeat(11) { entry.pushWord(0u) }
+            entry.pushWord(3u)
+            entry.finishWords()
+            entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u).use { material ->
+                val info = material.account()
+                PublicWalletAccount(
+                    network = AppNetwork.BITCOIN,
+                    accountType = AccountType.P2WPKH,
+                    derivationPath = info.path,
+                    masterFingerprint = info.masterFingerprint.joinToString("") { "%02X".format(it.toInt() and 0xff) },
+                    accountXpub = info.accountXpub,
+                    multisigDescriptor = null,
+                )
+            }
+        }
+        val validCardKey = byteArrayOf(
+            0x02, 0x79, 0xbe.toByte(), 0x66, 0x7e, 0xf9.toByte(), 0xdc.toByte(), 0xbb.toByte(),
+            0xac.toByte(), 0x55, 0xa0.toByte(), 0x62, 0x95.toByte(), 0xce.toByte(), 0x87.toByte(), 0x0b,
+            0x07, 0x02, 0x9b.toByte(), 0xfc.toByte(), 0xdb.toByte(), 0x2d, 0xce.toByte(), 0x28,
+            0xd9.toByte(), 0x59, 0xf2.toByte(), 0x81.toByte(), 0x5b, 0x16, 0xf8.toByte(), 0x17, 0x98.toByte(),
+        )
+        var finished = false
+        val enrollHost = SessionController(true, dispatcher, { finished = true }, keycardRegistry = registry)
+        enrollHost.configureEnrollment(enroll = true, policy = null)
+        val firstCandidate = org.oms.signer.bindings.WalletSession.openCardProfile(validAccount, CardModel.SATOCHIP_V0_16, validCardKey)
+        enrollHost.sessionNetwork = AppNetwork.BITCOIN
+        enrollHost.cardCandidate = CardTapResult(firstCandidate, firstCandidate.snapshot(), null, null, "73c5da0a", null)
+        enrollHost.update {
+            it.copy(
+                page = HostPage.CARD_FINGERPRINT,
+                cardSession = it.cardSession.copy(selectedFamily = org.oms.signer.bindings.CardFamily.SATOCHIP),
+            )
+        }
+        handleSessionBackPress(enrollHost) { error("CARD_FINGERPRINT back must cancel identity flow, not finish directly") }
+        check(enrollHost.state.value.page == HostPage.CARD_FAMILY)
+        val secondCandidate = org.oms.signer.bindings.WalletSession.openCardProfile(validAccount, CardModel.SATOCHIP_V0_16, validCardKey)
+        val snapshot = secondCandidate.snapshot()
+        enrollHost.sessionNetwork = AppNetwork.BITCOIN
+        enrollHost.cardCandidate = CardTapResult(secondCandidate, snapshot, null, null, "73c5da0a", null)
+        enrollHost.update { it.copy(page = HostPage.WALLET, wallet = snapshot, enrollingWallet = true) }
+        handleSessionBackPress(enrollHost) { error("enrolling WALLET back must open exit confirmation sheet") }
+        check(enrollHost.state.value.endConfirmation)
+        enrollHost.keepSession()
+        check(!enrollHost.state.value.endConfirmation && enrollHost.state.value.page == HostPage.WALLET)
+        enrollHost.endSession()
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(enrollHost.state.value.page == HostPage.ENDED)
+        secondCandidate.close()
+    }
+
+    run {
+        val validCardKey = byteArrayOf(
+            0x02, 0x79, 0xbe.toByte(), 0x66, 0x7e, 0xf9.toByte(), 0xdc.toByte(), 0xbb.toByte(),
+            0xac.toByte(), 0x55, 0xa0.toByte(), 0x62, 0x95.toByte(), 0xce.toByte(), 0x87.toByte(), 0x0b,
+            0x07, 0x02, 0x9b.toByte(), 0xfc.toByte(), 0xdb.toByte(), 0x2d, 0xce.toByte(), 0x28,
+            0xd9.toByte(), 0x59, 0xf2.toByte(), 0x81.toByte(), 0x5b, 0x16, 0xf8.toByte(), 0x17, 0x98.toByte(),
+        )
+        val validCardKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        val regStorage = MemoryRegistryFile()
+        val regCrypto = TestCardIdentityCrypto()
+        val localReg = CardIdentityRegistry(regStorage, regCrypto)
+        localReg.addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, validCardKey)
+        val record = localReg.readAll().single()
+        val signetLinked = WalletProfile(
+            profileId = java.util.UUID.randomUUID(),
+            name = "Signet 关联钱包",
+            account = singleSigAccount.copy(network = AppNetwork.SIGNET, derivationPath = "m/84h/1h/0h"),
+            signerBinding = WalletSignerBinding(validCardKeyHex, CardModel.SATOCHIP_V0_16),
+            createdAt = 2L,
+        )
+        val crossHost = SessionController(
+            true,
+            dispatcher,
+            {},
+            keycardRegistry = localReg,
+            queryAssociatedWallets = { model: CardModel, keyHex: String ->
+                if (model == CardModel.SATOCHIP_V0_16 && keyHex.equals(validCardKeyHex, ignoreCase = true)) {
+                    AssociatedWalletsLookup.Ready(
+                        listOf(
+                            LinkedWalletSummary(
+                                profileId = signetLinked.profileId,
+                                name = signetLinked.name,
+                                network = AppNetwork.SIGNET,
+                                accountType = AccountType.P2WPKH,
+                                derivationPath = "m/84h/1h/0h",
+                                pendingMultisig = false,
+                            ),
+                        ),
+                    )
+                } else AssociatedWalletsLookup.Ready(emptyList())
+            },
+        )
+        crossHost.selectHomeNetwork(AppNetwork.SIGNET)
+        check(crossHost.state.value.homeNetwork == AppNetwork.SIGNET)
+        crossHost.selectHomeNetwork(AppNetwork.BITCOIN)
+        check(crossHost.state.value.homeNetwork == AppNetwork.BITCOIN)
+        crossHost.showCardTools()
+        check(crossHost.state.value.page == HostPage.CARD_ACTIONS)
+        crossHost.showKeycardRegistry()
+        check(crossHost.state.value.page == HostPage.KEYCARD_REGISTRY)
+        crossHost.showKeycardDetail(record.key, record.model)
+        check(crossHost.state.value.page == HostPage.KEYCARD_DETAIL)
+        val lookup = crossHost.state.value.cardRegistry.associatedWallets as AssociatedWalletsLookup.Ready
+        check(lookup.wallets.single().network == AppNetwork.SIGNET)
+        crossHost.openLinkedWallet(lookup.wallets.single())
+        check(crossHost.state.value.page == HostPage.KEYCARD_DETAIL)
+        check(crossHost.state.value.homeNetwork == AppNetwork.BITCOIN)
+        check(crossHost.state.value.cardRegistry.crossNetworkNotice?.contains("设置 → 比特币网络") == true)
+        crossHost.dismissCrossNetworkNotice()
+        check(crossHost.state.value.cardRegistry.crossNetworkNotice == null)
+        crossHost.deleteKeycardRecord()
+        check(crossHost.state.value.cardRegistry.deleteBlockedExpandWallets)
+        check(localReg.readAll().size == 1)
+        handleSessionBackPress(crossHost) {}
+        check(crossHost.state.value.page == HostPage.KEYCARD_REGISTRY)
+        handleSessionBackPress(crossHost) {}
+        check(crossHost.state.value.page == HostPage.CARD_ACTIONS)
+        handleSessionBackPress(crossHost) {}
+        check(crossHost.state.value.page == HostPage.HOME)
+    }
+
+    for (page in HostPage.entries) {
+        val sampleState = HostState(page = page)
+        org.oms.signer.ui.barTitle(sampleState, CardModel.SATOCHIP_V0_16)
+        val exit = sessionExitCopy(sampleState)
+        check(exit.sheetTitle.isNotBlank() && exit.confirmLabel.isNotBlank())
+    }
     println("PASS: native host session, temporary card wallet (1B), immediate focus-loss invalidation, no revival, idempotent shutdown, offline gate and mid-session connection end")
 }

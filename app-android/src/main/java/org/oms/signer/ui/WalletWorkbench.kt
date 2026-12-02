@@ -587,7 +587,7 @@ private fun CompactToolCard(
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(PaperWhite)
+            .background(SurfaceWhite)
             .border(1.dp, Hair, RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$detail" }
@@ -800,7 +800,7 @@ private fun HomeWalletCard(
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(PaperWhite)
+                .background(SurfaceWhite)
                 .border(1.dp, Line, RoundedCornerShape(14.dp))
                 .draggable(
                     state = dragState,
@@ -854,7 +854,7 @@ private fun HomeWalletCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    Modifier.size(38.dp).clip(AppShape.Control).background(PaperWhite).border(1.dp, Hair, AppShape.Control),
+                    Modifier.size(38.dp).clip(AppShape.Control).background(SurfaceWhite).border(1.dp, Hair, AppShape.Control),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.foundation.Image(

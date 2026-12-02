@@ -494,6 +494,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     check(host.cardInit.displayedWord(0) == -1)
+    ui.seek("返回")
     ui.seek("密码短语不是卡片 PIN，输错会进入其他空钱包而不报错；一旦遗忘，仅凭助记词无法找回资金。")
     ui.click("使用密码短语")
     ui.await { stage(host) == CardInitStage.PASSPHRASE }
@@ -502,11 +503,12 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     val passphraseCount = ui.onScreen("0 个字符")
     check(passphrasePrompt.bottom < passphraseCount.top) { "passphrase prompt must sit above the input" }
     UiSnapshots.capture(test, "14a-passphrase-entry")
-    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    ui.click("返回")
     ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("记下钱包指纹")
+    ui.seek("返回")
     ui.click("已记下，继续")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
     if (UiSnapshots.enabled) {
@@ -585,11 +587,13 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
     ui.click("继续")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    ui.seek("返回")
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("钱包指纹")
     ui.seek("核对钱包指纹")
     ui.seek("64D6B690")
+    ui.seek("返回")
     UiSnapshots.capture(test, "13a-verify-fingerprint")
     ui.click("指纹一致，继续")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
@@ -599,7 +603,16 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { stage(host) == CardInitStage.WRITE && host.state.value.cardInit?.waitingForTap == true }
     ui.click("取消贴卡")
     ui.await { host.state.value.cardInit?.waitingForTap == false }
-    finish(test, ui, host, "清空并退出", "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel")
+    ui.seek("返回")
+    val summary = "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel and visible back exit"
+    test.sendStatus(1, Bundle().apply {
+        putString("cardinit_checks", summary)
+        putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
+    })
+    writeSessionStatus(test, CARD_INIT_STATUS, summary)
+    ui.click("返回")
+    SystemClock.sleep(15000)
+    error("card init process survived visible back cancellation")
 }
 
 /** Secret display page under real platform interruption; the host checks process death and a cold restart. */
@@ -652,7 +665,7 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     val ui = UiActions(test)
     val host = home.session
     ui.seek("我的钱包")
-    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「添加钱包」即可贴卡建档。"
+    val message = "初始化已完成，本次用到的助记词和 PIN 已从内存清除。返回首页点击「添加钱包」即可保存使用。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
     // The notice dismisses itself after three seconds, so look for it before anything else.
@@ -667,11 +680,10 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
     test.runOnMainSync { host.backFromCardActions() }
     ui.click("添加钱包")
-    ui.click("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
     ui.seek("选择硬件签名卡")
-    ui.seek("Satochip，协议 0.12 对应 Applet 0.5\n协议 0.16 对应 Applet 0.1")
-    ui.seek("Keycard，Applet 4.0")
+    ui.seek("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
+    ui.seek("Keycard，4.0，Keycard 4.0 · Status 团队开源智能卡，支持 12 位 PUK 解锁")
     ui.click("返回")
-    ui.seek("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
+    ui.seek("我的钱包")
     return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
 }

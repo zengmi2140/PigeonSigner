@@ -55,7 +55,7 @@ import org.oms.signer.session.normalizeCardLabel
     label: String = "卡片名称",
     placeholder: String = "例如：Satochip #1",
 ) {
-    PaperTextField(
+    AppTextField(
         value = value,
         onValueChange = { candidate ->
             val sanitized = candidate.replace("\n", "").replace("\r", "")

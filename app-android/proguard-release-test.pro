@@ -27,18 +27,35 @@
 # Stable public observation/action ABI for the independently compiled host test APK.
 -keepclassmembers,allowobfuscation class org.oms.signer.MainActivity {
     public org.oms.signer.session.SessionController getSession();
+    public boolean openSavedWalletProfile*(java.util.UUID);
 }
+-keepclassmembers class org.oms.signer.MainActivity {
+    private org.oms.signer.WalletProfileHostCoordinator walletProfiles;
+}
+-keep,allowobfuscation class org.oms.signer.WalletProfileHostCoordinator { *; }
+-keep,allowobfuscation class org.oms.signer.HomeViewPreference { *; }
+-keep,allowobfuscation enum org.oms.signer.HomeViewMode { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public static final int $stable;
     public kotlinx.coroutines.flow.StateFlow getState();
-    public void beginImport();
+    public org.oms.signer.bindings.CardModel getSelectedCardModel();
     public void requestEnd();
-    public void cancelEmptyImport();
+    public void showCardTools();
+    public void backFromCardActions();
+    public boolean beginStartupRiskSave();
+    public void finishStartupRiskSave(boolean);
+    public void returnFromSession*(...);
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public static final int $stable;
     public org.oms.signer.session.HostPage getPage();
+    public org.oms.signer.bindings.AppNetwork getHomeNetwork();
     public org.oms.signer.bindings.WalletSnapshot getWallet();
     public boolean getBusy();
     public boolean getForeground();
+    public boolean getCardInitFinished();
+    public boolean getStartupRiskAcknowledged();
+    public org.oms.signer.session.Connectivity getConnectivity();
     public java.lang.String getFingerprint();
     public java.lang.String getReceiveAddress();
     public org.oms.signer.session.HostError getError();
@@ -48,7 +65,17 @@
     public org.oms.signer.session.TransactionUiState getTransaction();
     public org.oms.signer.session.CardSessionUiState getCardSession();
     public org.oms.signer.session.CardRegistryUiState getCardRegistry();
+    public org.oms.signer.session.CardPinManageView getCardPinManage();
 }
+-keep,allowobfuscation class org.oms.signer.session.HostState {
+    public <init>(...);
+}
+-keep,allowobfuscation class org.oms.signer.session.Connectivity { *; }
+-keep,allowobfuscation class org.oms.signer.session.SessionExitCopy { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardModelCopyKt { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardPinManageView { *; }
+-keep,allowobfuscation enum org.oms.signer.session.CardPinManageStage { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardInitFlowKt { *; }
 -keep,allowobfuscation enum org.oms.signer.session.HostPage { *; }
 -keep,allowobfuscation enum org.oms.signer.session.HostError { *; }
 
@@ -72,9 +99,8 @@
     public void showPsbtScanner();
     public void scanFailed(java.lang.String);
     public boolean prepareExternalUi();
-    public void showSeedScanner();
-    public void endSession(boolean, boolean);
-    public static void endSession$default(org.oms.signer.session.SessionController, boolean, boolean, int, java.lang.Object);
+    public void endSession(boolean, boolean, boolean);
+    public static void endSession$default(org.oms.signer.session.SessionController, boolean, boolean, boolean, int, java.lang.Object);
     public void changeAccount-**(...);
 }
 -keep class org.oms.signer.session.RejectionView { *; }
@@ -84,19 +110,10 @@
     public java.lang.String getScanError();
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
-    public void startWords(int, java.util.List);
-    public void typeLetter(char);
     public void leaveScanner();
     public void background();
     public void confirmAndSign-**(...);
     public void startSigning-**(...);
-}
-# Release lifecycle acceptance enters a fixture seed and passphrase through the host.
--keepclassmembers class org.oms.signer.session.SessionController {
-    public void pushWord-**(...);
-    public void finishWords();
-    public void showPassphraseEntry();
-    public void typeScalar(int);
 }
 # Release card lifecycle instrumentation calls these production owner boundaries directly.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
@@ -202,6 +219,7 @@
 # The separate test APK constructs public wallet fixtures and hands them to the session activity.
 -keep,allowobfuscation class org.oms.signer.session.WalletEnrollmentResult {
     public <init>(...);
+    public org.oms.signer.bindings.PublicWalletAccount getAccount();
     public org.oms.signer.session.WalletSignerBinding getBinding();
 }
 -keep,allowobfuscation class org.oms.signer.session.WalletSignerBinding {
@@ -209,6 +227,11 @@
     public java.lang.String getCardIdentityPublicKeyHex();
     public org.oms.signer.bindings.CardModel getCardModel();
 }
+-keep,allowobfuscation class org.oms.signer.session.WalletProfile { *; }
+-keep,allowobfuscation enum org.oms.signer.session.WalletProfileStage { *; }
+-keep,allowobfuscation class org.oms.signer.session.WalletProfileStartup { *; }
+-keep,allowobfuscation class org.oms.signer.session.WalletProfileStartupState { *; }
+-keep,allowobfuscation class org.oms.signer.session.AndroidWalletProfileFile { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void setSelectedProfile*(org.oms.signer.session.WalletEnrollmentResult);
 }
@@ -217,7 +240,20 @@
 -keep,allowobfuscation class org.oms.signer.session.EncryptedCardIdentityStorage {
     public <init>(org.oms.signer.session.RegistryFile, org.oms.signer.session.CardIdentityCrypto);
 }
--keep,allowobfuscation class org.oms.signer.SessionHandoff { public <init>(...); }
--keep,allowobfuscation class org.oms.signer.SessionHandoffKt {
-    public static boolean safeInitializationReturn(android.content.Context);
+-keep,allowobfuscation class org.oms.signer.SessionHandoff { *; }
+-keepclassmembers class org.oms.signer.SessionHandoff {
+    private org.oms.signer.SessionResult result;
 }
+-keep,allowobfuscation class org.oms.signer.SessionLifetime { *; }
+-keep,allowobfuscation class org.oms.signer.SessionResult { *; }
+-keep,allowobfuscation class org.oms.signer.SessionCardStorage { *; }
+-keep,allowobfuscation class org.oms.signer.SessionHandoffKt { *; }
+# Public UI-only fixture entry points rendered directly by the independent release test APK.
+-keep,allowobfuscation class org.oms.signer.ui.CameraPermission { *; }
+-keep,allowobfuscation class org.oms.signer.ui.SignerAppKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.ComponentsKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.ThemeKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.WalletSharedComponentsKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.CardScreensKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.WalletScreensKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.WalletWorkbenchKt { *; }

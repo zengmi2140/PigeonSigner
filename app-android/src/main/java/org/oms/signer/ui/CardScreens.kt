@@ -130,8 +130,8 @@ import org.oms.signer.session.satochipIdentityMessage
                 val y = if (dotRows.size == 1) center.y else (7 + row * 16).dp.toPx()
                 repeat(count) { column ->
                     val dot = Offset(start + column * (2 * radius + gap), y)
-                    if (index++ < length) drawCircle(Ink, radius, dot)
-                    else drawCircle(Ink, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
+                    if (index++ < length) drawCircle(TextPrimary, radius, dot)
+                    else drawCircle(TextPrimary, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
                 }
             }
         }

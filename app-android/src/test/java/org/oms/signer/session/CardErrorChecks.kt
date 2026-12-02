@@ -74,7 +74,7 @@ fun main() {
     check(hostErrorTitle(HostError.CARD_SECURITY_FAILURE) == "这张卡的响应异常")
 
     val keycardBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
-    check(keycardBlocked.contains("12 位 PUK") && keycardBlocked.contains("修改 PIN / PUK 解锁"))
+    check(keycardBlocked.contains("12 位 PUK") && keycardBlocked.contains("我的卡片") && keycardBlocked.contains("未保存"))
     val satochipBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.SATOCHIP_V0_16)
     check(satochipBlocked.contains("不支持 PUK 解锁") && satochipBlocked.contains("重置卡片"))
 

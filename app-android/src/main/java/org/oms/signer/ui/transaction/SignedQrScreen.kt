@@ -25,7 +25,6 @@ import org.oms.signer.qr.cborBytes
 import org.oms.signer.qr.formatQrFrameProgress
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.AirmailFrame
 import org.oms.signer.ui.AppText
 import org.oms.signer.ui.Chip
 import org.oms.signer.ui.DisclosureChevron
@@ -34,6 +33,7 @@ import org.oms.signer.ui.LocalViewport
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Progress
+import org.oms.signer.ui.QrFrame
 import org.oms.signer.ui.Segmented
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.TextSecondary
@@ -97,7 +97,7 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
             Sub("二维码生成失败。请尝试调整下方二维码密度，或返回钱包重试。", center = true)
         } else if (visible && state.foreground) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                AirmailFrame(Modifier.width(height + 12.dp), innerPadding = PaddingValues(0.dp)) {
+                QrFrame(Modifier.width(height + 24.dp), innerPadding = PaddingValues(12.dp)) {
                     QrPlayer(
                         type = "crypto-psbt",
                         cbor = payload,
@@ -116,7 +116,7 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
                     )
                 }
                 Row(
-                    Modifier.width(height + 12.dp).padding(top = 8.dp),
+                    Modifier.width(height + 24.dp).padding(top = 8.dp),
                     horizontalArrangement = if (frameTotal > 1) Arrangement.spacedBy(8.dp) else Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

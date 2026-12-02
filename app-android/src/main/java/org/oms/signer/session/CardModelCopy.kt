@@ -105,7 +105,6 @@ internal enum class SessionExitKind {
 
 internal data class SessionExitCopy(
     val kind: SessionExitKind,
-    val topBarLabel: String,
     val sheetTitle: String,
     val sheetBody: String,
     val confirmLabel: String,
@@ -146,7 +145,6 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     if (state.page == HostPage.CARD_RESET) {
         return SessionExitCopy(
             kind = SessionExitKind.CARD_RESET,
-            topBarLabel = "退出",
             sheetTitle = "停止重置卡片？",
             sheetBody = "已发送给卡片的指令无法撤销；若结果未知，请保留助记词备份并重新检查卡片。",
             confirmLabel = "停止重置",
@@ -156,7 +154,6 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     if (seedInMemory) {
         return SessionExitCopy(
             kind = SessionExitKind.SEED_IN_MEMORY,
-            topBarLabel = "清空并退出",
             sheetTitle = "清空并退出？",
             sheetBody = "将清空内存中的助记词并退出当前流程。" + CARD_INIT_CANCEL_NOTE,
             confirmLabel = "清空并退出",
@@ -166,7 +163,6 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     if (tempCardWallet && state.page == HostPage.WALLET && !state.enrollingWallet) {
         return SessionExitCopy(
             kind = SessionExitKind.CARD_SESSION,
-            topBarLabel = "清空并退出",
             sheetTitle = "清空并退出本次使用？",
             sheetBody = "将清空本次临时钱包与未完成的交易数据。",
             confirmLabel = "清空并退出",
@@ -175,7 +171,6 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     return if (tempCardWallet) {
         SessionExitCopy(
             kind = SessionExitKind.CARD_SESSION,
-            topBarLabel = "清空并离开",
             sheetTitle = "清空并离开？",
             sheetBody = "将清空本次临时钱包与交易记录并离开，卡内的钱包与链上资金不受影响。",
             confirmLabel = "清空并离开",
@@ -183,7 +178,6 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     } else {
         SessionExitCopy(
             kind = SessionExitKind.CARD_SESSION,
-            topBarLabel = "退出",
             sheetTitle = "退出当前流程？",
             sheetBody = "将清除本次使用状态并返回首页，卡片内的钱包不受影响。",
             confirmLabel = "退出",
