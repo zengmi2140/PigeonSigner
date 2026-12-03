@@ -17,7 +17,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -536,10 +535,7 @@ open class MainActivity : ComponentActivity() {
                 return
             }
         }
-        // Debug permits UI screenshots; non-debuggable release windows remain protected (A-102).
-        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
-            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        val protectScreenshots = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
@@ -695,6 +691,7 @@ open class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
+            val captureReady = !protectScreenshots || captureWindowReady(window, state.requiresCaptureProtection())
             if (sessionActivity && sessionCardLocked && state.page != HostPage.ENDED) {
                 if (contentVisible) {
                     WalletProfileGate(WalletProfileStartupState(
@@ -753,6 +750,7 @@ open class MainActivity : ComponentActivity() {
             if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground) || keepMountedNonTierA) {
                 SignerApp(
                     state, session, nfcReader, contentVisible, permission, wordList,
+                    captureReady = captureReady,
                     inMultiWindow = inMultiWindow,
                     startSession = if (sessionActivity) null else ::launchSession,
                     walletProfileState = profileState,

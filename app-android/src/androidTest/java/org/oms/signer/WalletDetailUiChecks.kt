@@ -83,6 +83,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
                     profiles.value = profiles.value.map { if (it.profileId == id) it.copy(name = name) else it }
                 },
                 onDeleteProfile = { id -> deleted = id; profiles.value = profiles.value.filterNot { it.profileId == id } },
+                captureReady = true,
             )
         }
     }

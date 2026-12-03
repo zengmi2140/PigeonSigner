@@ -3,7 +3,6 @@ package org.oms.signer
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.WindowManager
 import org.oms.signer.bindings.*
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.QrImage
@@ -38,8 +37,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     }
     val ui=UiActions(test)
     val activity=openCardProfileWallet(test)
-    val debug=activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0
-    check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE!=0)==!debug)
+    val windowCapture = WindowProtectionAssertions(test, activity)
+    windowCapture.expectSensitive(false, "WALLET")
     val host=activity.session
     check(host.state.value.wallet?.accountType==kind)
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
@@ -76,10 +75,12 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     val payload=ByteArray(source.available());try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
+    windowCapture.expectSensitive(false, "REVIEW")
     checkNotNull(host.state.value.transaction.review)
     UiSnapshots.capture(test,"issue69-$name-review")
     ui.scrollToBottom();ui.dragReviewSlider()
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE}
+    windowCapture.expectSensitive(false, "CARD_REAUTHORIZE")
     val encoder=UrEncoder("crypto-psbt",cborBytes(payload),30)
     val decoder=org.oms.signer.camera.PublicQrScanner()
     var recovered:ByteArray?=null

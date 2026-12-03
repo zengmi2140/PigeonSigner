@@ -41,9 +41,12 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     val (activity, platform) = openKeycardPage(test, HostPage.KEYCARD_MANAGE)
     val host = activity.session
     val ui = UiActions(test)
+    val windowCapture = WindowProtectionAssertions(test, activity)
+    windowCapture.expectSensitive(false, "KEYCARD_MANAGE")
     tapManageCard(test, ui, host, platform, pinSet = false, hasWallet = false)
     ui.click("设置 PIN / PUK")
     ui.await { host.state.value.page == HostPage.KEYCARD_CREDENTIALS && host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WARNING }
+    windowCapture.expectSensitive(false, "KEYCARD_CREDENTIALS/WARNING")
     ui.seek("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK，本机不会保存。")
     ui.click("关于 PIN / PUK 传输")
     ui.seek("凭据仅在已核验卡片身份的加密连接中发送，身份不符的卡片收不到任何凭据。")
@@ -52,23 +55,28 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     UiSnapshots.capture(test, "keycard-credentials-warning")
     ui.click("开始设置 PIN")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN }
+    windowCapture.expectSensitive(false, "KEYCARD_CREDENTIALS/PIN")
     ui.seek("设置 6 位卡片 PIN")
     for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
     UiSnapshots.capture(test, "keycard-credentials-pin")
     ui.click("继续")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN_CONFIRM }
+    windowCapture.expectSensitive(false, "KEYCARD_CREDENTIALS/PIN_CONFIRM")
     ui.seek("再次输入 6 位 PIN")
     for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
     ui.click("查看 12 位 PUK")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PUK }
+    windowCapture.expectSensitive(true, "KEYCARD_CREDENTIALS/PUK")
     ui.seek("PUK 共 12 位")
     ui.seek("已抄写，贴卡设置")
     UiSnapshots.capture(test, "keycard-credentials-puk")
     ui.click("已抄写，贴卡设置")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WAIT_WRITE && platform.discover != null }
+    windowCapture.expectSensitive(false, "KEYCARD_CREDENTIALS/WAIT_WRITE")
     val refused = KeycardCredentialUiChannel(certificate)
     test.runOnMainSync { platform.discover?.invoke(ResetTestTag(refused)) }
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.STOPPED && !host.state.value.busy }
+    windowCapture.expectSensitive(false, "KEYCARD_CREDENTIALS/STOPPED")
     ui.seek("这张卡不是本次识别的卡，或身份核验失败。本次没有发送任何凭据。")
     check(refused.closed && refused.instructions == java.util.Arrays.asList(0xa4))
     UiSnapshots.capture(test, "keycard-credentials-refused")

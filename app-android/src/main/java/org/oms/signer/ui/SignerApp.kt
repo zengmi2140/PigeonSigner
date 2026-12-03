@@ -115,6 +115,7 @@ internal fun SignerApp(
     visible: Boolean,
     cameraPermission: CameraPermission,
     wordList: List<String>,
+    captureReady: Boolean,
     acknowledgeStartupRisk: () -> Unit,
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
@@ -470,9 +471,13 @@ internal fun SignerApp(
                                 HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session, nfcState.availability, openNfcSettings, startCardTargetSession)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                                 HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)
-                                HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
+                                HostPage.KEYCARD_CREDENTIALS -> if (captureReady) {
+                                    KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
+                                }
                                 HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)
-                                HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, wordList)
+                                HostPage.CARD_INIT -> if (captureReady) {
+                                    CardInitScreen(state, session, nfcState, visible, wordList)
+                                }
                                 HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                                 HostPage.CARD_FIRST_TAP -> if (!state.cardSession.pinAllowed) {
                                     KeycardIdentityScreen(state, session, nfcState, wordList)

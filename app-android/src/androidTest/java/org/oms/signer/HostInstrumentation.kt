@@ -8,10 +8,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.Build
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import org.oms.signer.session.HostPage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 open class HostInstrumentation : Instrumentation() {
@@ -51,14 +56,14 @@ open class HostInstrumentation : Instrumentation() {
             sendStatus(1, Bundle().apply { putString("stage", "await activity focus") })
             await { activity.hasWindowFocus() }
             runOnMainSync {
-                val debuggable = activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-                check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) == !debuggable)
                 val startPage = activity.session.state.value.page
                 check(startPage == HostPage.HOME) {
                     "unexpected start page: $startPage"
                 }
                 check(activity.session.state.value.wallet == null)
             }
+            var windowCapture = WindowProtectionAssertions(this, activity)
+            windowCapture.expectSensitive(false, "HOME")
             if (mode == "navigation") {
                 // Only the public home/workbench page is drawn; never capture a seed/wallet surface.
                 runOnMainSync {
@@ -83,8 +88,10 @@ open class HostInstrumentation : Instrumentation() {
                 runOnMainSync { check(current.session === retained.get()) }
             }
             val active = activity
+            windowCapture = WindowProtectionAssertions(this, active)
             runOnMainSync { active.session.showCardTools() }
             await { !active.session.state.value.busy && active.session.state.value.page == HostPage.CARD_ACTIONS }
+            windowCapture.expectSensitive(false, "CARD_ACTIONS")
             val controller = AtomicReference<Any>()
             runOnMainSync { controller.set(active.session) }
             activity = rotate(active, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
@@ -228,5 +235,56 @@ open class HostInstrumentation : Instrumentation() {
         }
         walk(node, 0)
         return out.toString()
+    }
+}
+
+/**
+ * Checks the product's page-scoped FLAG_SECURE policy after two rendered frames.
+ * Android 8/9 and software-rendered windows keep protection once enabled, so public
+ * pages in that same window remain protected by the compatibility policy.
+ */
+internal class WindowProtectionAssertions(
+    private val test: Instrumentation,
+    private val activity: Activity,
+) {
+    private val debug = activity.applicationInfo.flags and
+        android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private val releaseCanClear = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        activity.window.decorView.isHardwareAccelerated
+    private var protectedEarlierInWindow = false
+
+    fun expectSensitive(sensitive: Boolean, label: String) {
+        if (sensitive) protectedEarlierInWindow = true
+        val expected = !debug && (sensitive || (protectedEarlierInWindow && !releaseCanClear))
+        val reached = awaitTwoFrames(expected)
+        check(reached) {
+            "FLAG_SECURE mismatch on $label: expected=$expected debug=$debug " +
+                "releaseCanClear=$releaseCanClear flags=${activity.window.attributes.flags}"
+        }
+    }
+
+    private fun awaitTwoFrames(expected: Boolean): Boolean {
+        val matchingFrames = CountDownLatch(1)
+        val stop = AtomicBoolean(false)
+        test.runOnMainSync {
+            val choreographer = Choreographer.getInstance()
+            var matches = 0
+            val callbackRef = AtomicReference<Choreographer.FrameCallback?>()
+            val callback = Choreographer.FrameCallback {
+                val actual = activity.window.attributes.flags and
+                    WindowManager.LayoutParams.FLAG_SECURE != 0
+                matches = if (actual == expected) matches + 1 else 0
+                if (matches >= 2) {
+                    matchingFrames.countDown()
+                } else if (!stop.get()) {
+                    callbackRef.get()?.let(choreographer::postFrameCallback)
+                }
+            }
+            callbackRef.set(callback)
+            choreographer.postFrameCallback(callback)
+        }
+        val reached = matchingFrames.await(5, TimeUnit.SECONDS)
+        stop.set(true)
+        return reached
     }
 }

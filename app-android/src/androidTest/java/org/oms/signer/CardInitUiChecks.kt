@@ -312,6 +312,8 @@ internal fun openCardInitPage(test: Instrumentation): MainActivity {
 
 private fun openCardInitPin(test: Instrumentation): MainActivity {
     val activity = openCardInitPage(test)
+    val windowCapture = WindowProtectionAssertions(test, activity)
+    windowCapture.expectSensitive(false, "CARD_INIT/IDENTIFY")
     val ui = UiActions(test)
     val host = activity.session
     ui.seek("初始化进度：第 1 步，共 3 步：识别卡片、准备密钥、写入卡片。")
@@ -328,6 +330,7 @@ private fun openCardInitPin(test: Instrumentation): MainActivity {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.PIN }
+    windowCapture.expectSensitive(false, "CARD_INIT/PIN")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") != null }
     ui.seek("设置卡片 PIN")
     ui.seek("支持 4–16 位数字，建议 6–8 位。该型号无 PUK，遗忘或锁定后无法解锁。")
@@ -347,6 +350,7 @@ private fun openCardInitPin(test: Instrumentation): MainActivity {
     for (digit in 2..4) ui.click("数字键 $digit")
     ui.click("继续")
     ui.await { host.state.value.cardInit?.pinConfirming == true }
+    windowCapture.expectSensitive(false, "CARD_INIT/PIN_CONFIRM")
     ui.seek("再次输入卡片 PIN")
     check(ui.onScreen("数字键 1") == pinKey) { "PIN keypad moved on confirmation" }
     UiSnapshots.capture(test, "12c-repeat-pin")
@@ -417,12 +421,22 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
 fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
     checkSecretTokenPolicy()
     val words = dictionary(test)
-    val host = openCardInit(test).session
+    val activity = openCardInit(test)
+    val host = activity.session
+    val windowCapture = WindowProtectionAssertions(test, activity)
+    windowCapture.expectSensitive(false, "CARD_INIT/SOURCE")
     val ui = UiActions(test)
-    if (backup) checkBackupRoute(test, ui, host, words) else checkGeneratedRoute(test, ui, host, words)
+    if (backup) checkBackupRoute(test, ui, host, words, windowCapture)
+    else checkGeneratedRoute(test, ui, host, words, windowCapture)
 }
 
-private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
+private fun checkGeneratedRoute(
+    test: Instrumentation,
+    ui: UiActions,
+    host: SessionController,
+    words: List<String>,
+    windowCapture: WindowProtectionAssertions,
+) {
     ui.click("创建新的助记词")
     ui.await { stage(host) == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
     ui.click("贴卡获取随机数")
@@ -435,6 +449,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.seek("本机不保存助记词；离开应用或熄屏后将清空且无法再次查看。")
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+    windowCapture.expectSensitive(true, "CARD_INIT/SHOW_WORD")
     UiSnapshots.capture(test,"14-backup-24-public")
     ui.seek("抄写助记词")
     val shown = IntArray(24)
@@ -455,6 +470,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         val keys = android.graphics.Rect().also { keyNode.getBoundsInScreen(it) }
         check(!keys.isEmpty) { "keyboard key bounds empty" }
         if (verificationKeys == null) {
+            windowCapture.expectSensitive(true, "CARD_INIT/REENTER")
             ui.seek("核对助记词")
             ui.seek("按顺序输入抄写的 24 个词，点按已填词格可修改。")
             verificationKeys = keys
@@ -469,6 +485,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     // Reviewing mid-verification via back confirmation shows the same words and returns to the first word.
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     ui.seek("返回查看完整助记词？")
+    windowCapture.expectSensitive(true, "CARD_INIT/REENTER_BACK_SHEET")
     ui.click("清空并查看原词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     ui.seek("抄写助记词")
@@ -501,18 +518,35 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     java.util.Arrays.fill(shown, 0)
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    windowCapture.expectSensitive(false, "CARD_INIT/PASSPHRASE_CHOICE")
     check(host.cardInit.displayedWord(0) == -1)
     ui.seek("返回")
     ui.seek("密码短语不是卡片 PIN，输错会进入其他空钱包而不报错；一旦遗忘，仅凭助记词无法找回资金。")
     ui.click("使用密码短语")
     ui.await { stage(host) == CardInitStage.PASSPHRASE }
+    windowCapture.expectSensitive(false, "CARD_INIT/PASSPHRASE_EDIT")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "0 个字符") != null }
     val passphrasePrompt = ui.onScreen("输入密码短语")
     val passphraseCount = ui.onScreen("0 个字符")
     check(passphrasePrompt.bottom < passphraseCount.top) { "passphrase prompt must sit above the input" }
     UiSnapshots.capture(test, "14a-passphrase-entry")
+    for (letter in "test") ui.click("键 $letter")
+    ui.click("核对密码短语")
+    ui.await { host.state.value.cardInit?.passphraseReviewing == true }
+    windowCapture.expectSensitive(true, "CARD_INIT/PASSPHRASE_REVIEW_MASKED")
+    ui.click("显示明文核对")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "隐藏明文") != null }
+    windowCapture.expectSensitive(true, "CARD_INIT/PASSPHRASE_REVIEW_REVEALED")
+    ui.click("隐藏明文")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "显示明文核对") != null }
+    windowCapture.expectSensitive(true, "CARD_INIT/PASSPHRASE_REVIEW_MASKED_AGAIN")
+    ui.click("返回修改")
+    ui.await { host.state.value.cardInit?.passphraseReviewing == false }
+    windowCapture.expectSensitive(false, "CARD_INIT/PASSPHRASE_EDIT_AGAIN")
+    ui.click("清空")
     ui.click("返回")
     ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    windowCapture.expectSensitive(false, "CARD_INIT/PASSPHRASE_CHOICE_AFTER_EXIT")
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("记下钱包指纹")
@@ -573,9 +607,16 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     finish(test, ui, host, "退出", "PASS: generated route pages; no mnemonic in display/reentry semantics; double click and duplicate tap single attempt; state change stops safely")
 }
 
-private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
+private fun checkBackupRoute(
+    test: Instrumentation,
+    ui: UiActions,
+    host: SessionController,
+    words: List<String>,
+    windowCapture: WindowProtectionAssertions,
+) {
     ui.click("导入已有助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS && host.state.value.cardInit?.wordCount == 12 }
+    windowCapture.expectSensitive(true, "CARD_INIT/BACKUP_WORDS")
     ui.seek("助记词长度")
     val keys=ui.onScreen("字母 q")
     ui.onScreen("12 词");ui.onScreen("24 词")
@@ -595,6 +636,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
     ui.click("继续")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    windowCapture.expectSensitive(false, "CARD_INIT/BACKUP_WORDS_EXIT")
     ui.seek("返回")
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
