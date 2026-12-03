@@ -131,6 +131,10 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boole
 private fun checkSigningScannerPermissions(test: Instrumentation, activity: MainActivity, ui: UiActions) {
     val host = activity.session
     fun hasFocus() = activity.hasWindowFocus() && host.state.value.foreground && host.state.value.page == HostPage.PSBT_SCAN
+    fun cameraReady() = hasFocus() &&
+        test.targetContext.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED &&
+        host.state.value.scanCameraRunning
     ui.seek("需要相机权限")
     repeat(2) {
         ui.click("允许使用相机")
@@ -148,14 +152,16 @@ private fun checkSigningScannerPermissions(test: Instrumentation, activity: Main
     )
     try { while (grant.read() != -1) Unit } finally { grant.close() }
     check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-    ui.await(::hasFocus)
-    ui.seek("对准观察钱包的交易二维码，支持 UR 和 BBQr。")
+    ui.await(::cameraReady)
+    ui.seek("支持 UR / BBQr 交易码")
     val crossNetwork = "这是比特币主网数据，当前处于 Signet 测试网模式。"
     test.runOnMainSync { host.scanFailed(crossNetwork) }
+    ui.await { host.state.value.scanError == crossNetwork && !host.state.value.scanCameraRunning }
     ui.seek("二维码无法导入")
     ui.seek(crossNetwork)
     ui.click("重新扫描")
-    ui.await { host.state.value.scanError == null && host.state.value.page == HostPage.PSBT_SCAN }
+    ui.await { host.state.value.scanError == null && host.state.value.page == HostPage.PSBT_SCAN && cameraReady() }
+    ui.seek("支持 UR / BBQr 交易码")
     test.sendStatus(1, Bundle().apply {
         putString("scan_permissions", "PASS: permanent denial opens application settings; camera reopens; scan error retries")
     })

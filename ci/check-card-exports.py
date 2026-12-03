@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise installed Android product bindings against disposable Satochip 0.16 applets."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,9 +8,9 @@ import re
 import subprocess
 import sys
 import tempfile
-import uuid
 
 from android_device_config import ROOT, instrumentation_component
+from android_sim_card import disposable_card, simulator_classpath
 
 
 def vectors(relative):
@@ -37,40 +36,21 @@ def fixtures():
                 "xpub": account["text_qr"].split("]")[1]})
 
 
-def device_export(adb, classpath, setup, out, name, mnemonic, account):
-    seed = hashlib.pbkdf2_hmac("sha512", mnemonic.encode(), b"mnemonic", 2048)
-    endpoint = "oms-cardexport-" + uuid.uuid4().hex
-    with (out / (name + "-sim.log")).open("w") as diagnostics, subprocess.Popen(
-        ["java", "-cp", classpath, "AndroidExportCard"], stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE, stderr=diagnostics, text=True
-    ) as card:
-        try:
-            card.stdin.write(setup + "\n" + seed.hex() + "\n")
-            card.stdin.close()
-            identity = re.fullmatch(r"IDENTITY (0[23][0-9a-f]{64})\n", card.stdout.readline())
-            port = re.fullmatch(r"PORT (\d+)\n", card.stdout.readline())
-            if not identity or not port:
-                raise RuntimeError(f"Simulator setup failed; see {diagnostics.name}")
-            forward = "localabstract:" + endpoint
-            subprocess.run(adb + ["reverse", "--no-rebind", forward, "tcp:" + port[1]], check=True)
-            try:
-                args = {"suite": "cardexport", "fixture": name, "endpoint": endpoint, "identity": identity[1], **account}
-                command = adb + ["shell", "am", "instrument", "-w"]
-                for key, value in args.items():
-                    command.extend(["-e", key, value])
-                log = out / (name + ".log")
-                with log.open("w") as stream:
-                    subprocess.run(command + [instrumentation_component()], stdout=stream, check=True, timeout=120)
-                if f"INSTRUMENTATION_RESULT: result=PASS: cardexport {name}" not in log.read_text().splitlines():
-                    raise RuntimeError(f"Android export failed; see {log}")
-                if card.wait(timeout=10):
-                    raise RuntimeError(f"Simulator failed; see {diagnostics.name}")
-                return log
-            finally:
-                subprocess.run(adb + ["reverse", "--remove", forward], check=True)
-        finally:
-            if card.poll() is None:
-                card.kill()
+def device_export(adb, classpath, out, name, mnemonic, account):
+    with (out / (name + "-sim.log")).open("w") as diagnostics, \
+            disposable_card(adb, classpath, mnemonic, diagnostics) as (endpoint, identity, card):
+        args = {"suite": "cardexport", "fixture": name, "endpoint": endpoint, "identity": identity, **account}
+        command = adb + ["shell", "am", "instrument", "-w"]
+        for key, value in args.items():
+            command.extend(["-e", key, value])
+        log = out / (name + ".log")
+        with log.open("w") as stream:
+            subprocess.run(command + [instrumentation_component()], stdout=stream, check=True, timeout=120)
+        if f"INSTRUMENTATION_RESULT: result=PASS: cardexport {name}" not in log.read_text().splitlines():
+            raise RuntimeError(f"Android export failed; see {log}")
+        if card.wait(timeout=10):
+            raise RuntimeError(f"Simulator failed; see {diagnostics.name}")
+        return log
 
 
 def judge(script, dest, logs, originals, field, reason):
@@ -99,16 +79,10 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     adb = ["adb", "-s", args.serial] if args.serial else ["adb", "-d"]
-    sim = Path(os.environ.get("OMS_SATOCHIP_SIM_DIR", "/tmp/pigeon-satochip-sim"))
-    cp = (sim / "classpath-v016.txt").read_text().strip()
-    sources = ROOT / "ci/satochip-sim"
-    setup = vectors("satochip/v0.16/init-vectors.json")["setup"]["plain_apdu_from_pysatochip_test_only"]
     logs, singles, originals = [], [], {}
-    with tempfile.TemporaryDirectory() as classes:
-        subprocess.run(["javac", "-cp", cp, "-d", classes, sources / "AndroidExportCard.java",
-                        sources / "SatochipSimCheckV016.java"], check=True)
+    with simulator_classpath() as classpath:
         for name, mnemonic, original, account in fixtures():
-            log = device_export(adb, classes + os.pathsep + cp, setup, out, name, mnemonic, account)
+            log = device_export(adb, classpath, out, name, mnemonic, account)
             originals[name] = original
             (singles if account else logs).append(log)
     judge("check-signing-exports.py", out / "core.json", logs, originals, "signed_review",

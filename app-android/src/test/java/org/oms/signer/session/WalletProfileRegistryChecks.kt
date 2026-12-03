@@ -922,7 +922,6 @@ private suspend fun checkAtomicCardWriteGuardAndRelockRecovery(signet: PublicWal
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val sessionController = SessionController(
-        guideComplete = true,
         dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         exitProcess = {},
         keycardRegistry = guardCardRegistry,

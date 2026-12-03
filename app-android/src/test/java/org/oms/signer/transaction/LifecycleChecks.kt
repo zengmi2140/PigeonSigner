@@ -29,7 +29,7 @@ fun main() = runBlocking {
     run {
         var exits = 0
         val words = File("src/main/assets/bip39-english.txt").readLines()
-        val host = SessionController(true, dispatcher, { exits++ })
+        val host = SessionController(dispatcher, { exits++ })
         suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginCardReset(); idle()
@@ -70,7 +70,7 @@ fun main() = runBlocking {
     val cardBinding = WalletSignerBinding(cardKeyHex, CardModel.SATOCHIP_V0_16)
 
     // Saved card profile Tier C PSBT_SCAN & REVIEW survive background, then REVIEW discard exits cleanly.
-    val profileController = SessionController(true, dispatcher, { savedExits++ }, keycardRegistry = cardRegistry)
+    val profileController = SessionController(dispatcher, { savedExits++ }, keycardRegistry = cardRegistry)
     suspend fun waitProfile() = withTimeout(10000) { while (profileController.state.value.busy) delay(1) }
     profileController.selectHomeNetwork(AppNetwork.SIGNET)
     profileController.configureSelectedProfile(WalletEnrollmentResult(savedCardAccount, cardBinding))
@@ -100,7 +100,7 @@ fun main() = runBlocking {
 
     // Saved card profile leaveScanner from PSBT_SCAN exits cleanly back to caller.
     var scanLeaveExits = 0
-    val scanLeave = SessionController(true, dispatcher, { scanLeaveExits++ }, keycardRegistry = cardRegistry)
+    val scanLeave = SessionController(dispatcher, { scanLeaveExits++ }, keycardRegistry = cardRegistry)
     scanLeave.selectHomeNetwork(AppNetwork.SIGNET)
     scanLeave.configureSelectedProfile(WalletEnrollmentResult(savedCardAccount, cardBinding))
     scanLeave.openSavedCardProfile()

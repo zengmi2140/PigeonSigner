@@ -40,7 +40,6 @@ internal fun defaultHomeNetwork(): AppNetwork = DEFAULT_HOME_NETWORK
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
 class SessionController(
-    @Suppress("UNUSED_PARAMETER") guideComplete: Boolean = true,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
     private val onSessionClosed: (Boolean, CardModel?, Boolean) -> Unit = { _, _, _ -> },
@@ -412,8 +411,6 @@ class SessionController(
     fun rebuildCardRegistry() = rebuildCardRegistryImpl()
 
     fun backFromKeycardRegistry() = backFromKeycardRegistryImpl()
-
-    fun nextDefaultCardLabel(model: CardModel): String = nextDefaultCardLabelImpl(model)
 
     /**
      * Device credential verification may only pause focus checks on registry-management screens

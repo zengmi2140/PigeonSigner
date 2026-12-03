@@ -11,7 +11,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 
 // adb reverse connects only this instrumentation channel to a disposable applet.
-private class ExportCardChannel(endpoint: String) : CardChannel {
+internal class ExportCardChannel(endpoint: String) : CardChannel {
     private val socket = LocalSocket().apply {
         connect(LocalSocketAddress(endpoint, LocalSocketAddress.Namespace.ABSTRACT))
         soTimeout = 30000
@@ -28,6 +28,39 @@ private class ExportCardChannel(endpoint: String) : CardChannel {
     override fun setTimeout(timeoutMs: UInt) { socket.soTimeout = timeoutMs.toInt() }
     override fun isConnected() = socket.isConnected
     override fun close() = socket.close()
+}
+
+/** Pauses the next card command after core has independently verified one input signature. */
+internal class InterruptibleExportCardChannel(
+    endpoint: String,
+    private val firstSignatureVerified: () -> Boolean,
+) : CardChannel {
+    private val delegate = ExportCardChannel(endpoint)
+    private val resume = java.util.concurrent.CountDownLatch(1)
+    @Volatile private var waitingForNextCommand = false
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun transmit(apdu: ByteArray): ByteArray {
+        if (!waitingForNextCommand && firstSignatureVerified()) {
+            waitingForNextCommand = true
+            if (!resume.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw CardChannelException.Timeout()
+            }
+        }
+        if (closed.get()) throw CardChannelException.Disconnected()
+        return delegate.transmit(apdu)
+    }
+
+    fun isWaitingForNextCommand() = waitingForNextCommand
+    fun wasClosed() = closed.get()
+
+    override fun setTimeout(timeoutMs: UInt) = delegate.setTimeout(timeoutMs)
+    override fun isConnected() = !closed.get() && delegate.isConnected()
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            try { delegate.close() } finally { resume.countDown() }
+        }
+    }
 }
 
 internal fun checkCardExport(test: Instrumentation, args: Bundle): String {

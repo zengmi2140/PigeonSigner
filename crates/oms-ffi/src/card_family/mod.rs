@@ -53,8 +53,7 @@ impl CardIdentity {
 pub fn validate_card_identity_key(key: Vec<u8>) -> Result<(), SessionError> {
     let key =
         <[u8; 33]>::try_from(key.as_slice()).map_err(|_| SessionError::InvalidCardIdentity)?;
-    oms_signer_keycard::encode_identity_backup(&key)
-        .map(|_| ())
+    oms_signer_keycard::validate_identity_public_key(&key)
         .map_err(|_| SessionError::InvalidCardIdentity)
 }
 
@@ -100,9 +99,8 @@ pub(crate) fn registered_identity(
     let key = <[u8; 33]>::try_from(expected).map_err(|_| SessionError::InvalidCardIdentity)?;
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
-            let profile =
-                satochip::backend_profile(model).map_err(|_| SessionError::InvalidCardIdentity)?;
-            oms_signer_satochip::encode_identity_backup(profile, &key)
+            satochip::backend_profile(model).map_err(|_| SessionError::InvalidCardIdentity)?;
+            oms_signer_satochip::validate_identity_public_key(&key)
                 .map_err(|_| SessionError::InvalidCardIdentity)?;
             Ok(CardIdentity::Satochip {
                 model,
@@ -111,7 +109,7 @@ pub(crate) fn registered_identity(
             })
         }
         CardModel::Keycard4 => {
-            oms_signer_keycard::encode_identity_backup(&key)
+            oms_signer_keycard::validate_identity_public_key(&key)
                 .map_err(|_| SessionError::InvalidCardIdentity)?;
             Ok(CardIdentity::Keycard4 {
                 key,

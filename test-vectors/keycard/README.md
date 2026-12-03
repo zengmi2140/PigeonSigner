@@ -107,10 +107,6 @@ python3 ci/test-keycard-fixture-sources.py
 - 来源变更、新增协议事实或调整锚必须按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批，并同步 `sources.json`、`docs/03-架构设计.md` 第 6.1 节与锁文件。
 - 上游许可证为 Apache-2.0 / MPL-2.0：只阅读或作为工具运行，不搬运、不逐行翻译代码。
 
-## 公开身份备份向量
-
-`backup-vectors.json` 中公钥取自 [SEC 2](https://www.secg.org/sec2-v2.pdf) 的 secp256k1 生成元压缩编码。检错码独立使用 OpenSSL 3.6.3 的 `openssl dgst -sha256` 计算，输入是 JSON 的 `checksum_input` 的 ASCII 字节；取结果前四字节。该向量核对字节格式和检错码，不证明备份来源可信。
-
 ## 自刷身份写入向量
 
 `init-vectors.json` 的证书和两条 APDU 由固定 keycard-go v4.0.2 的证书与 APDU 实现生成；两个私钥是仅供测试的公开数值，不用于产品。生成器先核对固定源码、摘要与两个 Applet 版本的身份门禁、空身份响应和写入长度，再运行官方 SDK。向量用于核对字节与签名格式；脚本卡覆盖拒绝、掉卡、取消和只读恢复，不替代实体 NFC。

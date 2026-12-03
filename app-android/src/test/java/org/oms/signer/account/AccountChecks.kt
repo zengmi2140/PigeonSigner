@@ -136,7 +136,7 @@ fun main() = runBlocking {
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits = 0
-    var host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+    var host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
     suspend fun idle() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
 
     suspend fun openProfile(account: PublicWalletAccount) {
@@ -144,7 +144,7 @@ fun main() = runBlocking {
             val prior = exits
             host.endSession()
             withTimeout(5000) { while (exits == prior) delay(1) }
-            host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+            host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
         }
         host.selectHomeNetwork(account.network)
         val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }

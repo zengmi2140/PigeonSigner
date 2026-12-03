@@ -100,7 +100,7 @@ internal fun WalletDetail(
     var scanProgress by remember(profile.profileId) { mutableStateOf(0) }
     var lookup by remember(profile.profileId) { mutableStateOf<PublicAddressLookup?>(null) }
     var pendingAddress by remember(profile.profileId) { mutableStateOf<String?>(null) }
-    var replacement by remember(profile.profileId) { mutableStateOf<ImportedMultisigView?>(null) }
+    var importedPolicy by remember(profile.profileId) { mutableStateOf<ImportedMultisigView?>(null) }
     var policyPurpose by remember(profile.profileId) { mutableStateOf(PolicyScanPurpose.COMPLETE) }
     var policyOrigin by remember(profile.profileId) { mutableStateOf(DetailPage.OVERVIEW) }
     var awaitingPolicySave by remember(profile.profileId) { mutableStateOf(false) }
@@ -131,7 +131,7 @@ internal fun WalletDetail(
     fun startPolicyScan(purpose: PolicyScanPurpose, origin: DetailPage) {
         policyPurpose = purpose
         policyOrigin = origin
-        replacement = null
+        importedPolicy = null
         startScan(DetailPage.POLICY_SCAN)
     }
 
@@ -173,7 +173,7 @@ internal fun WalletDetail(
         if (awaitingPolicySave && policyPurpose == PolicyScanPurpose.COMPLETE && !profile.pendingMultisig) {
             awaitingPolicySave = false
             sawPolicyBusy = false
-            replacement = null
+            importedPolicy = null
             page = DetailPage.OVERVIEW
         }
     }
@@ -410,7 +410,7 @@ internal fun WalletDetail(
                                             scanProgress = 0
                                             scanError = "该多签配置与当前钱包相同，请扫描新的多签配置。"
                                         } else if (valid) {
-                                            replacement = imported
+                                            importedPolicy = imported
                                             page = DetailPage.POLICY_REVIEW
                                         } else {
                                             scanProgress = 0
@@ -481,7 +481,7 @@ internal fun WalletDetail(
                         )
                     }
                 }
-                DetailPage.POLICY_REVIEW -> replacement?.let { imported ->
+                DetailPage.POLICY_REVIEW -> importedPolicy?.let { imported ->
                     val scroll = LocalPageScroll.current
                     val atEnd by remember(scroll) {
                         derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10 }
@@ -507,7 +507,7 @@ internal fun WalletDetail(
                         ) {
                             awaitingPolicySave = false
                             sawPolicyBusy = false
-                            replacement = null
+                            importedPolicy = null
                             onClearProfileEditError()
                             page = if (policyPurpose == PolicyScanPurpose.COMPLETE) DetailPage.OVERVIEW else policyOrigin
                         }

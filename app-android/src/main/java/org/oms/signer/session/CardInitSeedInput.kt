@@ -184,22 +184,6 @@ internal fun CardInitFlow.undoWordImpl() {
     }
 }
 
-internal fun CardInitFlow.startBackupWordsImpl(count: Int) {
-    if (!ready(CardInitStage.BACKUP_ENTRY) || (count != 12 && count != 24)) return
-    val current = backup ?: return
-    launch(work = { current.beginWords(count) }) { result ->
-        result.onSuccess {
-            closePrefix()
-            prefix = WordPrefix(dictionary)
-            backupWords?.close()
-            backupWords = EnteredWords()
-            publish(view.copy(stage = CardInitStage.BACKUP_WORDS, wordCount = count, enteredWords = 0,
-                editingPosition = null, pendingWordCount = null,
-                prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
-        }.onFailure(::stop)
-    }
-}
-
 private fun CardInitFlow.selectBackupWord(index: Int) {
     val current = backup ?: return
     val editing = view.editingPosition
@@ -301,19 +285,6 @@ internal fun CardInitFlow.confirmBackupWordsImpl() {
                 publish(view.copy(prefixLength = 0, inputRevision = view.inputRevision + 1,
                     notice = CardInitNotice(CardInitProblem.INVALID_CHECKSUM)))
             }
-        }.onFailure(::stop)
-    }
-}
-
-internal fun CardInitFlow.resetBackupWordsImpl() {
-    if (!ready(CardInitStage.BACKUP_WORDS)) return
-    val current = backup ?: return
-    prefix?.clear()
-    launch(work = { current.clearWords() }) { result ->
-        result.onSuccess {
-            backupWords?.wipe()
-            publish(view.copy(enteredWords = 0, editingPosition = null, pendingWordCount = null, prefixLength = 0,
-                inputRevision = view.inputRevision + 1))
         }.onFailure(::stop)
     }
 }

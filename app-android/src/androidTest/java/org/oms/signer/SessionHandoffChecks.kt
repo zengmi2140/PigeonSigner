@@ -1,5 +1,7 @@
 package org.oms.signer
 
+import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -18,6 +20,18 @@ private fun fails(block: () -> Unit): Boolean =
 internal fun checkSessionHandoffBinder(): String {
     val handler = Handler(Looper.getMainLooper())
     checkCardStorageHandoff(handler)
+    check(SessionAction.RETIRED_ACTION_1.ordinal == 1 && SessionAction.CARD_INIT.ordinal == 2)
+    val retiredGateway = SessionHandoff(handler, onDeath = {})
+    for (action in intArrayOf(1, 14)) {
+        val intent = Intent().putExtras(Bundle().apply {
+            putBinder(HANDOFF_BINDER, retiredGateway)
+            putInt(HANDOFF_ACTION, action)
+            putInt(HANDOFF_MODEL, 1)
+            putInt(HANDOFF_NETWORK, org.oms.signer.bindings.AppNetwork.SIGNET.ordinal)
+        })
+        check(registerSessionHandoff(intent, null, handler) {} == null)
+    }
+    check(retiredGateway.revokeIfUnregistered())
     val gateway = SessionHandoff(handler, onClosing = {}, onDeath = {})
     val child = SessionLifetime(handler) {}
     check(registerSession(gateway, child))
@@ -97,7 +111,9 @@ internal fun checkSessionHandoffBinder(): String {
         org.oms.signer.session.WalletSignerBinding("02" + "1111111111111111111111111111111111111111111111111111111111111111", org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
         initializedCard = true,
     )
-    val initEnroll = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD_INIT, onDeath = { })
+    check(SessionAction.ADD_CARD.ordinal == 13 && SessionAction.RETIRED_ACTION_14.ordinal == 14 &&
+        SessionAction.PROFILE_CARD.ordinal == 15 && SessionAction.PROFILE_CARD_LIMITED.ordinal == 16)
+    val initEnroll = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD, onDeath = { })
     check(registerSession(initEnroll, SessionLifetime(handler) {}))
     reportSessionResult(
         initEnroll,

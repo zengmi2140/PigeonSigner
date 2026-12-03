@@ -42,7 +42,7 @@ pub(crate) fn parse_registered_entries(
                 backend_profile(entry.model).map_err(|_| SessionError::InvalidCardIdentity)?;
             let key = <[u8; 33]>::try_from(entry.identity_public_key.as_slice())
                 .map_err(|_| SessionError::InvalidCardIdentity)?;
-            oms_signer_satochip::encode_identity_backup(profile, &key)
+            oms_signer_satochip::validate_identity_public_key(&key)
                 .map_err(|_| SessionError::InvalidCardIdentity)?;
             Ok((profile, key))
         })

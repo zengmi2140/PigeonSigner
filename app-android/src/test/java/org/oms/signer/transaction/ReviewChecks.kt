@@ -107,7 +107,7 @@ fun main() = runBlocking {
     val cardBinding = WalletSignerBinding(REVIEW_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
 
     var exits = 0
-    val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+    val host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
     suspend fun idle(target: SessionController = host) = withTimeout(5000) { while (target.state.value.busy) delay(1) }
     host.selectHomeNetwork(AppNetwork.SIGNET)
     val words = DataInputStream(FileInputStream("build/generated/binding-fixtures/review-words.bin")).use { input ->
@@ -187,7 +187,7 @@ fun main() = runBlocking {
 
     val shieldWords = List(11) { 0.toUShort() } + 3.toUShort()
     var strictExits = 0
-    val strictHost = SessionController(true, dispatcher, { strictExits++ }, keycardRegistry = cardRegistry)
+    val strictHost = SessionController(dispatcher, { strictExits++ }, keycardRegistry = cardRegistry)
     strictHost.selectHomeNetwork(AppNetwork.BITCOIN)
     strictHost.selectStrictFeeVerification(true)
     strictHost.configureSelectedProfile(WalletEnrollmentResult(publicAccountFromWords(shieldWords, AppNetwork.BITCOIN), cardBinding))
@@ -199,7 +199,7 @@ fun main() = runBlocking {
     strictHost.endSession(); withTimeout(5000) { while (strictExits == 0) delay(1) }
 
     var compatExits = 0
-    val compatHost = SessionController(true, dispatcher, { compatExits++ }, keycardRegistry = cardRegistry)
+    val compatHost = SessionController(dispatcher, { compatExits++ }, keycardRegistry = cardRegistry)
     compatHost.selectHomeNetwork(AppNetwork.BITCOIN)
     compatHost.configureSelectedProfile(WalletEnrollmentResult(publicAccountFromWords(shieldWords, AppNetwork.BITCOIN), cardBinding))
     compatHost.openSavedCardProfile(); idle(compatHost)
@@ -221,7 +221,7 @@ fun main() = runBlocking {
     compatHost.endSession(); withTimeout(5000) { while (compatExits == 0) delay(1) }
 
     var crossExits = 0
-    val crossHost = SessionController(true, dispatcher, { crossExits++ }, keycardRegistry = cardRegistry)
+    val crossHost = SessionController(dispatcher, { crossExits++ }, keycardRegistry = cardRegistry)
     crossHost.selectHomeNetwork(AppNetwork.BITCOIN)
     crossHost.configureSelectedProfile(WalletEnrollmentResult(publicAccountFromWords(shieldWords, AppNetwork.BITCOIN), cardBinding))
     crossHost.openSavedCardProfile(); idle(crossHost)

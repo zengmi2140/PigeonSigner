@@ -15,7 +15,6 @@ import org.oms.signer.session.WalletEnrollmentResult
 private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.CARD_SIGN,
     SessionAction.ADD_CARD,
-    SessionAction.ADD_CARD_INIT,
     SessionAction.PROFILE_CARD,
     SessionAction.PROFILE_CARD_LIMITED,
     SessionAction.CARD_INIT,
@@ -42,8 +41,7 @@ private val CARD_TOOLS_ACTIONS = setOf(
 
 internal fun isCardToolsAction(action: SessionAction): Boolean = action in CARD_TOOLS_ACTIONS
 
-internal fun explicitModelForSessionAction(action: SessionAction, selected: CardModel): CardModel? = when (action) {
-    SessionAction.CARD_ACCOUNT -> selected
+internal fun explicitModelForSessionAction(action: SessionAction): CardModel? = when (action) {
     SessionAction.KEYCARD_MANAGE,
     SessionAction.KEYCARD_SETUP,
     SessionAction.KEYCARD_SIGN,
@@ -77,7 +75,7 @@ internal class PendingSessionLaunch(
         session.selectStrictFeeVerification(strictUtxo)
         try {
             session.configureEnrollment(
-                action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
+                action == SessionAction.ADD_CARD,
                 enrollmentPolicy,
             )
             selectedProfile?.let(session::configureSelectedProfile)
@@ -91,7 +89,7 @@ internal class PendingSessionLaunch(
         }
         val explicitModel = model
         if (action !in setOf(
-                SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT,
+                SessionAction.ADD_CARD,
                 SessionAction.PROFILE_CARD, SessionAction.PROFILE_CARD_LIMITED,
             )
         ) {
@@ -100,7 +98,7 @@ internal class PendingSessionLaunch(
                 identified = explicitModel != null && action !in setOf(
                     SessionAction.CARD_RESET, SessionAction.SATOCHIP_RESET,
                     SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT,
-                    SessionAction.CARD_ACCOUNT, SessionAction.CARD_SIGN,
+                    SessionAction.CARD_SIGN,
                 ),
             )
         }
@@ -109,8 +107,7 @@ internal class PendingSessionLaunch(
             SessionAction.PROFILE_CARD_LIMITED -> session.openSavedCardProfile(allowUnverified = true)
             SessionAction.ADD_CARD -> session.showEnrollmentCardFamilies()
             SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
-            SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
-            SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
+            SessionAction.RETIRED_ACTION_1, SessionAction.RETIRED_ACTION_14 -> session.endSession(internalError = true)
             SessionAction.SATOCHIP_INIT -> session.beginCardInit(wordList)
             SessionAction.SATOCHIP_RESET -> session.beginCardReset()
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
@@ -151,6 +148,7 @@ internal fun registerSessionHandoff(
     val extras = intent.extras ?: return null
     val parent = extras.getBinder(HANDOFF_BINDER) ?: return null
     val action = SessionAction.entries.getOrNull(extras.getInt(HANDOFF_ACTION, -1)) ?: return null
+    if (action == SessionAction.RETIRED_ACTION_1 || action == SessionAction.RETIRED_ACTION_14) return null
     val modelCode = extras.getInt(HANDOFF_MODEL, -1)
     val model = cardModelFromCode(modelCode)
     val autoCrossFamily = action in AUTO_CROSS_FAMILY_ACTIONS
@@ -162,7 +160,6 @@ internal fun registerSessionHandoff(
             SessionAction.KEYCARD_RESET,
         ) && model != CardModel.KEYCARD4
     ) return null
-    if (action == SessionAction.CARD_ACCOUNT && model == CardModel.KEYCARD4) return null
     val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return null
     val strictUtxo = extras.getBoolean(HANDOFF_STRICT_UTXO, false)
     val passwordProtected = extras.getBoolean(HANDOFF_PASSWORD_PROTECTED, false)

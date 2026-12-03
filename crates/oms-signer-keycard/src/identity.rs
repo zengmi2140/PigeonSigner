@@ -20,6 +20,18 @@ pub const CERTIFICATE_LEN: usize = 98;
 /// Bytes in a compressed SEC1 public key.
 pub const COMPRESSED_PUBLIC_KEY_LEN: usize = 33;
 
+/// Checks that a card identity is a valid compressed secp256k1 public key.
+pub fn validate_identity_public_key(key: &[u8]) -> Result<(), KeycardError> {
+    parse_compressed_public_key(key).map(|_| ())
+}
+
+fn parse_compressed_public_key(key: &[u8]) -> Result<PublicKey, KeycardError> {
+    if key.len() != COMPRESSED_PUBLIC_KEY_LEN || !matches!(key.first().copied(), Some(2 | 3)) {
+        return Err(KeycardError::InvalidCertificate);
+    }
+    PublicKey::from_slice(key).map_err(|_| KeycardError::InvalidCertificate)
+}
+
 const SIGNATURE_OFFSET: usize = COMPRESSED_PUBLIC_KEY_LEN;
 const SIGNATURE_LEN: usize = 64;
 const RECOVERY_ID_OFFSET: usize = SIGNATURE_OFFSET + SIGNATURE_LEN;
@@ -56,8 +68,7 @@ impl DeclaredIdentity {
             return Err(KeycardError::InvalidResponse);
         }
 
-        let identity = PublicKey::from_slice(&certificate[..COMPRESSED_PUBLIC_KEY_LEN])
-            .map_err(|_| KeycardError::InvalidCertificate)?;
+        let identity = parse_compressed_public_key(&certificate[..COMPRESSED_PUBLIC_KEY_LEN])?;
 
         // The CA signs SHA-256 over the compressed identity key exactly as stored.
         let digest = Sha256::digest(&certificate[..COMPRESSED_PUBLIC_KEY_LEN]);

@@ -122,35 +122,6 @@ open class HostInstrumentation : Instrumentation() {
             finish(Activity.RESULT_CANCELED, result)
         }
     }
-    private fun shellKey(code: Int) {
-        val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("input keyevent " + code))
-        try { while (input.read() != -1) { } } finally { input.close() }
-    }
-    /** The activity can win focus transiently and then lose it to the settling launcher; require stability. */
-    private fun returnToFront(current: MainActivity) {
-        for (attempt in 0 until 12) {
-            if (inFront(current)) {
-                var stable = true
-                for (probe in 0 until 5) {
-                    SystemClock.sleep(500)
-                    if (!inFront(current)) { stable = false; break }
-                }
-                if (stable) return
-            }
-            // The instrumentation launches from the app uid, which Android can demote behind the
-            // launcher; the shell uid start is a privileged foreground launch and stays on top.
-            raiseToFront()
-            SystemClock.sleep(400)
-        }
-        error("activity did not return to the front")
-    }
-    private fun raiseToFront() {
-        val output = android.os.ParcelFileDescriptor.AutoCloseInputStream(
-            uiAutomation.executeShellCommand("am start -W -n ${targetContext.packageName}/org.oms.signer.MainActivity"))
-        try { while (output.read() != -1) { } } finally { output.close() }
-    }
-    private fun inFront(current: MainActivity): Boolean =
-        uiAutomation.rootInActiveWindow?.packageName?.toString() == targetContext.packageName && current.hasWindowFocus()
     private fun rotate(activity: MainActivity, orientation: Int): MainActivity {
         try {
             uiAutomation.setRotation(if(orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)

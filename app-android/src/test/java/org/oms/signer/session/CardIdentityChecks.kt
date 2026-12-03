@@ -48,7 +48,7 @@ fun main() = runBlocking {
     checkCardToolsFamilyRouting(dispatcher)
     identifyEntryChecks(dispatcher)
     var exits = 0
-    var controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    var controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ })
     suspend fun idle() = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
@@ -119,7 +119,7 @@ fun main() = runBlocking {
     val satochipFile = MemoryRegistryFile()
     val satochipMac = TestCardIdentityCrypto()
     val satochipRegistry = CardIdentityRegistry(satochipFile, satochipMac)
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
+    controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ },
         keycardRegistry = satochipRegistry)
     controller.enterCardActions(CardModel.SATOCHIP_V0_12)
     satochipFile.bytes = byteArrayOf(0, 1, 2)
@@ -158,7 +158,7 @@ fun main() = runBlocking {
     withTimeout(5000) { while (exits != 1) delay(1) }
     val pendingReset = MemoryPendingReset()
     val signJournal = MemorySetupJournal()
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
+    controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ },
         keycardRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), signJournal),
         keycardSetupJournal = signJournal, keycardPendingReset = pendingReset)
     controller.enterCardActions(CardModel.KEYCARD4)
@@ -204,7 +204,7 @@ fun main() = runBlocking {
     }
     println("PASS: Keycard first tap rejects premature PIN, protocol failures and stale discovery")
 
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     controller.enableV012FallbackForTest()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
@@ -239,7 +239,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
         val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
         var exited = false
-        val controller = SessionController(true, dispatcher, { exited = true }, keycardRegistry = registry,
+        val controller = SessionController(dispatcher, { exited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         suspend fun idle() = withTimeout(10000) { while (controller.state.value.busy) delay(1) }
 
@@ -305,7 +305,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         fun decode(hex: String) = ByteArray(hex.length / 2) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
         val selected = result.copy(initializedCard = false)
         var profileExited = false
-        val profileHost = SessionController(true, dispatcher, { profileExited = true }, keycardRegistry = registry,
+        val profileHost = SessionController(dispatcher, { profileExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         suspend fun profileIdle() = withTimeout(10000) { while (profileHost.state.value.busy) delay(1) }
         profileHost.selectHomeNetwork(AppNetwork.BITCOIN)
@@ -322,7 +322,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         val otherKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
         check(!otherKey.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true))
         var missingExited = false
-        val missingHost = SessionController(true, dispatcher, { missingExited = true }, keycardRegistry = registry,
+        val missingHost = SessionController(dispatcher, { missingExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         missingHost.selectHomeNetwork(AppNetwork.BITCOIN)
         missingHost.configureSelectedProfile(selected.copy(binding = binding.copy(cardIdentityPublicKeyHex = otherKey)))
@@ -335,7 +335,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
 
         registry.addFirstUseConfirmed(model, decode(otherKey))
         var wrongExited = false
-        val wrongHost = SessionController(true, dispatcher, { wrongExited = true }, keycardRegistry = registry,
+        val wrongHost = SessionController(dispatcher, { wrongExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         wrongHost.selectHomeNetwork(AppNetwork.BITCOIN)
         wrongHost.configureSelectedProfile(selected.copy(binding = binding.copy(cardIdentityPublicKeyHex = otherKey)))
@@ -430,7 +430,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         suspend fun idle(c: SessionController) = withTimeout(10000) { while (c.state.value.busy) delay(1) }
 
         // 1. Unregistered v0.16: zero-PIN probe extracts Authentikey, session PIN is NOT retained, single primary button continues.
-        val unreg = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        val unreg = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
         unreg.selectHomeNetwork(AppNetwork.SIGNET)
         openSatochip016Wallet(unreg, simulator, registered = false)
         check(!unreg.state.value.cardSession.canRegisterOnFingerprint &&
@@ -442,7 +442,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         check(!unreg.state.value.cardSession.sessionPin) { "unknown session must not retain PIN" }
         unreg.endSession()
 
-        val enrollment = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        val enrollment = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
         enrollment.selectHomeNetwork(AppNetwork.BITCOIN)
         enrollment.configureEnrollment(enroll = true, policy = null)
         openSatochip016Wallet(enrollment, simulator, registered = false)
@@ -458,7 +458,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         // 2. Registered v0.16 (SEC-05 Option A): neutral path + xpub shown without firstReceiveAddress; setup does not keep PIN.
         val idKey = readSimulator016Identity(simulator)
         registry.addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, idKey)
-        val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        val controller = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
         controller.selectHomeNetwork(AppNetwork.SIGNET)
         openSatochip016Wallet(controller, simulator, registered = true)
         check(!controller.state.value.cardSession.canRegisterOnFingerprint &&
@@ -530,7 +530,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         // 3. Verify-other-card for Satochip via shared unified registry screens.
         val verifyRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
         verifyRegistry.addSatochipConfirmed(CardModel.SATOCHIP_V0_16, idKey, CardIdentityRecordSource.NFC_SETUP, "主签名卡")
-        val verifyHost = SessionController(true, dispatcher, {}, keycardRegistry = verifyRegistry)
+        val verifyHost = SessionController(dispatcher, {}, keycardRegistry = verifyRegistry)
         verifyHost.enterCardActions(CardModel.SATOCHIP_V0_12)
         verifyHost.showKeycardRegistry()
         check(verifyHost.state.value.page == HostPage.KEYCARD_REGISTRY &&
@@ -543,7 +543,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         verifyHost.cancelCardIdentityFlow()
 
         // 4. Real simulator CARD_REAUTHORIZE -> reselectCardAccount -> CARD_FINGERPRINT without reflection.
-        val reselectHost = SessionController(true, dispatcher, {}, keycardRegistry = registry)
+        val reselectHost = SessionController(dispatcher, {}, keycardRegistry = registry)
         reselectHost.selectHomeNetwork(AppNetwork.SIGNET)
         reselectHost.enterCardActions(CardModel.SATOCHIP_V0_12)
         reselectHost.beginSatochipSign()
@@ -577,38 +577,15 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
 }
 
 private suspend fun identityAccountRace(classpath: String, dispatcher: CoroutineDispatcher) {
-    val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
     CardInitSimulator(classpath).use { simulator ->
-        val host = object : CardInitHost {
-            val queue = ArrayDeque<() -> Unit>()
-            override fun checkOwner() = Unit
-            override fun available() = true
-            override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) { queue.add { done(runCatching(work)) } }
-            override fun publish(view: CardInitView) = Unit
-            override fun leave() = Unit
-            override fun end() = Unit
-            fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
-        }
-        val flow = CardInitFlow(FfiCardInitPorts(), host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
-        flow.start(words); flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-        flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
-        flow.acceptRisk(); host.drain(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-        flow.chooseGenerate(); host.drain()
-        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain(); flow.startDisplay(); host.drain()
-        val indices = IntArray(24) { flow.displayedWord(it) }
-        flow.nextWord()
-        for (index in indices) { words[index].take(4).forEach(flow::typeLetter); flow.selectWord(index, flow.current.inputRevision); host.drain() }
-        indices.fill(0); flow.skipPassphrase(); host.drain(); flow.acceptRisk(); host.drain()
-        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-        check(flow.current.stage == CardInitStage.RESULT)
-        flow.close().forEach(CardInitFlow::dispose)
+        importReviewFixture(simulator)
 
         val raceRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto()).apply {
             addSatochipConfirmed(CardModel.SATOCHIP_V0_16, readSimulator016Identity(simulator), CardIdentityRecordSource.FIRST_USE_CONFIRMED)
         }
         var raceExits = 0
         var restartNotices = 0
-        val controller = SessionController(true, dispatcher, { raceExits++ },
+        val controller = SessionController(dispatcher, { raceExits++ },
             onAccountRestartRequired = { restartNotices++ }, keycardRegistry = raceRegistry)
         openSatochip016Wallet(controller, simulator, registered = true)
         controller.confirmCardWalletFingerprint()
@@ -680,7 +657,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         println("PASS: cancelled after commit; session ended and restart notice requested")
 
         var backgroundExits = 0
-        val background = SessionController(true, dispatcher, { backgroundExits++ }, keycardRegistry = raceRegistry)
+        val background = SessionController(dispatcher, { backgroundExits++ }, keycardRegistry = raceRegistry)
         openSatochip016Wallet(background, simulator, registered = true)
         background.confirmCardWalletFingerprint(); background.showAccountSettings(); background.changeAccount(1u)
         withTimeout(10000) { while (background.state.value.busy) delay(1) }
@@ -719,7 +696,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
 
         // The UI session PIN flag follows Rust's answer after a failed tap, not the error type.
         var pinExits = 0
-        val pinFlow = SessionController(true, dispatcher, { pinExits++ }, keycardRegistry = raceRegistry)
+        val pinFlow = SessionController(dispatcher, { pinExits++ }, keycardRegistry = raceRegistry)
         openSatochip016Wallet(pinFlow, simulator, registered = true)
         pinFlow.confirmCardWalletFingerprint()
         val pinWallet = walletField.get(pinFlow) as org.oms.signer.bindings.WalletSession
@@ -772,7 +749,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
         while (controller.state.value.busy) delay(1)
     }
     val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
-    val controller = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    val controller = SessionController(dispatcher, {}, secretsAllowed = false)
     controller.finishStartupRiskSave(true)
     controller.showCardTools()
     check(controller.state.value.page == HostPage.CARD_ACTIONS)
@@ -784,7 +761,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     // Cross-family signing probe on a blank Satochip 0.12 -> routes to blank-card guide and directly into CARD_INIT.
     val regFile = MemoryRegistryFile()
     val reg = CardIdentityRegistry(regFile, TestCardIdentityCrypto())
-    val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+    val blankSatoHost = SessionController(dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     blankSatoHost.configureEnrollment(enroll = true, policy = null)
     blankSatoHost.showEnrollmentCardFamilies()
@@ -829,7 +806,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
         "blank Satochip detected at signing entry must jump directly into CARD_INIT"
     }
 
-    val policyBlockedCard = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+    val policyBlockedCard = SessionController(dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     policyBlockedCard.selectHomeNetwork(AppNetwork.SIGNET)
     val sampleMultisig = java.io.File("../test-vectors/psbt/multisig-sparrow.json").readText()
@@ -846,7 +823,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     // Cross-family signing probe on a blank Keycard (no identity) -> routes directly into KEYCARD_SETUP.
     val kcSetupJournal = MemorySetupJournal()
     val kcReg = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), kcSetupJournal)
-    val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
+    val blankKcHost = SessionController(dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
     blankKcHost.configureEnrollment(enroll = true, policy = null)
     blankKcHost.showEnrollmentCardFamilies()
@@ -877,7 +854,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     }
 
     // Cross-family signing probe failure -> reveals manual fallback model selection (Satochip 0.12/0.16 + Keycard 4.0).
-    val failHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+    val failHost = SessionController(dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     failHost.beginCardSign()
     failHost.authorizeCardFirstUse(SatochipSelectChannel(byteArrayOf(0x6a, 0x82.toByte())), failHost.state.value.cardSession.attemptToken)
@@ -891,7 +868,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     failHost.cancelCardIdentityFlow()
 
     // Cross-family management auto-init: no pre-tap family selection, routes Keycard directly to KEYCARD_MANAGE(STATE).
-    val autoInitHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
+    val autoInitHost = SessionController(dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
     autoInitHost.showCardTools()
     autoInitHost.beginAutoCardInit(words)
@@ -919,7 +896,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     }
 
     // Cross-family management auto-reset: routes Satochip 0.12 directly to CARD_RESET.
-    val autoResetHost = SessionController(true, dispatcher, {}, keycardRegistry = reg)
+    val autoResetHost = SessionController(dispatcher, {}, keycardRegistry = reg)
     autoResetHost.showCardTools()
     autoResetHost.beginAutoCardReset()
     check(autoResetHost.state.value.page == HostPage.CARD_IDENTIFY && autoResetHost.state.value.cardIdentify?.waitingForTap == true)
@@ -929,7 +906,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
         autoResetHost.selectedCardModel == CardModel.SATOCHIP_V0_12)
 
     // Unregistered 0.12 card: cross-family zero-PIN probe detects 0.12 and blocks PIN input by default until backup import or explicit risk fallback.
-    val sessionHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+    val sessionHost = SessionController(dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     sessionHost.beginCardSign()
     check(sessionHost.state.value.page == HostPage.CARD_FIRST_TAP && sessionHost.state.value.cardSession.waitingForTap)
@@ -964,14 +941,14 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     check(sessionHost.submitCardPin("1234".toByteArray()))
     sessionHost.cancelCardIdentityFlow()
 
-    val initializing = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    val initializing = SessionController(dispatcher, {}, secretsAllowed = false)
     initializing.finishStartupRiskSave(true)
     initializing.showCardTools()
     initializing.beginCardAction(CardEntryAction.INIT, emptyList())
     check(initializing.state.value.page == HostPage.CARD_ACTIONS) { "init identifies inside its own flow" }
     check(initializing.consumePendingSessionLaunch() == CardEntryAction.INIT)
 
-    val cancelledPage = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    val cancelledPage = SessionController(dispatcher, {}, secretsAllowed = false)
     cancelledPage.finishStartupRiskSave(true)
     cancelledPage.showCardTools()
     cancelledPage.beginCardAction(CardEntryAction.RESET, emptyList())
@@ -1020,7 +997,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
         val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
         var initExited = false
-        val initHost = SessionController(true, dispatcher, { initExited = true }, keycardRegistry = registry,
+        val initHost = SessionController(dispatcher, { initExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         suspend fun idle(host: SessionController) = withTimeout(10000) { while (host.state.value.busy) delay(1) }
 
@@ -1082,7 +1059,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(!otherKey.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true))
         registry.addFirstUseConfirmed(model, decode(otherKey))
         var wrongExited = false
-        val wrongHost = SessionController(true, dispatcher, { wrongExited = true }, keycardRegistry = registry,
+        val wrongHost = SessionController(dispatcher, { wrongExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         wrongHost.selectHomeNetwork(AppNetwork.SIGNET)
         wrongHost.configureSelectedProfile(
@@ -1130,7 +1107,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
 
         // 2. Real saved profile: 0-tap open -> offline review -> cancel -> interrupt after PIN -> resume -> Export burns PIN.
         var hostExited = false
-        val host = SessionController(true, dispatcher, { hostExited = true }, keycardRegistry = registry,
+        val host = SessionController(dispatcher, { hostExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         host.selectHomeNetwork(AppNetwork.SIGNET)
         host.configureSelectedProfile(profile)
@@ -1180,7 +1157,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
 
         // 3. Reopening the saved profile requires fresh per-transaction PIN (no cross-tx PIN retention).
         var secondExited = false
-        val secondHost = SessionController(true, dispatcher, { secondExited = true }, keycardRegistry = registry,
+        val secondHost = SessionController(dispatcher, { secondExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         secondHost.selectHomeNetwork(AppNetwork.SIGNET)
         secondHost.configureSelectedProfile(profile)
@@ -1209,7 +1186,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         // 4. Saved profile PSBT scan, Tier B reauthorize/interrupted PIN wipe, Tier C SIGNED_QR preservation,
         //    golden return paths, and offline-gate breach termination across Tier C.
         var thirdExited = false
-        val thirdHost = SessionController(true, dispatcher, { thirdExited = true }, keycardRegistry = registry,
+        val thirdHost = SessionController(dispatcher, { thirdExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         suspend fun thirdIdle() = withTimeout(10000) { while (thirdHost.state.value.busy) delay(1) }
         thirdHost.selectHomeNetwork(AppNetwork.SIGNET)
@@ -1280,7 +1257,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
 
         // 4b. Offline-gate breach ends Tier C immediately.
         var fourthExited = false
-        val fourthHost = SessionController(true, dispatcher, { fourthExited = true }, keycardRegistry = registry,
+        val fourthHost = SessionController(dispatcher, { fourthExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         fourthHost.selectHomeNetwork(AppNetwork.SIGNET)
         fourthHost.configureSelectedProfile(profile)
@@ -1306,7 +1283,6 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             var tempExited = false
             var tempCleaned = false
             val tempHost = SessionController(
-                true,
                 dispatcher,
                 { tempExited = true },
                 onSessionClosed = { cleaned, _, _ -> tempCleaned = cleaned },
@@ -1350,7 +1326,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
 
 /** Pure JVM regression for Satochip first-read InvalidAccount -> reselectCardAccount() on both identity paths. */
 private suspend fun satochipFirstReadFailureReselectAccountChecks(dispatcher: CoroutineDispatcher) {
-    val controller = SessionController(true, dispatcher, {})
+    val controller = SessionController(dispatcher, {})
     controller.selectHomeNetwork(AppNetwork.BITCOIN)
     controller.enterCardActions(CardModel.SATOCHIP_V0_12)
     SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }
@@ -1427,7 +1403,7 @@ private suspend fun accountSwitchCancelAndLateCallbackChecks(dispatcher: Corouti
         }
     }
     var exits = 0
-    val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    val host = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
     suspend fun idle() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
     host.selectHomeNetwork(AppNetwork.BITCOIN)
     val session = org.oms.signer.bindings.WalletSession.openCardProfile(account, CardModel.SATOCHIP_V0_16, cardKey)
@@ -1478,7 +1454,7 @@ private suspend fun accountSwitchCancelAndLateCallbackChecks(dispatcher: Corouti
 }
 
 private suspend fun checkCardToolsFamilyRouting(dispatcher: CoroutineDispatcher) {
-    val controller = SessionController(guideComplete = true, dispatcher = dispatcher, exitProcess = {})
+    val controller = SessionController(dispatcher = dispatcher, exitProcess = {})
     controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     controller.foreground()
     controller.showCardTools()
@@ -1499,8 +1475,8 @@ private suspend fun checkCardToolsFamilyRouting(dispatcher: CoroutineDispatcher)
     controller.endSession()
 
     // P11 cold-start model resolution: KEYCARD_* always fixes KEYCARD4 regardless of default selected model.
-    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_MANAGE, CardModel.SATOCHIP_V0_12) == CardModel.KEYCARD4)
-    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_RESET, CardModel.SATOCHIP_V0_12) == CardModel.KEYCARD4)
-    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_INIT, CardModel.KEYCARD4) == null)
-    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_RESET, CardModel.KEYCARD4) == null)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_MANAGE) == CardModel.KEYCARD4)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_RESET) == CardModel.KEYCARD4)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_INIT) == null)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_RESET) == null)
 }

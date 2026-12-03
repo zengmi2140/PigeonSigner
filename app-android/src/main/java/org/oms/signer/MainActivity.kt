@@ -376,7 +376,7 @@ open class MainActivity : ComponentActivity() {
         if (profiles.startup.state.value.stage != WalletProfileStage.Open ||
             profiles.passwordToggleBusy || authBridge.hasPendingWalletCredential) return
         val passwordProtected = profiles.startup.state.value.passwordProtectionEnabled
-        val enroll = action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
+        val enroll = action == SessionAction.ADD_CARD
         val allowTempCardSave = action == SessionAction.CARD_SIGN && policy == null
         if (enroll && profiles.pendingEnrollment != null) return
         if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
@@ -389,7 +389,7 @@ open class MainActivity : ComponentActivity() {
             awaitOrphanSession(cardToolsFlow)
             return
         }
-        val explicitModel = cardTarget?.model ?: explicitModelForSessionAction(action, session.selectedCardModel)
+        val explicitModel = cardTarget?.model ?: explicitModelForSessionAction(action)
         val launchedFromRegistry = session.state.value.page == HostPage.KEYCARD_REGISTRY && action == SessionAction.KEYCARD_OTHER
         val launchedFromCardDetail = session.state.value.page == HostPage.KEYCARD_DETAIL && action == SessionAction.CARD_PIN_MANAGE
         lateinit var gateway: SessionHandoff
@@ -606,7 +606,7 @@ open class MainActivity : ComponentActivity() {
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
-                return modelClass.cast(SessionController(true,
+                return modelClass.cast(SessionController(
                     exitProcess = {
                         if (sessionActivity) {
                             finish()

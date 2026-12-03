@@ -31,9 +31,13 @@ import java.util.UUID
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
 internal enum class SessionAction {
-    CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, SATOCHIP_INIT, SATOCHIP_RESET,
+    CARD_SIGN,
+    RETIRED_ACTION_1, // Keep the active Intent ordinals stable.
+    CARD_INIT, CARD_RESET, SATOCHIP_INIT, SATOCHIP_RESET,
     CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP,
-    KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD, PROFILE_CARD_LIMITED,
+    KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD,
+    RETIRED_ACTION_14, // Keep the active Intent ordinals stable.
+    PROFILE_CARD, PROFILE_CARD_LIMITED,
 }
 
 internal val SessionAction.opensSavedWallet: Boolean
@@ -109,7 +113,6 @@ private val OPEN_PROFILE_ALLOWED_ACTIONS = setOf(
     SessionAction.KEYCARD_SETUP,
     SessionAction.KEYCARD_MANAGE,
     SessionAction.ADD_CARD,
-    SessionAction.ADD_CARD_INIT,
 )
 
 /** The object is an unforgeable, one-use capability for one Activity instance. */
@@ -186,7 +189,7 @@ internal class SessionHandoff(
                 val enrollment = if (hasEnrollment == 1) {
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
-                        SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> true
+                        SessionAction.ADD_CARD -> true
                         SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
                             policy == null && initializationFinished
                         SessionAction.CARD_SIGN ->

@@ -524,7 +524,6 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 @Composable internal fun Disclosure(
     summary: String,
     details: List<String>,
-    @Suppress("UNUSED_PARAMETER") dropdown: Boolean = false,
     initiallyOpen: Boolean = false,
     strongTitle: Boolean = false,
 ) {
@@ -591,7 +590,6 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     detail: String,
     enabled: Boolean,
     appIcon: IconKind? = null,
-    @Suppress("UNUSED_PARAMETER") accented: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(

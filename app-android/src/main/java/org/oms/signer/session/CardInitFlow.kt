@@ -180,7 +180,6 @@ class CardInitFlow internal constructor(
     fun editReentryWord(position: Int) = editReentryWordImpl(position)
     fun cancelReentryEdit() = cancelReentryEditImpl()
     fun confirmReentryWords() = confirmReentryWordsImpl()
-    fun startBackupWords(count: Int) = startBackupWordsImpl(count)
     fun editBackupWord(position: Int) = editBackupWordImpl(position)
     fun cancelBackupEdit() = cancelBackupEditImpl()
     /** Switching with words entered waits for [confirmBackupWordCount]; the switch always clears them. */
@@ -189,7 +188,6 @@ class CardInitFlow internal constructor(
     fun cancelBackupWordCount() = cancelBackupWordCountImpl()
     /** Validation runs only on the user's request; a bad checksum keeps entered backup words for positional editing. */
     fun confirmBackupWords() = confirmBackupWordsImpl()
-    fun resetBackupWords() = resetBackupWordsImpl()
     fun skipPassphrase() = skipPassphraseImpl()
     fun enterPassphrase() = enterPassphraseImpl()
     fun typeScalar(point: Int) = typeScalarImpl(point)
@@ -266,7 +264,6 @@ class CardInitFlow internal constructor(
                 CardInitStage.COPY_GUIDE,
                 CardInitStage.SHOW_WORD,
                 CardInitStage.REENTER,
-                CardInitStage.BACKUP_ENTRY,
                 CardInitStage.BACKUP_WORDS,
                 CardInitStage.PASSPHRASE_CHOICE,
                 CardInitStage.PASSPHRASE,

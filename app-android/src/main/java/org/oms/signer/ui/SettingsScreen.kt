@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
-import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 
@@ -70,7 +69,6 @@ internal enum class SettingsPage(val title: String) {
     enabled: Boolean,
     onStrictFeeVerification: (Boolean) -> Unit,
     walletProfileState: WalletProfileStartupState?,
-    @Suppress("UNUSED_PARAMETER") onWalletProfileAction: (WalletProfileAction) -> Unit = {},
     homeNetwork: AppNetwork = AppNetwork.BITCOIN,
     canSwitchNetwork: Boolean = enabled,
     onSelectHomeNetwork: (AppNetwork) -> Unit = {},

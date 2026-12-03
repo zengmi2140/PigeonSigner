@@ -114,7 +114,6 @@ private val cardInitSeedStages = setOf(
     CardInitStage.COPY_GUIDE,
     CardInitStage.SHOW_WORD,
     CardInitStage.REENTER,
-    CardInitStage.BACKUP_ENTRY,
     CardInitStage.BACKUP_WORDS,
     CardInitStage.PASSPHRASE_CHOICE,
     CardInitStage.PASSPHRASE,

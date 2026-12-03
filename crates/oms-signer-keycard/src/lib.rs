@@ -14,7 +14,6 @@
 mod account;
 mod apdu;
 mod authorize;
-mod backup;
 mod credentials;
 mod error;
 mod identify;
@@ -33,7 +32,6 @@ mod wallet;
 pub use authorize::{
     AuthorizedSession, CARD_CHALLENGE_LEN, CardTrust, authorize, authorize_locked,
 };
-pub use backup::{encode_identity_backup, parse_identity_backup};
 pub use credentials::{
     CredentialMutationError, CredentialSetupStatus, PendingCredentials, change_pin_once_if,
     unblock_pin_once_if, verify_credential_setup, verify_credential_setup_locked,
@@ -41,7 +39,10 @@ pub use credentials::{
 };
 pub use error::KeycardError;
 pub use identify::{CardPresence, Identification, identify, identify_presence};
-pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
+pub use identity::{
+    CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity,
+    validate_identity_public_key,
+};
 pub use info::{APPLICATION_VERSION, ApplicationInfo, ApplicationStatus, Capabilities};
 pub use random::{HKDF_SALT_LEN, RandomError, RandomSource, SystemRandom, handshake_salt};
 pub use reset::{
@@ -62,7 +63,7 @@ pub use wallet::{ExpectedWalletAccount, WalletSetupStatus, verify_wallet};
 mod account_tests;
 
 #[cfg(test)]
-mod backup_tests;
+mod identity_tests;
 
 #[cfg(test)]
 mod card_double;

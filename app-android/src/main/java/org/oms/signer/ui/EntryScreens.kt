@@ -41,7 +41,6 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
-import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.CardFamilyContext
 import org.oms.signer.session.HostPage
@@ -217,7 +216,6 @@ private fun CardFamilyChoice(
     state: HostState,
     session: SessionController,
     nfc: NfcAvailability,
-    @Suppress("UNUSED_PARAMETER") status: NfcReaderStatus,
 ) {
     val view = state.cardIdentify ?: return
     val identified = view.identified
@@ -273,9 +271,6 @@ private fun CardFamilyChoice(
     state: HostState,
     session: SessionController,
     nfc: NfcAvailability,
-    @Suppress("UNUSED_PARAMETER") wordList: List<String>,
-    @Suppress("UNUSED_PARAMETER") startSession: ((SessionAction) -> Unit)?,
-    @Suppress("UNUSED_PARAMETER") startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
     openNfcSettings: () -> Unit = {},
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }

@@ -384,7 +384,7 @@ private fun sessionLifecycleChecks() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     for (background in listOf(false, true)) {
         var exits = 0
-        val controller = SessionController(true, dispatcher, { exits++ })
+        val controller = SessionController(dispatcher, { exits++ })
         controller.beginCardReset()
         check(controller.state.value.page == HostPage.CARD_RESET)
         controller.cardReset.waitForTap()
@@ -402,7 +402,7 @@ private fun sessionLifecycleChecks() = runBlocking {
         check(unused.closes == 1)
     }
     var exits = 0
-    val controller = SessionController(true, dispatcher, { exits++ })
+    val controller = SessionController(dispatcher, { exits++ })
     val entered = java.util.concurrent.CountDownLatch(1)
     val release = java.util.concurrent.CountDownLatch(1)
     val channel = object : CardChannel {
@@ -422,12 +422,12 @@ private fun sessionLifecycleChecks() = runBlocking {
     controller.background()
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(channel.closed.get() && controller.state.value.page == HostPage.ENDED)
-    val fresh = SessionController(true, dispatcher, {})
+    val fresh = SessionController(dispatcher, {})
     check(fresh.state.value.cardReset == null && fresh.state.value.page == HostPage.HOME)
     fresh.endSession()
 
     var returnExits = 0
-    val returning = SessionController(true, dispatcher, { returnExits++ })
+    val returning = SessionController(dispatcher, { returnExits++ })
     val returnEntered = java.util.concurrent.CountDownLatch(1)
     val returnRelease = java.util.concurrent.CountDownLatch(1)
     val returnChannel = object : CardChannel {
@@ -457,7 +457,7 @@ private fun sessionLifecycleChecks() = runBlocking {
     returning.endSession()
 
     var backgroundExits = 0
-    val pending = SessionController(true, dispatcher, { backgroundExits++ })
+    val pending = SessionController(dispatcher, { backgroundExits++ })
     val pendingEntered = java.util.concurrent.CountDownLatch(1)
     val pendingRelease = java.util.concurrent.CountDownLatch(1)
     val pendingChannel = object : CardChannel {
@@ -479,7 +479,7 @@ private fun sessionLifecycleChecks() = runBlocking {
     withTimeout(5000) { while (backgroundExits == 0) delay(1) }
     check(backgroundExits == 1 && pending.state.value.page == HostPage.ENDED)
 
-    val reset = SessionController(true, dispatcher, {})
+    val reset = SessionController(dispatcher, {})
     // The first reset tap identifies the protocol version, then the blank check rereads it.
     val status = byteArrayOf(0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90.toByte(), 0)
     val inspectReplies = java.util.ArrayDeque(listOf(
@@ -528,7 +528,7 @@ private fun sessionLifecycleChecks() = runBlocking {
 
     // S10 confirmation during ROUNDS/VERIFY: back asks S10; continue keeps reset; stop ends active tap keeping unknown outcome.
     var s10Exits = 0
-    val s10Reset = SessionController(true, dispatcher, { s10Exits++ })
+    val s10Reset = SessionController(dispatcher, { s10Exits++ })
     s10Reset.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     s10Reset.foreground()
     val s10Channel = object : CardChannel {
@@ -616,7 +616,7 @@ private fun sessionLifecycleChecks() = runBlocking {
 
     // S10 interruption after a reset countdown/command started preserves lastResetOutcomeUnknown.
     var unknownExits = 0
-    val unknownReset = SessionController(true, dispatcher, { unknownExits++ })
+    val unknownReset = SessionController(dispatcher, { unknownExits++ })
     unknownReset.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     unknownReset.foreground()
     unknownReset.beginCardReset()
@@ -663,7 +663,6 @@ private fun sessionLifecycleChecks() = runBlocking {
         var reportedAtClose: Boolean? = null
         lateinit var midSession: SessionController
         midSession = SessionController(
-            guideComplete = true,
             dispatcher = dispatcher,
             exitProcess = {},
             onSessionClosed = { _, _, _ -> reportedAtClose = midSession.lastResetOutcomeUnknown },

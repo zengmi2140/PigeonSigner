@@ -136,7 +136,7 @@ pub fn inspect_initialization_card_with_identity(
     InitializationError,
 > {
     for (_, bytes) in registered {
-        if let Err(error) = crate::backup::parse_compressed_public_key(bytes) {
+        if let Err(error) = crate::identity::parse_compressed_public_key(bytes) {
             channel.close();
             return Err(error.into());
         }
@@ -249,7 +249,7 @@ impl InitializationSession {
     ) -> Result<Self, InitializationError> {
         validate_expected(&expected)?;
         let expected_authentikey = expected_authentikey
-            .map(|bytes| crate::backup::parse_compressed_public_key(&bytes))
+            .map(|bytes| crate::identity::parse_compressed_public_key(&bytes))
             .transpose()?;
         Ok(Self::create(
             pin,
@@ -281,7 +281,7 @@ impl InitializationSession {
         expected_authentikey: Option<[u8; 33]>,
     ) -> Result<Self, InitializationError> {
         let expected_authentikey = expected_authentikey
-            .map(|bytes| crate::backup::parse_compressed_public_key(&bytes))
+            .map(|bytes| crate::identity::parse_compressed_public_key(&bytes))
             .transpose()?;
         Ok(Self::create(
             pin,

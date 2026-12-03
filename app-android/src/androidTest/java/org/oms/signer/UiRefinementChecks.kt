@@ -128,7 +128,8 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.seek("隐藏明文")
     UiSnapshots.capture(test, "refinement-card-passphrase-first-public-fixture")
     test.runOnMainSync { passphraseLength.intValue = 0; passphraseRevision.intValue++ }
-    test.waitForIdleSync()
+    ui.seek("共 0 个字符")
+    ui.seek("显示明文核对")
     UiSnapshots.capture(test, "refinement-card-passphrase-cleared-public-fixture")
     test.runOnMainSync { passphraseLength.intValue = 3; passphraseRevision.intValue++ }
     test.waitForIdleSync()

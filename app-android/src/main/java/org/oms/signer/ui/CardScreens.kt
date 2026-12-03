@@ -399,7 +399,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     Title("本机未记录的卡片", center = true)
                     HintCard("这台手机还没有保存过这张卡片。", kind = HintKind.WARNING)
                 }
-                Disclosure("查看卡片身份信息", techDetails, dropdown = true)
+                Disclosure("查看卡片身份信息", techDetails)
                 Tiny("只读核验：这一步不需要输入 PIN，也不会修改卡片。", center = true)
             } else {
                 if (unregisteredWalletCard) {
@@ -430,7 +430,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                             add("卡片身份信息：Satochip 0.12 需验证 PIN 后才可读取")
                         } else Unit
                     }
-                    Disclosure("查看卡片身份信息", techDetails, dropdown = true)
+                    Disclosure("查看卡片身份信息", techDetails)
                 } else if (canConfirm) {
                     CardIdentityStatusCard(
                         matchedRecord?.displayName ?: modelLabel,

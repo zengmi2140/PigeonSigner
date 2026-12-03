@@ -109,7 +109,7 @@ pub(crate) fn probe_pin_status_open_with_random(
     random: &mut dyn RandomSource,
 ) -> Result<PinCardStatus, PinChangeError> {
     for (_, bytes) in registered {
-        crate::backup::parse_compressed_public_key(bytes)?;
+        crate::identity::parse_compressed_public_key(bytes)?;
     }
     let status = crate::profile::read_status(channel)?;
     let init_state = classify_pin_card_state(&status)?;
@@ -154,7 +154,7 @@ pub(crate) fn check_pin_status_with_random(
     random: &mut dyn RandomSource,
 ) -> Result<PinCardStatus, PinChangeError> {
     if let Some(key) = expected_authentikey {
-        crate::backup::parse_compressed_public_key(key)?;
+        crate::identity::parse_compressed_public_key(key)?;
     }
     let status = crate::profile::select(channel, expected_profile)?;
     let init_state = classify_pin_card_state(&status)?;

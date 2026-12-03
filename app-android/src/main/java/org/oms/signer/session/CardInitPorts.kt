@@ -106,7 +106,6 @@ internal interface CardInitBackupPort : AutoCloseable {
     fun wordAt(position: Int): Int
     fun pushWord(index: Int)
     fun popWord()
-    fun clearWords()
     fun finishWords()
     fun wordCount(): Int
     fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort
@@ -274,7 +273,6 @@ internal class FfiBackupEntry(private val inner: CardInitBackupEntry, private va
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun pushWord(index: Int) = inner.pushWord(index.toUShort())
     override fun popWord() = inner.popWord()
-    override fun clearWords() = inner.clearWords()
     override fun finishWords() = inner.finishWords()
     override fun wordCount(): Int = inner.wordCount().toInt()
     override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort =

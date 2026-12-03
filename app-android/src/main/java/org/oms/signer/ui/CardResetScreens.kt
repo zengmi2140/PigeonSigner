@@ -143,7 +143,6 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = when (view?.sta
                     Disclosure(
                         "重置后保留的内容",
                         listOf("卡片身份按设计会保留，结果以随后的只读核对为准。该型号重置命令不要求输入 PIN，此确认用于防止误操作。"),
-                        dropdown = true,
                     )
                 }
                 CheckRow(

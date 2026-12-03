@@ -140,7 +140,6 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     }
     override fun pushWord(index: Int) { if (words.size == target) throw CardInitException.TooManyWords(); words += index }
     override fun popWord() { words.removeAt(words.lastIndex) }
-    override fun clearWords() = words.clear()
     override fun finishWords() {
         finishes++
         if (words.size != target) throw CardInitException.InvalidWordCount()
@@ -926,7 +925,7 @@ private fun rustPorts(words: List<String>) {
 private fun sessionControllerEntry(words: List<String>) = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits = 0
-    val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    val controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ })
     controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     controller.foreground()
     controller.beginCardInit(words)
@@ -953,7 +952,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
     for (route in listOf("button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
         var exits = 0
         var completion: Triple<Boolean, CardModel?, Boolean>? = null
-        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
+        val controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ },
             onSessionClosed = { cleaned, model, initializationFinished ->
                 completion = Triple(cleaned, model, initializationFinished)
             })
@@ -1033,7 +1032,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
 /** The entry process shows the cleanup notice only for a finished initialization, then clears it. */
 private fun initializationReturnNotice() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {})
+    val controller = SessionController(dispatcher = dispatcher, exitProcess = {})
     controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     controller.foreground()
     controller.returnFromSession(CardModel.SATOCHIP_V0_12, initializationFinished = true)
@@ -1049,7 +1048,7 @@ private fun initializationReturnNotice() = runBlocking {
     check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
     // Under SEC-02, returning to CARD_ACTIONS starts signing with the zero-PIN probe (passing a valid registry).
     val reg = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
-    val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = reg)
+    val unresolved = SessionController(dispatcher = dispatcher, exitProcess = {}, keycardRegistry = reg)
     unresolved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     unresolved.foreground()
     unresolved.returnFromSession(null, cardFlow = true)
@@ -1304,7 +1303,7 @@ private fun v16InitializationChecks(words: List<String>) {
 
 private fun startupUseChecks() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    val controller = SessionController(true, dispatcher, exitProcess = {})
+    val controller = SessionController(dispatcher, exitProcess = {})
     check(!startupNoticeConfirmed(0))
     check(startupNoticeConfirmed(STARTUP_NOTICE_REVISION))
     check(!startupNoticeConfirmed(1, 2))
@@ -1326,9 +1325,9 @@ private fun startupUseChecks() = runBlocking {
     check(controller.state.value.startupRiskAcknowledged)
     controller.foreground()
     check(controller.state.value.startupRiskAcknowledged)
-    val fresh = SessionController(true, dispatcher, exitProcess = {}, startupNoticeRevision = STARTUP_NOTICE_REVISION)
+    val fresh = SessionController(dispatcher, exitProcess = {}, startupNoticeRevision = STARTUP_NOTICE_REVISION)
     check(fresh.state.value.startupRiskAcknowledged)
-    val outdated = SessionController(true, dispatcher, exitProcess = {}, startupNoticeRevision = 0)
+    val outdated = SessionController(dispatcher, exitProcess = {}, startupNoticeRevision = 0)
     check(!outdated.state.value.startupRiskAcknowledged)
     outdated.saveStartupRisk { error("simulated preference failure") }
     withTimeout(5000) { while (outdated.state.value.startupRiskSavePending) delay(1) }

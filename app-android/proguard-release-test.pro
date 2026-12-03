@@ -113,13 +113,10 @@
     public void leaveScanner();
     public void background();
     public void confirmAndSign-**(...);
-    public void startSigning-**(...);
 }
 # Release card lifecycle instrumentation calls these production owner boundaries directly.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
-    public void showCardFirstTap();
     public boolean submitCardPin(byte[]);
-    public void authorizeCardFirstUse(org.oms.signer.bindings.CardChannel, long);
 }
 # Card initialization pages are driven by the independent release test APK through public state.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
@@ -249,6 +246,10 @@
 -keep,allowobfuscation class org.oms.signer.SessionResult { *; }
 -keep,allowobfuscation class org.oms.signer.SessionCardStorage { *; }
 -keep,allowobfuscation class org.oms.signer.SessionHandoffKt { *; }
+# The independent test APK checks retired action codes before a Binder is registered.
+-keep,allowobfuscation class org.oms.signer.SessionLaunchBridgeKt {
+    public static org.oms.signer.PendingSessionLaunch registerSessionHandoff(android.content.Intent, android.os.Bundle, android.os.Handler, kotlin.jvm.functions.Function0);
+}
 # Public UI-only fixture entry points rendered directly by the independent release test APK.
 -keep,allowobfuscation class org.oms.signer.ui.CameraPermission { *; }
 -keep,allowobfuscation class org.oms.signer.ui.SignerAppKt { *; }

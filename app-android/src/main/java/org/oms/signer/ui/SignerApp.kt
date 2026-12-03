@@ -375,7 +375,7 @@ internal fun SignerApp(
                         state.page != HostPage.ENDED && profileGate == null
                     if (showTopBar) {
                         TopBar(
-                            title = settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state, session.selectedCardModel),
+                            title = settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state),
                             showBack = !state.endConfirmation && !state.transaction.confirmSigningAbandon &&
                                 (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                     state.page in backPages ||
@@ -403,7 +403,7 @@ internal fun SignerApp(
                     Box(Modifier.weight(1f)) {
                         when {
                             inMultiWindow && state.page != HostPage.ENDED -> MultiWindowPage()
-                            gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
+                            gated -> OfflineGate(state.connectivity, openSystemSettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
                                 pendingEnrollment, cardRecords, walletProfileState.profiles, enrollmentSaving, enrollmentSaveError,
@@ -412,13 +412,11 @@ internal fun SignerApp(
                             workbenchHome -> WalletWorkbench(
                                 profiles = walletProfileState.profiles,
                                 records = cardRecords,
-                                temporaryOnly = false,
                                 nfcAvailable = nfcState.availability == NfcAvailability.ENABLED,
                                 visible = visible && state.foreground && !sessionWaiting,
                                 permission = cameraPermission,
                                 session = session,
                                 start = requireNotNull(startWorkbenchSession),
-                                onReturnToUnlock = {},
                                 requestCamera = requestCamera,
                                 openSettings = openSettings,
                                 profileEditBusy = profileEditBusy,
@@ -455,7 +453,6 @@ internal fun SignerApp(
                                 !state.busy && !sessionWaiting,
                                 onStrictFeeVerification,
                                 walletProfileState,
-                                onWalletProfileAction,
                                 state.homeNetwork,
                                 !state.busy && !sessionWaiting,
                                 onSelectHomeNetwork,
@@ -465,17 +462,17 @@ internal fun SignerApp(
                             ) { settingsPage = it }
                             else -> when (state.page) {
                                 HostPage.HOME -> Page { }
-                                HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
+                                HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability)
                                 HostPage.CARD_FAMILY -> EnrollmentCardFamilyPage(state, session, nfcState.availability, openNfcSettings, wordList, startSession, startWorkbenchSession)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
-                                HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession, openNfcSettings)
+                                HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, openNfcSettings)
                                 HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability, openNfcSettings, startSession, startWorkbenchSession)
-                                HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session, nfcState.availability, openNfcSettings, wordList, startCardTargetSession)
+                                HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session, nfcState.availability, openNfcSettings, startCardTargetSession)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
-                                HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
+                                HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)
                                 HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)
-                                HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
+                                HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, wordList)
                                 HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                                 HostPage.CARD_FIRST_TAP -> if (!state.cardSession.pinAllowed) {
                                     KeycardIdentityScreen(state, session, nfcState, wordList)

@@ -157,6 +157,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.click("列表视图")
     check(HomeViewPreference(activity).mode == HomeViewMode.List)
     ui.click("管理钱包 日常钱包")
+    ui.seek("重命名")
     UiSnapshots.capture(test, "u1-wallet-sheet")
     test.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "重命名") == null }

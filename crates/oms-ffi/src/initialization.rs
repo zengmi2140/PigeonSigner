@@ -625,8 +625,8 @@ impl CardInitMaterial {
         let expected_authentikey =
             parse_expected_authentikey(expected_identity, &pin, confirmation.as_ref())?;
         if let Some(key) = expected_authentikey
-            && let Ok(p) = profile
-            && oms_signer_satochip::encode_identity_backup(p, &key).is_err()
+            && let Ok(_) = profile
+            && oms_signer_satochip::validate_identity_public_key(&key).is_err()
         {
             cancel_pins(&pin, confirmation.as_ref());
             return Err(CardInitError::InvalidCardIdentity);

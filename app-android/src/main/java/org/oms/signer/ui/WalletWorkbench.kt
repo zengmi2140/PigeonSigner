@@ -297,13 +297,11 @@ internal fun defaultWalletProfileName(
 internal fun WalletWorkbench(
     profiles: List<WalletProfile>,
     records: List<CardIdentityRecord>?,
-    temporaryOnly: Boolean,
     nfcAvailable: Boolean,
     visible: Boolean,
     permission: CameraPermission,
     session: SessionController,
     start: (SessionAction, AppNetwork, String?) -> Unit,
-    onReturnToUnlock: () -> Unit,
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     profileEditBusy: Boolean,
@@ -388,12 +386,11 @@ internal fun WalletWorkbench(
         when {
             managementProfile != null -> managementProfile = null
             page != landing -> page = landing
-            temporaryOnly -> onReturnToUnlock()
         }
     }
     val currentBack by rememberUpdatedState(back)
     val inWalletDetail = page == WorkbenchPage.WALLET
-    LaunchedEffect(page, temporaryOnly, detailChrome, homeViewMode, visibleProfiles.isNotEmpty()) {
+    LaunchedEffect(page, detailChrome, homeViewMode, visibleProfiles.isNotEmpty()) {
         if (inWalletDetail) {
             onChrome(detailChrome)
         } else {

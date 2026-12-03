@@ -5,22 +5,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.SystemClock
-import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
-
-private class LateLifecycleCardChannel : CardChannel {
-    var transmits = 0
-    var closes = 0
-    override fun transmit(apdu: ByteArray): ByteArray {
-        transmits++
-        return byteArrayOf(0x90.toByte(), 0x00)
-    }
-    override fun isConnected() = true
-    override fun setTimeout(timeoutMs: UInt) = Unit
-    override fun close() { closes++ }
-}
 
 private const val CAMERA_DEVICE_EXECUTOR_THREAD = "CameraDeviceExecutor"
 private const val QR_SCAN_WORKER_THREAD = "oms-qr-scan"
@@ -32,7 +20,16 @@ private fun countThreadsNamed(snapshot: Map<Thread, Array<StackTraceElement>>, n
 }
 
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
-fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
+fun checkProductLifecycle(
+    test: Instrumentation,
+    phase: Int,
+    operation: String,
+    cardEndpoint: String? = null,
+    cardIdentityHex: String? = null,
+) {
+    if (isRealLifecycleSigning(phase, operation)) {
+        check(cardIdentityHex?.length == 66) { "real lifecycle signing requires a compressed card identity" }
+    }
     if(operation == "entry") {
         checkEmptyEntryLifecycle(test)
         return
@@ -42,7 +39,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         return
     }
     if (phase == 6 || operation == "card-pending") {
-        checkCardPendingTapLifecycle(test, operation)
+        checkCardPendingTapLifecycle(test, phase, operation)
         return
     }
     val ui=UiActions(test)
@@ -118,24 +115,18 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE }
         ui.click("键 a")
     } else {
-        val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
-        try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
+        val fixture = if (isRealLifecycleSigning(phase, operation)) "multi.psbt" else "review.psbt"
+        val bytes = readLifecyclePsbt(test, fixture)
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         val review=checkNotNull(host.state.value.transaction.review)
         if(phase==4) {
-            test.runOnMainSync{host.confirmAndSign(review.sessionId,review.transactionId)}
+            ui.scrollToBottom()
+            ui.dragReviewSlider()
             ui.await{!host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE}
         }
     }
     val original=host.state.value.transaction.review
-    val originalId=if(original!=null)original.transactionId.toLong() else -1L
-    fun markReviewConfirmed() {
-        val field=host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val state=field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
-        state.value=state.value.copy(transaction=state.value.transaction.copy(reviewConfirmed=true))
-    }
     fun ready()=test.sendStatus(1,Bundle().apply {
         putInt("pid",android.os.Process.myPid());putString("ready","lifecycle")
         putString("lifecycle_case","phase=$phase; operation=$operation")
@@ -150,44 +141,91 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.sendStatus(1, Bundle().apply { putString("lifecycle_checks", "PASS: card backup entry blocks external UI") })
         ready()
         test.runOnMainSync { check(!host.prepareExternalUi()) }
-    } else if(operation=="sign-cancel" || operation=="sign-background") {
-        check(phase==3)
-        val review=checkNotNull(host.state.value.transaction.review)
-        ready()
-        test.runOnMainSync {
-            markReviewConfirmed()
-            host.startSigning(review.sessionId,review.transactionId)
-            check(host.state.value.page==HostPage.SIGNING)
-            check(host.state.value.transaction.signedPsbt==null)
-            if(operation=="sign-cancel")host.requestEnd()
+    } else if (isRealLifecycleSigning(phase, operation)) {
+        val review = checkNotNull(host.state.value.transaction.review)
+        check(review.inputCount == 2u) { "lifecycle signing fixture must have two inputs" }
+        val channel = startLifecycleSigning(test, ui, activity, review, requireNotNull(cardEndpoint) {
+            "real lifecycle signing requires the AndroidExportCard endpoint"
+        })
+        awaitFirstLifecycleSignature(ui, host, review, channel)
+        when (operation) {
+            "kill" -> ready() // The independent host force-stops this real signing operation.
+            "sign-cancel" -> {
+                test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                ui.await { host.state.value.transaction.confirmSigningAbandon }
+                ui.seek("放弃这笔未签完的交易？")
+                // Keep the process alive just long enough to observe the app enter ENDED.
+                val drain = java.util.concurrent.CompletableFuture<Unit>()
+                test.runOnMainSync { check(host.trackCameraDrain(drain)) }
+                ready()
+                try {
+                    ui.click("放弃交易")
+                    ui.await { host.state.value.page == HostPage.ENDED && channel.wasClosed() }
+                    check(host.state.value.transaction.review == null && host.state.value.transaction.signedPsbt == null)
+                    test.sendStatus(1, Bundle().apply {
+                        putString("lifecycle_checks", "PASS: confirmed signing abandon closed the tap and discarded the transaction")
+                    })
+                } finally {
+                    drain.complete(Unit)
+                }
+            }
+            "sign-background" -> {
+                ready()
+                test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+                ui.await { !host.state.value.foreground }
+                check(channel.wasClosed()) { "background did not close the active tap" }
+                ui.await {
+                    !host.state.value.busy && host.state.value.page == HostPage.INTERRUPTED &&
+                        host.state.value.transaction.signProgress?.completed == 1u &&
+                        !host.state.value.cardSession.sessionPin && !host.state.value.cardSession.waitingForTap
+                }
+                check(host.state.value.transaction.review?.transactionId == original?.transactionId)
+                check(host.state.value.transaction.reviewConfirmed.not())
+                returnSessionToFront(test, activity, current, ui)
+                check(host.state.value.page == HostPage.INTERRUPTED)
+                check(host.state.value.transaction.review?.transactionId == original?.transactionId)
+                cleanupLifecycleObservers(application, callbacks, test, screenEvents, phase, cameras, availability)
+                reportRetainedLifecycle(test, phase, operation, android.os.Process.myPid(), "tap closed; one verified signature retained as INTERRUPTED; card PIN cleared")
+                endRetainedLifecycle(test, ui, host)
+                return
+            }
         }
-        if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-        else {
-            ui.await{host.state.value.endConfirmation}
-            ui.click("清空并离开")
-        }
-    } else if(operation=="kill") {
-        if(phase==3) {
-            val review=checkNotNull(host.state.value.transaction.review)
-            test.runOnMainSync{markReviewConfirmed();host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
-        } else ready() // The independent host kills this PID, then verifies a fresh process.
-    } else if(operation == "quick-return") {
-        // Losing the foreground must end the session and finish the tracked camera drain. Reopening the
-        // home is a separate process, so the host script's cold-state check covers it.
+    } else if (operation == "kill") {
+        ready() // The independent host kills this PID, then verifies a fresh process.
+    } else if (operation == "quick-return" && !lifecycleOperationRetains(phase, operation)) {
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         test.runOnMainSync { check(host.trackCameraDrain(drain)) }
+        ready()
         test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         ui.await { !host.state.value.foreground || host.state.value.page == HostPage.ENDED }
-        ready()
         drain.complete(Unit)
-    } else if(operation == "home" || operation == "shade" || operation == "recents" || operation == "screen-off" || operation == "recreate") {
+    } else if (operation == "quick-return" || operation == "recreate" || isBackgroundEvent(operation)) {
         ready()
-        when(operation) {
+        val event = if (operation == "quick-return") "home" else operation
+        when (event) {
             "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
             "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
             "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
             "screen-off" -> shell("input keyevent 223")
             "recreate" -> test.runOnMainSync { activity.recreate() }
+        }
+        if (lifecycleOperationRetains(phase, operation)) {
+            if (event == "screen-off") {
+                ui.await { !host.state.value.foreground &&
+                    !test.targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive }
+                verifyBackgroundRetention(phase, host, original)
+                test.sendStatus(1, Bundle().apply { putString("lifecycle_screen_off", "READY") })
+                waitForScreenUnlock(test, host)
+            } else {
+                ui.await { !host.state.value.foreground }
+                verifyBackgroundRetention(phase, host, original)
+            }
+            returnSessionToFront(test, activity, current, ui, event)
+            verifyForegroundRetention(phase, host, original, ui)
+            cleanupLifecycleObservers(application, callbacks, test, screenEvents, phase, cameras, availability)
+            reportRetainedLifecycle(test, phase, operation, android.os.Process.myPid(), "same session restored with tier-specific state")
+            endRetainedLifecycle(test, ui, host)
+            return
         }
     } else {
         check(operation=="retain")
@@ -293,44 +331,221 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     error("lifecycle process survived expected shutdown")
 }
 
-private class ProbeV016Channel : CardChannel {
-    override fun transmit(apdu: ByteArray): ByteArray = when (if (apdu.size > 1) apdu[1] else null) {
-        0xa4.toByte() -> byteArrayOf(0, 16, 0, 1, 5, 5, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0x90.toByte(), 0)
-        0x81.toByte() -> SATOCHIP_V016_HANDSHAKE.copyOf()
-        else -> byteArrayOf(0x6d.toByte(), 0x00)
+internal fun isRealLifecycleSigning(phase: Int, operation: String) =
+    phase == 3 && (operation == "kill" || operation == "sign-cancel" || operation == "sign-background")
+
+private fun isBackgroundEvent(operation: String) = when (operation) {
+    "home", "shade", "recents", "screen-off" -> true
+    else -> false
+}
+
+private fun lifecycleOperationRetains(phase: Int, operation: String): Boolean {
+    val retainsReviewOrScanner = phase == 1 || phase == 2 || phase == 4
+    return when {
+        operation == "sign-background" -> true
+        operation == "quick-return" -> retainsReviewOrScanner
+        isBackgroundEvent(operation) -> retainsReviewOrScanner || phase == 6
+        else -> false
     }
-    override fun isConnected() = true
-    override fun setTimeout(timeoutMs: UInt) = Unit
-    override fun close() = Unit
+}
+
+private fun readLifecyclePsbt(test: Instrumentation, name: String): ByteArray {
+    val source = java.io.DataInputStream(test.context.assets.open(name))
+    return try {
+        ByteArray(source.available()).also(source::readFully)
+    } finally {
+        source.close()
+    }
+}
+
+private fun startLifecycleSigning(
+    test: Instrumentation,
+    ui: UiActions,
+    activity: MainActivity,
+    review: ReviewSnapshot,
+    endpoint: String,
+): InterruptibleExportCardChannel {
+    val host = activity.session
+    val platform = isolateCardUiNfc(test, activity)
+    openLifecycleSigningPin(ui, host, review)
+    for (digit in intArrayOf(1, 2, 3, 4)) ui.click("数字键 $digit")
+    ui.click("确认并贴卡")
+    ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.waitingForTap }
+    val channel = InterruptibleExportCardChannel(endpoint) {
+        // Process the observer's queued main-thread update before the next card command.
+        var verified = false
+        test.runOnMainSync { verified = host.state.value.transaction.signProgress?.completed == 1u }
+        verified
+    }
+    ui.await { platform.discover != null }
+    test.runOnMainSync { checkNotNull(platform.discover)(ResetTestTag(channel)) }
+    ui.await { host.state.value.page == HostPage.SIGNING }
+    check(host.state.value.transaction.review?.transactionId == review.transactionId)
+    return channel
+}
+
+private fun openLifecycleSigningPin(
+    ui: UiActions,
+    host: org.oms.signer.session.SessionController,
+    review: ReviewSnapshot,
+) {
+    ui.scrollToBottom()
+    ui.dragReviewSlider()
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
+    check(host.state.value.transaction.review?.transactionId == review.transactionId)
+    check(!host.state.value.cardSession.waitingForTap)
+}
+
+private fun awaitFirstLifecycleSignature(
+    ui: UiActions,
+    host: org.oms.signer.session.SessionController,
+    review: ReviewSnapshot,
+    channel: InterruptibleExportCardChannel,
+) {
+    ui.await {
+        val state = host.state.value
+        check(state.page == HostPage.SIGNING) {
+            "signing stopped before the first signature: ${state.page}, ${state.cardSession.message}, ${state.error}"
+        }
+        val progress = state.transaction.signProgress
+        progress?.completed == 1u && progress.total == review.inputCount &&
+            channel.isWaitingForNextCommand()
+    }
+    check(host.state.value.transaction.signedPsbt == null)
+}
+
+private fun returnSessionToFront(
+    test: Instrumentation,
+    activity: MainActivity,
+    current: java.util.concurrent.atomic.AtomicReference<MainActivity>,
+    ui: UiActions,
+    event: String = "home",
+) {
+    if (event == "shade") {
+        val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            test.uiAutomation.executeShellCommand("cmd statusbar collapse"),
+        )
+        try { while (input.read() != -1) Unit } finally { input.close() }
+    }
+    if (!activity.hasWindowFocus() || !activity.session.state.value.foreground) {
+        test.runOnMainSync {
+            test.targetContext.startActivity(
+                Intent(test.targetContext, SessionActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+        }
+    }
+    ui.await { current.get() === activity && activity.hasWindowFocus() && activity.session.state.value.foreground }
+    check(!activity.isDestroyed && current.get() === activity)
+}
+
+private fun waitForScreenUnlock(test: Instrumentation, host: org.oms.signer.session.SessionController) {
+    val power = test.targetContext.getSystemService(android.os.PowerManager::class.java)
+    val keyguard = test.targetContext.getSystemService(android.app.KeyguardManager::class.java)
+    val deadline = SystemClock.elapsedRealtime() + 240_000
+    while (!power.isInteractive || keyguard.isKeyguardLocked) {
+        check(SystemClock.elapsedRealtime() < deadline) { "screen-off retention check needs the device unlocked" }
+        SystemClock.sleep(100)
+    }
+    check(!host.state.value.foreground || power.isInteractive)
+}
+
+private fun verifyBackgroundRetention(phase: Int, host: org.oms.signer.session.SessionController, original: ReviewSnapshot?) {
+    val state = host.state.value
+    check(!state.foreground)
+    check(!state.transaction.reviewConfirmed)
+    check(!state.cardSession.sessionPin && !state.cardSession.waitingForTap)
+    when (phase) {
+        1 -> check(state.page == HostPage.PSBT_SCAN && !state.scanCameraRunning && state.transaction.review == null)
+        2, 4 -> check(state.page == HostPage.REVIEW && state.transaction.review?.transactionId == original?.transactionId &&
+            state.transaction.signedPsbt == null)
+        else -> error("retained session matrix has no phase $phase")
+    }
+}
+
+private fun verifyForegroundRetention(
+    phase: Int,
+    host: org.oms.signer.session.SessionController,
+    original: ReviewSnapshot?,
+    ui: UiActions,
+) {
+    when (phase) {
+        1 -> {
+            check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.transaction.review == null)
+            ui.await { host.state.value.scanCameraRunning }
+        }
+        2 -> check(host.state.value.page == HostPage.REVIEW &&
+            host.state.value.transaction.review?.transactionId == original?.transactionId &&
+            !host.state.value.transaction.reviewConfirmed)
+        4 -> check(host.state.value.page == HostPage.REVIEW &&
+            host.state.value.transaction.review?.transactionId == original?.transactionId &&
+            !host.state.value.transaction.reviewConfirmed && !host.state.value.cardSession.sessionPin)
+        else -> error("retained session matrix has no phase $phase")
+    }
+}
+
+private fun cleanupLifecycleObservers(
+    application: android.app.Application,
+    callbacks: android.app.Application.ActivityLifecycleCallbacks,
+    test: Instrumentation,
+    screenEvents: android.content.BroadcastReceiver,
+    phase: Int,
+    cameras: android.hardware.camera2.CameraManager,
+    availability: android.hardware.camera2.CameraManager.AvailabilityCallback,
+) {
+    if (phase == 1) cameras.unregisterAvailabilityCallback(availability)
+    application.unregisterActivityLifecycleCallbacks(callbacks)
+    test.targetContext.unregisterReceiver(screenEvents)
+}
+
+private fun reportRetainedLifecycle(test: Instrumentation, phase: Int, operation: String, pid: Int, proof: String) {
+    check(pid == android.os.Process.myPid()) { "retained session PID changed during $operation" }
+    test.sendStatus(1, Bundle().apply {
+        putInt("retained_pid", pid)
+        putString("lifecycle_checks", "PASS: phase=$phase; operation=$operation; $proof")
+    })
+}
+
+private fun endRetainedLifecycle(test: Instrumentation, ui: UiActions, host: org.oms.signer.session.SessionController) {
+    test.runOnMainSync { host.requestEnd() }
+    ui.await { host.state.value.endConfirmation }
+    ui.click(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
+    SystemClock.sleep(15_000)
+    error("retained lifecycle process survived explicit cleanup")
 }
 
 /** PIN input and staged PIN use real platform interruption; process death is checked by the host. */
-private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: String) {
-    val activity = awaitSessionActivity()
+private fun checkCardPendingTapLifecycle(test: Instrumentation, phase: Int, operation: String) {
+    val activity = openCardProfileWallet(test)
     val ui = UiActions(test)
     val host = activity.session
-    // Card account first enters the zero-PIN identity probe tap before enabling PIN entry.
-    ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardSession.waitingForTap }
-    test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardSession.attemptToken) }
-    ui.await { !host.state.value.busy && !host.state.value.cardSession.waitingForTap }
-    ui.click("确认继续")
-    ui.await { host.state.value.page == HostPage.ACCOUNT }
-    ui.click("继续")
-    ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }
-    ui.seek("数字键 1")
-    if(operation == "card-pending") {
-        val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-        test.runOnMainSync { check(host.submitCardPin(pin)) }
-        check(pin.all { it == 0.toByte() })
-    } else {
-        ui.click("数字键 1"); ui.click("数字键 2")
-    }
-    test.sendStatus(1, Bundle().apply {
+    val bytes = readLifecyclePsbt(test, "review.psbt")
+    test.runOnMainSync { host.showPsbtScanner(); host.publicScanResult(PublicScanResult.Psbt(bytes)) }
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
+    val review = checkNotNull(host.state.value.transaction.review)
+    openLifecycleSigningPin(ui, host, review)
+    val initialPinRevision = host.state.value.cardSession.pinRevision
+    fun ready() = test.sendStatus(1, Bundle().apply {
         putInt("pid", android.os.Process.myPid()); putString("ready", "lifecycle")
         putString("lifecycle_case", "card PIN; operation=$operation")
     })
+    if (operation != "card-pending") {
+        ui.seek("数字键 1")
+        ui.click("数字键 1"); ui.click("数字键 2")
+        ui.seek("PIN 长度 2 位")
+        ready()
+    }
     when(operation) {
-        "card-pending", "recreate" -> test.runOnMainSync { activity.recreate() }
+        "card-pending" -> test.runOnMainSync {
+            // Recreate with a staged PIN, before a device without NFC can cancel the tap.
+            val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+            check(host.submitCardPin(pin))
+            check(pin.all { it == 0.toByte() })
+            check(host.state.value.cardSession.waitingForTap)
+            ready()
+            activity.recreate()
+        }
+        "recreate" -> test.runOnMainSync { activity.recreate() }
         "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
@@ -339,6 +554,51 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: Strin
             try { while(input.read()!=-1) Unit } finally { input.close() }
         }
         else -> error("unsupported card lifecycle operation")
+    }
+    if (lifecycleOperationRetains(phase, operation)) {
+        if (operation == "screen-off") {
+            ui.await { !host.state.value.foreground &&
+                !test.targetContext.getSystemService(android.os.PowerManager::class.java).isInteractive }
+            check(host.state.value.page == HostPage.REVIEW)
+            check(!host.state.value.cardSession.waitingForTap && !host.state.value.cardSession.sessionPin)
+            check(host.state.value.cardSession.pinRevision > initialPinRevision)
+            test.sendStatus(1, Bundle().apply { putString("lifecycle_screen_off", "READY") })
+            waitForScreenUnlock(test, host)
+        } else {
+            ui.await { !host.state.value.foreground }
+            check(host.state.value.page == HostPage.REVIEW)
+            check(!host.state.value.cardSession.waitingForTap && !host.state.value.cardSession.sessionPin)
+            check(host.state.value.cardSession.pinRevision > initialPinRevision)
+        }
+        val application = test.targetContext.applicationContext as android.app.Application
+        val current = java.util.concurrent.atomic.AtomicReference<MainActivity>(activity)
+        val callbacks = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(value: android.app.Activity) {
+                if (value is MainActivity) current.set(value)
+            }
+            override fun onActivityCreated(value: android.app.Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(value: android.app.Activity) = Unit
+            override fun onActivityPaused(value: android.app.Activity) = Unit
+            override fun onActivityStopped(value: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(value: android.app.Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(value: android.app.Activity) = Unit
+        }
+        application.registerActivityLifecycleCallbacks(callbacks)
+        returnSessionToFront(test, activity, current, ui, operation)
+        ui.await { host.state.value.page == HostPage.REVIEW && !host.state.value.busy }
+        check(host.state.value.transaction.review?.transactionId == review.transactionId)
+        check(!host.state.value.transaction.reviewConfirmed)
+        // The first PIN entry exercised the slider. Reopen via its owner action to inspect the fresh keypad.
+        test.runOnMainSync { host.confirmAndSign(review.sessionId, review.transactionId) }
+        ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && !host.state.value.busy }
+        ui.seek("PIN 长度 0 位")
+        check(host.state.value.page == HostPage.CARD_REAUTHORIZE &&
+            host.state.value.cardSession.pinRevision > initialPinRevision &&
+            !host.state.value.cardSession.waitingForTap && !host.state.value.cardSession.sessionPin)
+        application.unregisterActivityLifecycleCallbacks(callbacks)
+        reportRetainedLifecycle(test, phase, operation, android.os.Process.myPid(), "partial PIN cleared and fresh keypad shown")
+        endRetainedLifecycle(test, ui, host)
+        return
     }
     SystemClock.sleep(15000)
     error("card lifecycle process survived expected shutdown")

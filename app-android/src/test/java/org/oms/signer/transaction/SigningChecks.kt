@@ -66,7 +66,7 @@ fun main() = runBlocking {
 
     for (name in listOf("review", "multi")) {
         var exits = 0
-        val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+        val host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
         suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
         val account = p2wpkhAccountFromWordsFile(File("build/generated/binding-fixtures/$name-words.bin"))
@@ -148,7 +148,7 @@ fun main() = runBlocking {
         val (kind, label, sighash) = spec
         val (path, xpub) = pathAndXpub
         var exits = 0
-        val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+        val host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
         suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
         val account = PublicWalletAccount(
@@ -205,7 +205,7 @@ fun main() = runBlocking {
     // Cancel signing tap -> immediately re-confirm same tx -> late callback from first attempt must not advance second.
     run {
         var cancelExits = 0
-        val cancelHost = SessionController(true, dispatcher, { cancelExits++ }, keycardRegistry = cardRegistry)
+        val cancelHost = SessionController(dispatcher, { cancelExits++ }, keycardRegistry = cardRegistry)
         suspend fun cancelIdle() = withTimeout(10000) { while (cancelHost.state.value.busy) delay(1) }
         cancelHost.selectHomeNetwork(AppNetwork.SIGNET)
         val account = p2wpkhAccountFromWordsFile(File("build/generated/binding-fixtures/review-words.bin"))

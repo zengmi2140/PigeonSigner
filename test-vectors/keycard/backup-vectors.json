@@ -1,8 +1,0 @@
-{
-  "source": "https://www.secg.org/sec2-v2.pdf",
-  "checksum_tool": "OpenSSL 3.6.3, openssl dgst -sha256",
-  "public_key": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-  "checksum_input": "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-  "sha256": "ece92f9f66e521644310b7f1215d864198e3311ea2ad1dd7771c5b95c9252535",
-  "backup": "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
-}

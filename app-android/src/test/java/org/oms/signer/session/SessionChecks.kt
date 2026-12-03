@@ -21,7 +21,7 @@ fun main() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
     var exits = 0
-    val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    val controller = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
     controller.resetHomeNetworkAfterRecreation(AppNetwork.SIGNET)
@@ -54,7 +54,7 @@ fun main() = runBlocking {
     delay(10)
     check(exits == 1)
 
-    val fresh = SessionController(false, dispatcher, { exits++ })
+    val fresh = SessionController(dispatcher, { exits++ })
     check(fresh.state.value.page == HostPage.HOME)
     check(fresh.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(fresh.state.value.wallet == null)
@@ -62,7 +62,7 @@ fun main() = runBlocking {
     withTimeout(5000) { while (exits != 2) delay(1) }
 
     run {
-        val nav = SessionController(true, dispatcher, {})
+        val nav = SessionController(dispatcher, {})
         check(nav.state.value.page == HostPage.HOME)
         nav.showCardTools()
         check(nav.state.value.page == HostPage.CARD_ACTIONS)
@@ -101,7 +101,7 @@ fun main() = runBlocking {
         )
         for (exitAction in exitActions) {
             var finished = false
-            val tempHost = SessionController(true, dispatcher, { finished = true })
+            val tempHost = SessionController(dispatcher, { finished = true })
             tempHost.selectHomeNetwork(AppNetwork.BITCOIN)
             tempHost.configureEnrollment(enroll = true, policy = null)
             val session = org.oms.signer.bindings.WalletSession.openCardProfile(publicAccount, CardModel.SATOCHIP_V0_16, key)
@@ -128,7 +128,7 @@ fun main() = runBlocking {
         var completed: Boolean? = null
         var finished = 0
         var stopped = 0
-        val host = SessionController(true, dispatcher, { finished++ },
+        val host = SessionController(dispatcher, { finished++ },
             onSessionClosed = { cleaned, _, _ -> completed = cleaned }, onSessionClosing = { stopped++ })
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         check(host.trackCameraDrain(drain))
@@ -143,7 +143,7 @@ fun main() = runBlocking {
     run {
         var completed: Boolean? = null
         var finished = false
-        val host = SessionController(true, dispatcher, { finished = true },
+        val host = SessionController(dispatcher, { finished = true },
             onSessionClosed = { cleaned, _, _ -> completed = cleaned },
             onSessionClosing = { throw IllegalStateException("test platform failure") })
         host.endSession()
@@ -153,7 +153,7 @@ fun main() = runBlocking {
     run {
         var completed: Boolean? = null
         var finished = false
-        val host = SessionController(true, dispatcher, { finished = true },
+        val host = SessionController(dispatcher, { finished = true },
             onSessionClosed = { cleaned, _, _ -> completed = cleaned })
         host.registerSecretCleanup { throw IllegalStateException("test buffer cleanup failure") }
         host.endSession()
@@ -186,7 +186,7 @@ fun main() = runBlocking {
         }
     }
 
-    val gated = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    val gated = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
     gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false, deviceSecure = true))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
     gated.showCardFirstTap(); delay(10)
@@ -202,7 +202,7 @@ fun main() = runBlocking {
     check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
 
-    val lockChanged = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    val lockChanged = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
     lockChanged.beginCardSign(CardModel.SATOCHIP_V0_12)
     check(lockChanged.state.value.page == HostPage.CARD_FIRST_TAP)
     lockChanged.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
@@ -217,7 +217,7 @@ fun main() = runBlocking {
 
     for (event in listOf("focus", "permission", "settings")) {
         var finished = 0
-        val partial = SessionController(true, dispatcher, { finished++ }, keycardRegistry = registry)
+        val partial = SessionController(dispatcher, { finished++ }, keycardRegistry = registry)
         partial.updateCameraPermission(true)
         partial.beginCardReset()
         val pinBuffer = byteArrayOf(1, 2)
@@ -321,7 +321,7 @@ fun main() = runBlocking {
             0xd9.toByte(), 0x59, 0xf2.toByte(), 0x81.toByte(), 0x5b, 0x16, 0xf8.toByte(), 0x17, 0x98.toByte(),
         )
         var finished = false
-        val enrollHost = SessionController(true, dispatcher, { finished = true }, keycardRegistry = registry)
+        val enrollHost = SessionController(dispatcher, { finished = true }, keycardRegistry = registry)
         enrollHost.configureEnrollment(enroll = true, policy = null)
         val firstCandidate = org.oms.signer.bindings.WalletSession.openCardProfile(validAccount, CardModel.SATOCHIP_V0_16, validCardKey)
         enrollHost.sessionNetwork = AppNetwork.BITCOIN
@@ -370,7 +370,6 @@ fun main() = runBlocking {
             createdAt = 2L,
         )
         val crossHost = SessionController(
-            true,
             dispatcher,
             {},
             keycardRegistry = localReg,
@@ -422,7 +421,7 @@ fun main() = runBlocking {
 
     for (page in HostPage.entries) {
         val sampleState = HostState(page = page)
-        org.oms.signer.ui.barTitle(sampleState, CardModel.SATOCHIP_V0_16)
+        org.oms.signer.ui.barTitle(sampleState)
         val exit = sessionExitCopy(sampleState)
         check(exit.sheetTitle.isNotBlank() && exit.confirmLabel.isNotBlank())
     }

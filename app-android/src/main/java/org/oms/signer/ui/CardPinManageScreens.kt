@@ -213,7 +213,6 @@ internal fun CardPinManageScreen(
                 Disclosure(
                     "为什么需先验证 PIN",
                     listOf("受 0.12 协议限制，首次贴卡须先验证当前 PIN 后才能读取卡片身份。请在私密安全的环境操作，防范附近假卡或中继设备套取 PIN。"),
-                    dropdown = true,
                 )
                 view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
             }
@@ -316,7 +315,6 @@ internal fun CardPinManageScreen(
                             issuerText?.let { "证书状态：$it" },
                             matchLine?.let { "身份核验：$it" },
                         ),
-                        dropdown = true,
                     )
                 }
                 view.notice?.let { HintCard(it, kind = HintKind.WARNING) }

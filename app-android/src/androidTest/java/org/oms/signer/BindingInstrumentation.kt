@@ -19,6 +19,8 @@ class BindingInstrumentation : HostInstrumentation() {
     private var coldSuite = false
     private var lifecyclePhase = 0
     private var lifecycleOperation = "retain"
+    private var lifecycleCardEndpoint: String? = null
+    private var lifecycleCardIdentity: String? = null
     private var multisigSuite = false
     private var singleSigCase = -1
     private var keycardManageCase = 0
@@ -93,6 +95,8 @@ class BindingInstrumentation : HostInstrumentation() {
             }
         } ?: 0
         lifecycleOperation = arguments?.getString("operation") ?: "retain"
+        lifecycleCardEndpoint = arguments?.getString("lifecycle_card_endpoint")
+        lifecycleCardIdentity = arguments?.getString("lifecycle_card_identity")
         if (arguments?.getString("suite") == "singlesig") singleSigCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         if (arguments?.getString("suite") == "keycardmanage") keycardManageCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         if (arguments?.getString("suite") == "cardexport") exportArgs = arguments
@@ -287,20 +291,31 @@ class BindingInstrumentation : HostInstrumentation() {
                 val homeSide = lifecycleOperation == "entry"
                 if (homeSide) {
                     if (sessionProcess) return
-                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
+                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation,
+                        lifecycleCardEndpoint, lifecycleCardIdentity)
                     finish(Activity.RESULT_OK, result)
                     return
                 }
                 if (sessionProcess) {
-                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
+                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation,
+                        lifecycleCardEndpoint, lifecycleCardIdentity)
                     return
                 }
                 val home = startEntryHome(this)
                 when {
-                    lifecyclePhase == 0 || lifecyclePhase == 5 || lifecyclePhase == 7 ->
+                    lifecycleOperation != "card-pending" &&
+                        (lifecyclePhase == 0 || lifecyclePhase == 5 || lifecyclePhase == 7) ->
                         launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
-                    lifecyclePhase == 6 || lifecycleOperation == "card-pending" ->
-                        launchSessionFromHome(home, SessionAction.CARD_ACCOUNT, CardModel.SATOCHIP_V0_16)
+                    isRealLifecycleSigning(lifecyclePhase, lifecycleOperation) -> {
+                        val identityHex = requireNotNull(lifecycleCardIdentity) { "lifecycle card identity is missing" }
+                        require(identityHex.length == 66) { "lifecycle card identity must be a compressed public key" }
+                        val profile = org.oms.signer.session.WalletEnrollmentResult(
+                            deriveFixtureAccount(this, "multi-words.bin", AppNetwork.SIGNET),
+                            org.oms.signer.session.WalletSignerBinding(identityHex, CardModel.SATOCHIP_V0_16),
+                        )
+                        launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16,
+                            AppNetwork.SIGNET, profile)
+                    }
                     lifecyclePhase == 1 -> {
                         val profile = deriveCardProfileFromWords(this, null, AppNetwork.SIGNET)
                         launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
@@ -385,7 +400,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
-            if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
                 finish(Activity.RESULT_OK,result);return

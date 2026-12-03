@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
-import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardErrorActionKind
 import org.oms.signer.session.CardFamilyContext
 import org.oms.signer.session.CardPinManageStage
@@ -118,7 +117,7 @@ internal data class WorkbenchChrome(
 
 internal data class HomeViewToggle(val showList: Boolean, val onClick: () -> Unit)
 
-internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
+internal fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.CARD_IDENTIFY -> "识别卡片"
     HostPage.CARD_FAMILY -> "选择硬件签名卡"
     HostPage.CARD_VERSION -> "选择卡片型号"
@@ -252,7 +251,6 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
 @Composable internal fun OfflineGate(
     connectivity: Connectivity,
     openSystemSettings: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") openSecuritySettings: () -> Unit = {},
 ) {
     Page(foot = {
         Primary("打开系统设置", onClick = openSystemSettings)

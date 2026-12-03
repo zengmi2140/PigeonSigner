@@ -138,10 +138,6 @@ internal class WalletProfileHostCoordinator(
         }
     }
 
-    fun dismissPasswordToggleError() {
-        passwordToggleError = null
-    }
-
     fun revokeAccess(relock: Boolean) {
         walletProfileJob?.cancel()
         if (relock) {

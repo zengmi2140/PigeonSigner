@@ -300,7 +300,6 @@ private class WalletTestBackup(private val material: CardInitMaterialPort) : Car
     override fun wordAt(position: Int) = 0
     override fun pushWord(index: Int) = Unit
     override fun popWord() = Unit
-    override fun clearWords() = Unit
     override fun finishWords() = Unit
     override fun wordCount() = 12
     override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt) = material
@@ -842,7 +841,7 @@ fun main() = runBlocking {
         val lifecycleJournal = MemorySetupJournal()
         val lifecycleRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), lifecycleJournal)
         var exited = false
-        val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
+        val lifecycle = SessionController(dispatcher = dispatcher, exitProcess = { exited = true },
             keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
         lifecycle.finishStartupRiskSave(true)
         lifecycle.restoreCardActions(CardModel.KEYCARD4)
@@ -854,7 +853,7 @@ fun main() = runBlocking {
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
         val preflightFile = MemoryRegistryFile().also { it.failRead = true }
         val preflightRegistry = CardIdentityRegistry(preflightFile, TestCardIdentityCrypto(), MemorySetupJournal())
-        val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
+        val preflight = SessionController(dispatcher = dispatcher, exitProcess = {},
             keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
         preflight.finishStartupRiskSave(true)
         preflight.restoreCardActions(CardModel.KEYCARD4)
@@ -871,7 +870,7 @@ fun main() = runBlocking {
         val credentialRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), credentialJournal)
         credentialRegistry.addFromBackup(key)
         var credentialExited = false
-        val credentialLifecycle = SessionController(true, dispatcher = dispatcher,
+        val credentialLifecycle = SessionController(dispatcher = dispatcher,
             exitProcess = { credentialExited = true },
             keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
             keycardPendingReset = MemoryPendingReset())
@@ -896,7 +895,7 @@ fun main() = runBlocking {
         for (verified in listOf(true, false)) {
             var result: Pair<Boolean, CardModel?>? = null
             var finished = false
-            val host = SessionController(true, dispatcher = dispatcher, exitProcess = { finished = true },
+            val host = SessionController(dispatcher = dispatcher, exitProcess = { finished = true },
                 onSessionClosed = { cleaned, model, _ -> result = cleaned to model },
                 keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
                 keycardPendingReset = MemoryPendingReset())
@@ -916,7 +915,7 @@ fun main() = runBlocking {
             check(result == (true to if (verified) CardModel.KEYCARD4 else null))
         }
         run {
-            val linearHost = SessionController(true, dispatcher = dispatcher, exitProcess = {},
+            val linearHost = SessionController(dispatcher = dispatcher, exitProcess = {},
                 keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
                 keycardPendingReset = MemoryPendingReset())
             linearHost.finishStartupRiskSave(true)
@@ -937,7 +936,7 @@ fun main() = runBlocking {
             }
             linearHost.endSession()
         }
-        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
+        val controller = SessionController(dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         val card = VectorCard(testKey)
         registry.addFirstUseConfirmed(CardModel.KEYCARD4, card.identity)
@@ -1083,7 +1082,6 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     // In-session card registry operations (rename, delete, reset, backup recovery) skip secondary device-auth prompts.
     val auth = RecordingDeviceAuthenticator(DeviceAuthResult.CANCELLED)
     val controller = SessionController(
-        guideComplete = true,
         dispatcher = dispatcher,
         exitProcess = {},
         keycardRegistry = registry,
@@ -1158,7 +1156,6 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     var lookupMode: AssociatedWalletsLookup = AssociatedWalletsLookup.Ready(listOf(mainWallet, signetWallet))
     val openedWallets = mutableListOf<java.util.UUID>()
     val guardController = SessionController(
-        guideComplete = true,
         dispatcher = dispatcher,
         exitProcess = {},
         keycardRegistry = guardRegistry,
@@ -1207,7 +1204,6 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     var recoveryExits = 0
     var openProfileCalls = 0
     val atomicController = SessionController(
-        guideComplete = true,
         dispatcher = dispatcher,
         exitProcess = { recoveryExits++ },
         keycardRegistry = guardRegistry,
@@ -1246,7 +1242,6 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     // :session recovery P31/P32 (e.g. from KEYCARD_OTHER failure) hands openProfileId back cleanly on same network.
     guardRegistry.addFromBackup(linkedKey, CardModel.KEYCARD4)
     val childController = SessionController(
-        guideComplete = true,
         dispatcher = dispatcher,
         exitProcess = { recoveryExits++ },
         keycardRegistry = guardRegistry,

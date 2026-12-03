@@ -61,9 +61,6 @@ internal fun SessionController.rebuildCardRegistryImpl() {
     ) else rebuild(DeviceAuthResult.AUTHENTICATED)
 }
 
-internal fun SessionController.nextDefaultCardLabelImpl(model: CardModel): String =
-    keycardRegistry?.nextDefaultLabel(model) ?: "${defaultCardPrefix(model)} #1"
-
 internal fun SessionController.canHostDeviceAuthenticationImpl(): Boolean {
     if (closing) return false
     val current = state.value
@@ -71,22 +68,14 @@ internal fun SessionController.canHostDeviceAuthenticationImpl(): Boolean {
         (current.page == HostPage.KEYCARD_REGISTRY && current.cardRegistry.error != null)
 }
 
-internal fun SessionController.authenticateRegistryWrite(
-    @Suppress("UNUSED_PARAMETER") title: String,
-    @Suppress("UNUSED_PARAMETER") description: String,
-    onResult: (DeviceAuthResult) -> Unit,
-) {
-    checkOwner()
-    if (closing || !canHostDeviceAuthentication()) {
-        onResult(DeviceAuthResult.UNAVAILABLE)
-        return
+private fun SessionController.canWriteSelectedCard(selected: CardIdentityRecord, unavailable: String): Boolean {
+    if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.cardRegistry.selected?.keyHex != selected.keyHex) {
+        return false
     }
-    onResult(DeviceAuthResult.AUTHENTICATED)
+    if (canHostDeviceAuthentication()) return true
+    updateCardRegistry { it.copy(error = unavailable) }
+    return false
 }
-
-internal fun deviceAuthFailureMessage(result: DeviceAuthResult, suffix: String): String =
-    if (result == DeviceAuthResult.UNAVAILABLE) "设备未设置安全锁屏，$suffix"
-    else "未通过设备锁屏凭据认证，$suffix"
 
 internal fun SessionController.showKeycardDetailImpl(key: ByteArray, model: CardModel? = null) {
     checkOwner()
@@ -160,25 +149,14 @@ internal fun SessionController.renameKeycardRecordImpl(newLabel: String) {
         updateCardRegistry { it.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
         return
     }
-    authenticateRegistryWrite(
-        title = "修改卡片名称",
-        description = "验证设备锁屏凭据后更新卡片名称。",
-    ) { authResult ->
-        if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.cardRegistry.selected?.keyHex != selected.keyHex) {
-            return@authenticateRegistryWrite
-        }
-        if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            updateCardRegistry { it.copy(error = deviceAuthFailureMessage(authResult, "尚未修改卡片名称。")) }
-            return@authenticateRegistryWrite
-        }
-        try {
-            val registry = requireNotNull(keycardRegistry)
-            val updated = registry.rename(selected.key, selected.model, normalized)
-            val records = registry.readAll()
-            updateCardRegistry { it.copy(selected = updated, records = records, error = null) }
-        } catch (_: Exception) {
-            updateCardRegistry { it.copy(error = "无法修改卡片名称，请检查设备存储后重试。") }
-        }
+    if (!canWriteSelectedCard(selected, "设备未设置安全锁屏，尚未修改卡片名称。")) return
+    try {
+        val registry = requireNotNull(keycardRegistry)
+        val updated = registry.rename(selected.key, selected.model, normalized)
+        val records = registry.readAll()
+        updateCardRegistry { it.copy(selected = updated, records = records, error = null) }
+    } catch (_: Exception) {
+        updateCardRegistry { it.copy(error = "无法修改卡片名称，请检查设备存储后重试。") }
     }
 }
 
@@ -237,59 +215,48 @@ internal fun SessionController.deleteKeycardRecordImpl() {
             return
         }
     }
-    authenticateRegistryWrite(
-        title = "从本机移除卡片",
-        description = "验证设备锁屏凭据后移除本机卡片记录。",
-    ) { authResult ->
-        if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.cardRegistry.selected?.keyHex != selected.keyHex) {
-            return@authenticateRegistryWrite
-        }
-        if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            updateCardRegistry { it.copy(error = deviceAuthFailureMessage(authResult, "尚未移除本机记录。")) }
-            return@authenticateRegistryWrite
-        }
-        val guard = guardedCardDelete
-        if (guard != null) {
-            when (val result = guard(selected) { requireNotNull(keycardRegistry).delete(selected.key, selected.model) }) {
-                GuardedCardWriteResult.Committed -> showKeycardRegistry()
-                is GuardedCardWriteResult.Blocked -> updateCardRegistry {
-                    it.copy(
-                        associatedWallets = AssociatedWalletsLookup.Ready(result.wallets),
-                        deleteBlockedExpandWallets = true,
-                        error = "仍有 ${result.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
-                    )
-                }
-                is GuardedCardWriteResult.Unavailable -> updateCardRegistry {
-                    it.copy(
-                        associatedWallets = AssociatedWalletsLookup.Unavailable(result.reason),
-                        error = result.reason,
-                    )
-                }
-                GuardedCardWriteResult.WriteFailed -> updateCardRegistry {
-                    it.copy(error = "无法移除本机记录，请检查设备存储后重试。")
-                }
+    if (!canWriteSelectedCard(selected, "设备未设置安全锁屏，尚未移除本机记录。")) return
+    val guard = guardedCardDelete
+    if (guard != null) {
+        when (val result = guard(selected) { requireNotNull(keycardRegistry).delete(selected.key, selected.model) }) {
+            GuardedCardWriteResult.Committed -> showKeycardRegistry()
+            is GuardedCardWriteResult.Blocked -> updateCardRegistry {
+                it.copy(
+                    associatedWallets = AssociatedWalletsLookup.Ready(result.wallets),
+                    deleteBlockedExpandWallets = true,
+                    error = "仍有 ${result.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                )
             }
-            return@authenticateRegistryWrite
-        }
-        when (val fallbackLookup = queryAssociatedWalletsFor(selected)) {
-            is AssociatedWalletsLookup.Unavailable -> updateCardRegistry {
-                it.copy(associatedWallets = fallbackLookup, error = fallbackLookup.reason)
+            is GuardedCardWriteResult.Unavailable -> updateCardRegistry {
+                it.copy(
+                    associatedWallets = AssociatedWalletsLookup.Unavailable(result.reason),
+                    error = result.reason,
+                )
             }
-            is AssociatedWalletsLookup.Ready -> if (fallbackLookup.wallets.isNotEmpty()) {
-                updateCardRegistry {
-                    it.copy(
-                        associatedWallets = fallbackLookup,
-                        deleteBlockedExpandWallets = true,
-                        error = "仍有 ${fallbackLookup.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
-                    )
-                }
-            } else {
-                try {
-                    requireNotNull(keycardRegistry).delete(selected.key, selected.model)
-                    showKeycardRegistry()
-                } catch (_: Exception) {
-                    updateCardRegistry { it.copy(error = "无法移除本机记录，请检查设备存储后重试。") }
-                }
+            GuardedCardWriteResult.WriteFailed -> updateCardRegistry {
+                it.copy(error = "无法移除本机记录，请检查设备存储后重试。")
+            }
+        }
+        return
+    }
+    when (val fallbackLookup = queryAssociatedWalletsFor(selected)) {
+        is AssociatedWalletsLookup.Unavailable -> updateCardRegistry {
+            it.copy(associatedWallets = fallbackLookup, error = fallbackLookup.reason)
+        }
+        is AssociatedWalletsLookup.Ready -> if (fallbackLookup.wallets.isNotEmpty()) {
+            updateCardRegistry {
+                it.copy(
+                    associatedWallets = fallbackLookup,
+                    deleteBlockedExpandWallets = true,
+                    error = "仍有 ${fallbackLookup.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                )
+            }
+        } else {
+            try {
+                requireNotNull(keycardRegistry).delete(selected.key, selected.model)
+                showKeycardRegistry()
+            } catch (_: Exception) {
+                updateCardRegistry { it.copy(error = "无法移除本机记录，请检查设备存储后重试。") }
             }
         }
     }

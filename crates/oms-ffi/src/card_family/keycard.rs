@@ -97,17 +97,7 @@ impl KeycardIdentityProbe {
         channel: Arc<CardChannelAdapter>,
         registered: Vec<Vec<u8>>,
     ) -> Result<Arc<Self>, SessionError> {
-        let registered = match registered
-            .iter()
-            .map(|key| {
-                let key = <[u8; 33]>::try_from(key.as_slice())
-                    .map_err(|_| SessionError::InvalidCardIdentity)?;
-                oms_signer_keycard::encode_identity_backup(&key)
-                    .map_err(|_| SessionError::InvalidCardIdentity)?;
-                Ok(key)
-            })
-            .collect::<Result<Vec<_>, _>>()
-        {
+        let registered = match Self::parse_registered_keys(&registered) {
             Ok(registered) => registered,
             Err(error) => {
                 channel.close();
@@ -228,7 +218,7 @@ impl KeycardIdentityProbe {
             .map(|key| {
                 let key = <[u8; 33]>::try_from(key.as_slice())
                     .map_err(|_| SessionError::InvalidCardIdentity)?;
-                oms_signer_keycard::encode_identity_backup(&key)
+                oms_signer_keycard::validate_identity_public_key(&key)
                     .map_err(|_| SessionError::InvalidCardIdentity)?;
                 Ok(key)
             })

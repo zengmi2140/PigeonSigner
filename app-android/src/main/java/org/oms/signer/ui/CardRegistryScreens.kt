@@ -168,7 +168,6 @@ import org.oms.signer.session.normalizeCardLabel
     session: SessionController,
     nfc: NfcAvailability = NfcAvailability.ENABLED,
     openNfcSettings: () -> Unit = {},
-    @Suppress("UNUSED_PARAMETER") wordList: List<String> = emptyList(),
     startCardTargetSession: ((SessionAction, ExpectedCardTarget) -> Unit)? = null,
 ) {
     val record = state.cardRegistry.selected ?: return

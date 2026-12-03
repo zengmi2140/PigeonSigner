@@ -35,9 +35,6 @@ import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitPinKind
-import org.oms.signer.camera.CameraScanMode
-import org.oms.signer.camera.PublicScanResult
-import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
@@ -70,13 +67,9 @@ internal fun cardInitTitle(view: CardInitView): String = when {
     view.stage == CardInitStage.FINGERPRINT -> "钱包指纹"
     view.stage in setOf(CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD) -> "抄写助记词"
     view.stage == CardInitStage.REENTER -> "核对助记词"
-    view.stage in setOf(CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_ENTRY) -> "导入助记词"
+    view.stage == CardInitStage.BACKUP_WORDS -> "导入助记词"
     view.stage in setOf(CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT) -> "密码短语"
     else -> "初始化卡片"
-}
-
-private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
-    else -> null
 }
 
 @Composable internal fun CardInitScreen(
@@ -84,9 +77,6 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
     session: SessionController,
     nfcState: NfcReaderState,
     visible: Boolean,
-    cameraPermission: CameraPermission,
-    requestCamera: () -> Unit,
-    openSettings: () -> Unit,
     words: List<String>,
 ) {
     val view = state.cardInit ?: return
@@ -96,7 +86,6 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
     @Composable fun InitPage(center: Boolean = false, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
         Page(spacing = 12.dp, centerBody = center, head = if (center) ({ CardInitProgress(view) }) else null, foot = foot) {
             if (!center) CardInitProgress(view)
-            if (!center) cardInitBodyTitle(view)?.let { CardActionTitle(it) }
             body()
         }
     }
@@ -260,13 +249,6 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 }
             }
         }
-        CardInitStage.BACKUP_ENTRY -> InitPage {
-            CardInstruction("请在无人窥视的环境中操作。", center = true)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }
-            Column {
-                ListRow(IconKind.LIST, "输入助记词", "使用应用内键盘逐词输入", enabled = enabled) { flow.startBackupWords(12) }
-            }
-        }
         CardInitStage.BACKUP_WORDS -> {
             var confirmDiscard by remember(view.stage) { mutableStateOf(false) }
             val hasInput = view.enteredWords > 0 || view.prefixLength > 0
@@ -312,7 +294,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.PASSPHRASE_CHOICE -> InitPage {
             CardActionTitle("要使用密码短语吗？", center = true)
             HintCard("密码短语不是卡片 PIN，输错会进入其他空钱包而不报错；一旦遗忘，仅凭助记词无法找回资金。", kind = HintKind.WARNING)
-            ModeCard("不使用密码短语", "推荐大多数用户选择，恢复时只需 ${view.wordCount} 词助记词", enabled = enabled, accented = true, appIcon = IconKind.CHECK, onClick = flow::skipPassphrase)
+            ModeCard("不使用密码短语", "推荐大多数用户选择，恢复时只需 ${view.wordCount} 词助记词", enabled = enabled, appIcon = IconKind.CHECK, onClick = flow::skipPassphrase)
             ModeCard("使用密码短语", "高级功能，需单独备份，遗忘将无法恢复资金", enabled = enabled, appIcon = IconKind.KEY, onClick = flow::enterPassphrase)
             if (view.source == CardInitSource.GENERATE) Tiny("设置新密码短语需输入两次并另行纸笔备份。")
         }
@@ -455,7 +437,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                     KeyValue("钱包指纹", fingerprintHex(view.account))
                     KeyValue("密码短语", if (view.passphraseUsed) "恢复时需要" else "未使用", mono = false)
                 }
-                Disclosure("写入后无法读出助记词", listOf("助记词经加密通道写入硬件卡安全芯片后，无法再从卡内导出明文。请务必保管好纸质备份。", CARD_INIT_RISK), dropdown = true)
+                Disclosure("写入后无法读出助记词", listOf("助记词经加密通道写入硬件卡安全芯片后，无法再从卡内导出明文。请务必保管好纸质备份。", CARD_INIT_RISK))
             } else {
                 Title("确认设置 PIN", center = true)
                 Sub("将在未记录身份的卡片上设置日常 PIN，请在私密安全环境中操作。", center = true)
@@ -463,7 +445,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                     "本次只设置 PIN，不会写入钱包。",
                     "PIN 遗忘或锁定后无法解锁，请妥善保管备份。",
                 ))
-                Disclosure("为什么先设置 PIN", listOf(CARD_INIT_RISK), dropdown = true)
+                Disclosure("为什么先设置 PIN", listOf(CARD_INIT_RISK))
             }
         }
         CardInitStage.WRITE -> if (view.writing) InitPage(center = true) {
@@ -513,7 +495,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 cardInitOutcomeMessage(view.outcome, view.model),
             ).distinct()
             if (details.isNotEmpty()) {
-                Disclosure("查看详情", details, dropdown = true)
+                Disclosure("查看详情", details)
             }
         }
     }

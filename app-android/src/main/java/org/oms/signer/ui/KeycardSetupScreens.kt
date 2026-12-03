@@ -7,7 +7,7 @@ import org.oms.signer.session.HostState
 import org.oms.signer.session.KeycardSetupStage
 import org.oms.signer.session.SessionController
 
-@Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability, @Suppress("UNUSED_PARAMETER") words: List<String> = emptyList()) {
+@Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     val view = state.keycardSetup ?: return
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     val centerStages = setOf(
@@ -46,7 +46,6 @@ import org.oms.signer.session.SessionController
                         "身份私钥在首次写入时经 NFC 明文发送，请确认卡片物理来源与操作环境可信。",
                         "写入前无法确定卡里是否已有 PIN 或钱包，写后核对无法发现明文被窃听。",
                     ),
-                    dropdown = true,
                 )
             }
             KeycardSetupStage.WAIT_WRITE -> TapWaiting(

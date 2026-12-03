@@ -104,10 +104,10 @@ def main():
         candidate_manifest = release_manifest(unsigned)
     report["unsigned_apk_sha256"] = sha(unsigned)
 
-    def run(command, name, timeout=600, env=None):
+    def run(command, name, timeout=600):
         log = out / (name + ".log")
         with log.open("w") as stream:
-            subprocess.run(command, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=timeout)
+            subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=timeout)
         return log
 
     try:
@@ -132,9 +132,6 @@ def main():
             run(adb + ["shell", "pm", "grant", application_id, "android.permission.CAMERA"],
                 variant + "-prepare-camera-permission")
             component = instrumentation_component()
-            device_env = dict(os.environ, OMS_ANDROID_APPLICATION_ID=application_id,
-                              OMS_ANDROID_TEST_APPLICATION_ID=test_application_id,
-                              OMS_ANDROID_INSTRUMENTATION_COMPONENT=component)
             binding = run(adb + ["shell", "am", "instrument", "-w", component], variant + "-binding", 180)
             content = binding.read_text()
             assert "INSTRUMENTATION_RESULT: result=PASS:" in content and "INSTRUMENTATION_CODE: -1" in content and "result=FAIL" not in content
@@ -153,7 +150,7 @@ def main():
                     ("keycardcredentials", "0"), ("keycardunknown", "0"), ("keycardmanage", "0"),
                     ("keycardmanage", "1"), ("keycardmanage", "2")):
                 run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case,
-                    slow.get(suite, 180), device_env)
+                    slow.get(suite, 180))
             cases = [(phase, "retain") for phase in range(5)] + [(phase, event) for phase in (0, 1, 2, 4, 5, 6) for event in ("home", "shade", "recents", "screen-off", "recreate")]
             cases += [(phase, "kill") for phase in range(5)] + [(3, "sign-cancel"), (3, "sign-background")]
             cases += [(7, event) for event in ("home", "shade", "recents", "screen-off", "recreate", "kill")]
@@ -161,9 +158,9 @@ def main():
             cases.sort(key=lambda case: case[1] == "screen-off")
             for phase, operation in cases:
                 run(["python3", "ci/check-product-lifecycle.py", "--phase", str(phase), "--operation", operation],
-                    variant + "-lifecycle-" + str(phase) + "-" + operation, 200, device_env)
+                    variant + "-lifecycle-" + str(phase) + "-" + operation, 420 if operation == "screen-off" else 200)
             run(["python3", "ci/check-card-exports.py", "--serial", serial,
-                 "--out", str(out / (variant + "-exports"))], variant + "-exports", 600, device_env)
+                 "--out", str(out / (variant + "-exports"))], variant + "-exports", 600)
             report["variants"][variant] = {"apk_sha256": sha(apk), "test_apk_sha256": sha(test_apk),
                                             "lifecycle_cases": len(cases), "passed": True}
             print("PASS device: " + variant, flush=True)

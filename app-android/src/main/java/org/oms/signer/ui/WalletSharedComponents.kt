@@ -870,12 +870,6 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     }
 }
 
-private fun accountExportUse(mode: AccountExportMode): String = when (mode) {
-    AccountExportMode.UR_ACCOUNT -> "适用于 Sparrow、BlueWallet 等主流观察钱包"
-    AccountExportMode.UR_HDKEY -> "适用于支持 HDKey 的观察钱包"
-    AccountExportMode.TEXT -> "单张静态码适合摄像头对焦较慢的设备"
-}
-
 internal fun inspectScannedMultisig(network: AppNetwork, result: PublicScanResult): ImportedMultisigView? {
     val text = when (result) {
         is PublicScanResult.PolicyText -> result.text

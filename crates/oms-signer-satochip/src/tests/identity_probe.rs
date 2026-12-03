@@ -88,40 +88,22 @@ fn v016_status_accepts_external_seeded_vector() {
 }
 
 #[test]
-fn satochip_identity_backup_roundtrips_and_rejects_corruption() {
+fn satochip_identity_key_validation_rejects_invalid_keys() {
     let key: [u8; 33] = signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
         .try_into()
         .expect("compressed key");
-    let v012 = crate::encode_identity_backup(crate::CardProfile::V0_12, &key).expect("encode 012");
-    let v016 = crate::encode_identity_backup(crate::CardProfile::V0_16, &key).expect("encode 016");
-    assert!(v012.starts_with("PIGEON-SC1:012:"));
-    assert!(v016.starts_with("PIGEON-SC1:016:"));
-    assert_eq!(
-        crate::parse_identity_backup(&v012),
-        Ok((crate::CardProfile::V0_12, key))
-    );
-    assert_eq!(
-        crate::parse_identity_backup(&v016),
-        Ok((crate::CardProfile::V0_16, key))
-    );
+    assert_eq!(crate::validate_identity_public_key(&key), Ok(()));
 
-    let mut bad_checksum = v012.clone();
-    bad_checksum.pop();
-    bad_checksum.push(if v012.ends_with('0') { '1' } else { '0' });
-    let mut upper = v012.clone();
-    upper.make_ascii_uppercase();
-    for bad in [
-        bad_checksum,
-        v012.replace("PIGEON-SC1", "PIGEON-KC1"),
-        v012.replace(":012:", ":013:"),
-        upper,
-        format!("PIGEON-SC1:012:{}:00000000", "00".repeat(33)),
-        format!(" {v012}"),
-    ] {
+    let mut wrong_prefix = key;
+    wrong_prefix[0] = 0x04;
+    let short_key = &key[..32];
+    let mut off_curve = [0xff; 33];
+    off_curve[0] = 0x02;
+
+    for invalid in [&wrong_prefix[..], short_key, &off_curve] {
         assert_eq!(
-            crate::parse_identity_backup(&bad),
-            Err(crate::SatochipError::InvalidAuthentikey),
-            "rejected malformed backup: {bad}"
+            crate::validate_identity_public_key(invalid),
+            Err(crate::SatochipError::InvalidAuthentikey)
         );
     }
 }

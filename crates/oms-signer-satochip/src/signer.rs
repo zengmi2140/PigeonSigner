@@ -72,7 +72,7 @@ pub fn probe_open_channel(
     registered: &[(CardProfile, [u8; 33])],
 ) -> Result<SatochipAutoProbe, SatochipError> {
     for (_, bytes) in registered {
-        crate::backup::parse_compressed_public_key(bytes)?;
+        crate::identity::parse_compressed_public_key(bytes)?;
     }
     let status = crate::profile::read_status(channel)?;
     let state = classify_auto_probe_state(&status)?;
@@ -133,8 +133,8 @@ pub fn probe_signing_identity(
     probe_identity_inner(channel, &mut random, expected_profile, registered, true)
 }
 
-/// Probes any compatible Satochip card's identity without sending any PIN (for
-/// identity management or backup verification). Always closes `channel`.
+/// Probes any compatible Satochip card's identity without sending any PIN for
+/// identity management. Always closes `channel`.
 pub fn probe_card_identity(
     channel: &dyn oms_signer_api::CardChannel,
     expected_profile: Option<CardProfile>,
@@ -142,23 +142,6 @@ pub fn probe_card_identity(
 ) -> Result<SatochipProbeOutcome, SatochipError> {
     let mut random = SystemRandom;
     probe_identity_inner(channel, &mut random, expected_profile, registered, false)
-}
-
-/// Verifies without PIN that the presented card matches the backup's profile
-/// and holds the private key matching `expected_authentikey`. Always closes `channel`.
-pub fn verify_backup_identity(
-    channel: &dyn oms_signer_api::CardChannel,
-    profile: CardProfile,
-    expected_authentikey: &[u8; 33],
-) -> Result<(), SatochipError> {
-    let outcome = probe_card_identity(channel, Some(profile), &[(profile, *expected_authentikey)])?;
-    match outcome {
-        SatochipProbeOutcome::Matched {
-            profile: actual_profile,
-            authentikey,
-        } if actual_profile == profile && authentikey == *expected_authentikey => Ok(()),
-        _ => Err(SatochipError::IdentityMismatch),
-    }
 }
 
 pub(crate) fn probe_identity_for_status(
@@ -205,7 +188,7 @@ fn parse_candidate_keys(
 ) -> Result<Vec<PublicKey>, SatochipError> {
     let mut candidates = Vec::new();
     for (profile, bytes) in registered {
-        let key = crate::backup::parse_compressed_public_key(bytes)?;
+        let key = crate::identity::parse_compressed_public_key(bytes)?;
         if *profile == target_profile && !candidates.contains(&key) {
             candidates.push(key);
         }
@@ -221,7 +204,7 @@ pub(crate) fn probe_identity_inner(
     require_signing_ready: bool,
 ) -> Result<SatochipProbeOutcome, SatochipError> {
     for (_, bytes) in registered {
-        if let Err(error) = crate::backup::parse_compressed_public_key(bytes) {
+        if let Err(error) = crate::identity::parse_compressed_public_key(bytes) {
             channel.close();
             return Err(error);
         }

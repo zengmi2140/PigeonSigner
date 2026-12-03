@@ -15,7 +15,6 @@ import org.oms.signer.bindings.CardPinRules
 import org.oms.signer.bindings.KeycardIssuer
 import org.oms.signer.bindings.SatochipRegistration
 import org.oms.signer.bindings.SessionException
-import java.io.File
 
 private class ScriptPinChannel : CardChannel {
     var closed = false
@@ -432,40 +431,32 @@ fun main() {
 
     // 6. SessionController treats HostPage.CARD_PIN_MANAGE as Tier B and preserves :session on background.
     run {
-        val dir = java.nio.file.Files.createTempDirectory("oms-pin-manage-check-").toFile()
-        try {
-            val registry = CardIdentityRegistry(
-                file = object : RegistryFile {
-                    private var data: ByteArray? = null
-                    override fun read(): ByteArray? = data
-                    override fun write(bytes: ByteArray) { data = bytes }
-                    override fun reset(bytes: ByteArray) { data = bytes }
-                },
-                crypto = TestCardIdentityCrypto(),
-            )
-            var exits = 0
-            val controller = SessionController(
-                guideComplete = true,
-                dispatcher = Dispatchers.Unconfined,
-                exitProcess = { exits++ },
-                keycardRegistry = registry,
-            )
-            controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
-            controller.restoreCardActions(null, identified = false)
-            controller.beginCardPinManage()
-            check(controller.state.value.page == HostPage.CARD_PIN_MANAGE)
-            check(controller.currentLifecycleTier() == LifecycleTier.TIER_B_CARD_PIN)
-            controller.background()
-            check(exits == 0)
-            check(controller.state.value.page == HostPage.CARD_PIN_MANAGE)
-            controller.leaveCardPinManage()
-            check(controller.state.value.page == HostPage.CARD_ACTIONS)
-            controller.endSession()
-            val unusedFile = File(dir, "unused")
-            check(!unusedFile.exists())
-        } finally {
-            dir.deleteRecursively()
-        }
+        val registry = CardIdentityRegistry(
+            file = object : RegistryFile {
+                private var data: ByteArray? = null
+                override fun read(): ByteArray? = data
+                override fun write(bytes: ByteArray) { data = bytes }
+                override fun reset(bytes: ByteArray) { data = bytes }
+            },
+            crypto = TestCardIdentityCrypto(),
+        )
+        var exits = 0
+        val controller = SessionController(
+            dispatcher = Dispatchers.Unconfined,
+            exitProcess = { exits++ },
+            keycardRegistry = registry,
+        )
+        controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+        controller.restoreCardActions(null, identified = false)
+        controller.beginCardPinManage()
+        check(controller.state.value.page == HostPage.CARD_PIN_MANAGE)
+        check(controller.currentLifecycleTier() == LifecycleTier.TIER_B_CARD_PIN)
+        controller.background()
+        check(exits == 0)
+        check(controller.state.value.page == HostPage.CARD_PIN_MANAGE)
+        controller.leaveCardPinManage()
+        check(controller.state.value.page == HostPage.CARD_ACTIONS)
+        controller.endSession()
     }
 
     // 7. New HostError copy checks satisfy forbidden word & formatting constraints.
@@ -568,7 +559,7 @@ fun main() {
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         val dispatcher = Dispatchers.Unconfined
         fun verifyPinManageToResetRejectsWrongCard(targetedEntry: ExpectedCardTarget?) {
-            val controller = SessionController(true, dispatcher, {}, keycardRegistry = registry)
+            val controller = SessionController(dispatcher, {}, keycardRegistry = registry)
             controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
             controller.foreground()
             controller.beginCardPinManage(targetedEntry)

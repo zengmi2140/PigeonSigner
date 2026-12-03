@@ -114,7 +114,6 @@ import org.oms.signer.session.SessionController
                                 "凭据仅在已核验卡片身份的加密连接中发送，身份不符的卡片收不到任何凭据。",
                                 "卡片已有 PIN 时不会发送凭据，也不会覆盖。",
                             ),
-                            dropdown = true,
                         )
                     }
                     KeycardCredentialStage.PUK -> {
