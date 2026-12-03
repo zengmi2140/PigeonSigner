@@ -178,6 +178,82 @@ fn prepared() -> Arc<InitializationSession> {
 }
 
 #[test]
+fn confirmed_import_erases_seed_before_a_dropped_readback() {
+    let v = vectors();
+    let setup = prepared();
+    let readback: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/m7-readback.json"
+    ))
+    .unwrap();
+    let expected = ExpectedCardAccount {
+        path: "m/84h/1h/0h".parse().unwrap(),
+        account_xpub: readback["account_tpub"]
+            .as_str()
+            .unwrap()
+            .parse::<Xpub>()
+            .unwrap()
+            .encode(),
+        child_0_0_public_key: hex(&readback["child_0_0_public_key"]).try_into().unwrap(),
+    };
+    let write = setup
+        .begin_write(
+            Box::new(Zeroizing::new(
+                hex(&readback["seed_hex"]).try_into().unwrap(),
+            )),
+            expected,
+        )
+        .unwrap();
+    let card = Card::new(vec![
+        response(&v["status"]["setup_unseeded"]),
+        response(&signer()["channels"]["first_tap"]["response_hex"]),
+        Ok(vec![0x90, 0]),
+        envelope(&hex(&v["import_seed"]["response_plaintext"]), 4),
+        Err(ChannelError::Timeout),
+    ]);
+    write
+        .connect_with_random(card.clone(), &mut retry_random())
+        .unwrap();
+    write.confirm_risk(true).unwrap();
+    assert_eq!(
+        write.write_and_verify(),
+        Err(InitializationError::Backend(SatochipError::Channel(
+            ChannelError::Timeout
+        )))
+    );
+    card.finished();
+    assert_eq!(write.progress(), Ok(InitializationProgress::AwaitingCard));
+    assert!(lock(&write.secrets).as_ref().unwrap().seed.is_none());
+
+    let seeded = retry_card("seeded_reject", Err(ChannelError::Timeout));
+    write
+        .connect_with_random(seeded.clone(), &mut retry_random())
+        .unwrap();
+    assert_eq!(
+        write.write_and_verify(),
+        Err(InitializationError::Backend(SatochipError::Channel(
+            ChannelError::Timeout
+        )))
+    );
+    assert_eq!(seeded.commands().last().unwrap()[1], 0x6D);
+    seeded.finished();
+
+    let empty = Card::new(vec![
+        response(&v["status"]["setup_unseeded"]),
+        response(&signer()["channels"]["first_tap"]["response_hex"]),
+        Ok(vec![0x90, 0]),
+    ]);
+    write
+        .connect_with_random(empty.clone(), &mut retry_random())
+        .unwrap();
+    assert_eq!(
+        write.write_and_verify(),
+        Err(InitializationError::ReadbackMismatch)
+    );
+    assert!(!empty.commands().iter().any(|c| c[1] == 0x6C));
+    empty.finished();
+}
+
+#[test]
 fn all_external_card_random_results_and_pin_lifetimes() {
     let v = vectors();
     let f = &v["first_stage"];

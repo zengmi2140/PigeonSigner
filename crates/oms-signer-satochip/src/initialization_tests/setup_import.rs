@@ -328,10 +328,18 @@ fn initialization_disconnect_before_setup_can_restart() {
 
 #[test]
 fn initialization_lost_import_response_reads_back_or_resends_only_if_unseeded() {
-    for written in [false, true] {
+    for (failure, written) in [
+        (ChannelError::Disconnected, false),
+        (ChannelError::Disconnected, true),
+        (ChannelError::Transport, false),
+        (ChannelError::Transport, true),
+    ] {
         let session = session(InitializationPinKind::Existing);
         let mut steps = first_steps(false);
-        steps.push(Step::lost(0x6C));
+        steps.push(Step {
+            response: Err(failure),
+            ..Step::lost(0x6C)
+        });
         let card = Arc::new(ScriptCard::new(steps));
         ready(&session, card.clone());
         assert!(session.write_and_verify().is_err());
@@ -464,7 +472,9 @@ fn initialization_mainnet_readback_matches_external_vector_and_rejects_mismatche
             child_0_0_public_key: bytes(&vector["child_0_0_public_key"]).try_into().unwrap(),
         };
         let session = InitializationSession::new(
-            Box::new(Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap())),
+            Box::new(Zeroizing::new(
+                bytes(&vector["seed_hex"]).try_into().unwrap(),
+            )),
             SecretPin::new(b"1234".to_vec()).unwrap(),
             InitializationPinKind::Existing,
             expected,

@@ -322,7 +322,7 @@ private fun CardInitFlow.retryRandomTap(channel: CardChannel) {
     val current = setupSession ?: run { channel.close(); return }
     publish(view.copy(waitingForTap = false, writing = true, notice = null))
     launch(work = { readSetupResult(current, if (freshRandom) current.fetchCardRandom(channel) else current.retryCardRandom(channel)) },
-        refused = { channel.close() }) { result ->
+        refused = { channel.close() }, generating = true) { result ->
         result.onSuccess {
             freshRandom = false
             acceptSetupResult(it, true)
@@ -349,11 +349,12 @@ private fun CardInitFlow.keycardRandomTap(channel: CardChannel) {
     launch(work = {
         val entropy = cardPorts.fetchCardEntropy(channel)
         try {
+            check(!closed)
             cardPorts.generateMixed(entropy)
         } finally {
             entropy.discard()
         }
-    }, discard = CardInitFlow::dispose, refused = { channel.close() }) { result ->
+    }, discard = CardInitFlow::dispose, refused = { channel.close() }, generating = true) { result ->
         result.onSuccess {
             generation = it
             retryingRandom = false
@@ -413,17 +414,27 @@ private fun CardInitFlow.walletWrite(channel: CardChannel) {
 
 private fun CardInitFlow.keycardWriteFailed(current: KeycardWalletPort, failure: Throwable) {
     if (current.attempted()) {
-        // The seed was sent once; only a new read-only authorization may prove the result.
-        publish(view.copy(stage = CardInitStage.VERIFY, writing = false, waitingForTap = false,
-            notice = CardInitNotice(CardInitProblem.CHANNEL_LOST)))
-        waitForTap()
+        if (failure is CardInitException.CardChannelFailed) {
+            // A transport interruption leaves the result unknown; only read-only checks remain.
+            publish(view.copy(stage = CardInitStage.VERIFY, writing = false, waitingForTap = false,
+                notice = noticeFor(failure)))
+            waitForTap()
+        } else {
+            // Confirmed mismatches and other terminal failures clear the retained PIN.
+            walletStop(failure)
+        }
         return
     }
     when (failure) {
         // Nothing was sent, but the PIN was refused: the user must enter a different one.
-        is CardInitException.WrongPin, is CardInitException.InvalidPin -> publish(view.copy(
-            stage = CardInitStage.PIN, writing = false, waitingForTap = false,
-            pinRevision = view.pinRevision + 1, notice = noticeFor(failure)))
+        is CardInitException.WrongPin, is CardInitException.InvalidPin -> {
+            if (failure is CardInitException.WrongPin && failure.remaining.toInt() == 0) {
+                stop(failure)
+            } else {
+                publish(view.copy(stage = CardInitStage.PIN, writing = false, waitingForTap = false,
+                    pinRevision = view.pinRevision + 1, notice = noticeFor(failure)))
+            }
+        }
         // Nothing was sent and the same PIN may be used with the right card.
         is CardInitException.InvalidCardIdentity, is CardInitException.CardChannelFailed -> publish(view.copy(
             stage = CardInitStage.WRITE, writing = false, waitingForTap = false, notice = noticeFor(failure)))

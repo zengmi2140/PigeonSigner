@@ -184,6 +184,7 @@ pub(super) struct State {
     pub(super) identity: Option<PublicKey>,
     pub(super) risk_confirmed: bool,
     pub(super) seeded: bool,
+    pub(super) import_confirmed: bool,
     pub(super) random_policy: u8,
     pub(super) random_availability: Option<CardRandomAvailability>,
     pub(super) random_failure: Option<InitializationError>,
@@ -313,6 +314,7 @@ impl InitializationSession {
                 identity: None,
                 risk_confirmed: false,
                 seeded: false,
+                import_confirmed: false,
                 random_policy: 0,
                 random_failure: None,
                 phone_only_confirmed: false,
@@ -478,9 +480,9 @@ impl InitializationSession {
                 self.close_tap(state);
                 state.progress = InitializationProgress::AwaitingRiskConfirmation;
             }
-            Err(InitializationError::Backend(SatochipError::Channel(
-                ChannelError::Disconnected | ChannelError::NotConnected | ChannelError::Timeout,
-            ))) => {
+            Err(InitializationError::Backend(SatochipError::Channel(error)))
+                if *error != ChannelError::Transport || self.lifecycle.has(IMPORT_SENT) =>
+            {
                 if state.identity.is_none() && self.lifecycle.has(PIN_SENT) {
                     self.end_locked(state);
                 } else {

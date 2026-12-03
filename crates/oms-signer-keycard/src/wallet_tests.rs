@@ -1,8 +1,10 @@
 use bitcoin::NetworkKind;
 use bitcoin::bip32::{ChildNumber as Bip32ChildNumber, Xpriv, Xpub};
 use bitcoin::secp256k1::Secp256k1;
-use oms_signer_api::{ChildNumber, DerivationPath};
+use oms_signer_api::{CardChannel, ChannelError, ChildNumber, DerivationPath};
 use serde_json::Value;
+use std::sync::Arc;
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 use crate::card_double::Vectors;
@@ -155,6 +157,56 @@ fn the_write_sends_the_vector_seed_once_and_reads_back_the_official_account() {
 }
 
 #[test]
+fn the_first_readback_has_no_pending_seed() {
+    struct ReadbackCheck {
+        card: Arc<crate::card_double::SimulatedCard>,
+        wallet: Arc<PendingWallet>,
+    }
+
+    impl CardChannel for ReadbackCheck {
+        fn transmit(&self, command: &[u8]) -> Result<Vec<u8>, ChannelError> {
+            if self.card.has_wallet() {
+                assert!(
+                    !self.wallet.has_pending_seed(),
+                    "seed survived into readback"
+                );
+            }
+            self.card.transmit(command)
+        }
+
+        fn is_connected(&self) -> bool {
+            self.card.is_connected()
+        }
+
+        fn set_timeout(&self, timeout: Duration) -> Result<(), ChannelError> {
+            self.card.set_timeout(timeout)
+        }
+
+        fn close(&self) {
+            self.card.close();
+        }
+    }
+
+    let vectors = Vectors::load();
+    let card = vectors.card().without_wallet();
+    let wallet = Arc::new(wallet(vectors.trusted_card()));
+    let checked = Arc::new(ReadbackCheck {
+        card,
+        wallet: wallet.clone(),
+    });
+    assert_eq!(
+        wallet.write_with_random(
+            checked,
+            &vectors.trust(),
+            &pin(),
+            &mut vectors.random(),
+            || true
+        ),
+        Ok(WalletSetupStatus { has_wallet: true })
+    );
+}
+
+#[test]
 fn a_card_that_already_holds_a_wallet_receives_no_load_key() {
     let vectors = Vectors::load();
     let card = vectors.card().with_wallet(seed().as_slice());
@@ -212,6 +264,7 @@ fn a_cancelled_write_sends_the_pin_but_never_the_seed() {
     assert_eq!(card.verify_pin_commands().len(), 1);
     assert!(card.load_key_commands().is_empty());
     assert!(!card.has_wallet());
+    assert!(wallet.has_pending_seed());
 }
 
 #[test]
@@ -258,6 +311,7 @@ fn a_lost_load_key_response_is_proved_by_a_new_read_only_authorization() {
     );
     assert_eq!(card.load_key_commands().len(), 1);
     assert!(card.has_wallet());
+    assert!(!wallet.has_pending_seed());
 
     let card = card.reconnect();
     assert_eq!(
@@ -303,9 +357,9 @@ fn the_pending_seed_is_redacted_and_erased_on_clear() {
     let vectors = Vectors::load();
     let mut wallet = wallet(vectors.trusted_card());
     assert_eq!(format!("{wallet:?}"), "<redacted>");
-    assert!(wallet.seed().iter().any(|byte| *byte != 0));
+    assert!(wallet.has_pending_seed());
     wallet.clear();
-    assert!(wallet.seed().iter().all(|byte| *byte == 0));
+    assert!(!wallet.has_pending_seed());
 }
 
 #[test]

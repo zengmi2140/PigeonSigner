@@ -123,8 +123,11 @@ pub struct KeycardWalletSetup {
     attempted: AtomicBool,
 }
 
-pub(crate) type WalletFactory =
-    dyn Fn(Box<Zeroizing<[u8; BIP39_SEED_LEN]>>, ExpectedWalletAccount, [u8; 33]) -> Arc<dyn WalletCard>;
+pub(crate) type WalletFactory = dyn Fn(
+    Box<Zeroizing<[u8; BIP39_SEED_LEN]>>,
+    ExpectedWalletAccount,
+    [u8; 33],
+) -> Arc<dyn WalletCard>;
 
 #[uniffi::export]
 impl KeycardWalletSetup {
@@ -157,7 +160,7 @@ impl KeycardWalletSetup {
             let card_pin = CardPin::new(&pin).map_err(map_error)?;
             drop(card_pin);
             let mut inner = self.lock();
-            if inner.phase != Phase::Ready || inner.card.is_none() || inner.pin.is_none() {
+            if inner.phase != Phase::Ready || inner.card.is_none() || inner.pin.is_some() {
                 return Err(CardInitError::InvalidState);
             }
             inner.pin = Some(Zeroizing::new(pin.clone()));
@@ -179,8 +182,13 @@ impl KeycardWalletSetup {
                 channel.close();
                 return Err(CardInitError::InvalidState);
             }
-            let (Some(card), Some(pin)) = (inner.card.clone(), inner.pin.take()) else {
+            let Some(card) = inner.card.clone() else {
                 inner.phase = Phase::Done;
+                drop(inner);
+                channel.close();
+                return Err(CardInitError::InvalidState);
+            };
+            let Some(pin) = inner.pin.take() else {
                 drop(inner);
                 channel.close();
                 return Err(CardInitError::InvalidState);
@@ -215,20 +223,48 @@ impl KeycardWalletSetup {
                     .is_some_and(|active| Arc::ptr_eq(active, &channel));
             if active {
                 inner.in_flight = None;
-                match (&result, attempted) {
+                match (result.as_ref().err().copied(), attempted) {
                     // A completed readback already proves the wallet; the PIN is not kept.
-                    (Ok(_), _) => {
+                    (None, _) => {
                         inner.pin = None;
                         inner.card = None;
                         inner.phase = Phase::Done;
                     }
-                    (Err(_), true) => {
+                    // Only a transport interruption after LOAD KEY may be resolved by a
+                    // new read-only authorization, which needs the already verified PIN.
+                    (Some(KeycardError::Channel(_)), true) => {
                         inner.pin = Some(pin);
                         inner.phase = Phase::Attempted;
                     }
-                    (Err(_), false) => {
+                    // A retryable PIN refusal clears the rejected bytes but keeps the
+                    // pre-write wallet so the user can enter a different PIN.
+                    (Some(KeycardError::WrongPin { remaining }), false) if remaining > 0 => {
+                        inner.pin = None;
+                        inner.phase = Phase::Ready;
+                    }
+                    (Some(KeycardError::InvalidPin), false) => {
+                        inner.pin = None;
+                        inner.phase = Phase::Ready;
+                    }
+                    // A different card or a transport failure before LOAD KEY is safe to
+                    // retry with the same PIN and pending seed.
+                    (
+                        Some(
+                            KeycardError::Channel(_)
+                            | KeycardError::IdentityMismatch
+                            | KeycardError::InvalidCertificate
+                            | KeycardError::UntrustedCard,
+                        ),
+                        false,
+                    ) => {
                         inner.pin = Some(pin);
                         inner.phase = Phase::Ready;
+                    }
+                    // Readback mismatch and every other terminal failure end the setup.
+                    (Some(_), _) => {
+                        inner.pin = None;
+                        inner.card = None;
+                        inner.phase = Phase::Done;
                     }
                 }
             }

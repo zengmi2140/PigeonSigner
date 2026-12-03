@@ -6,6 +6,7 @@
 //! drop and never reach `Debug`, `Display` or a log.
 
 use std::fmt;
+use std::sync::Mutex;
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -228,11 +229,10 @@ pub const BIP39_SEED_LEN: usize = 64;
 /// One BIP39 seed waiting for the single LOAD KEY, with the public account the card
 /// must report afterwards.
 ///
-/// The seed is the card's only copy until it is sent; the phone keeps it here and in
-/// the caller's initialization handle, and erases it as soon as the write attempt
-/// settles either way.
+/// A retry before LOAD KEY can still use the seed. After the command returns,
+/// only the expected public account is needed for readback.
 pub struct PendingWallet {
-    seed: Box<Zeroizing<[u8; BIP39_SEED_LEN]>>,
+    seed: Mutex<Option<Box<Zeroizing<[u8; BIP39_SEED_LEN]>>>>,
     expected: crate::wallet::ExpectedWalletAccount,
 }
 
@@ -241,7 +241,10 @@ impl PendingWallet {
         seed: Box<Zeroizing<[u8; BIP39_SEED_LEN]>>,
         expected: crate::wallet::ExpectedWalletAccount,
     ) -> Self {
-        Self { seed, expected }
+        Self {
+            seed: Mutex::new(Some(seed)),
+            expected,
+        }
     }
 
     /// The public account and the identity that must be presented, for read-only checks.
@@ -249,13 +252,25 @@ impl PendingWallet {
         &self.expected
     }
 
-    pub(crate) fn seed(&self) -> &[u8; BIP39_SEED_LEN] {
-        &self.seed
+    pub(crate) fn take_seed(&self) -> Result<Box<Zeroizing<[u8; BIP39_SEED_LEN]>>, KeycardError> {
+        self.seed
+            .lock()
+            .map_err(|_| KeycardError::SessionEnded)?
+            .take()
+            .ok_or(KeycardError::SessionEnded)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_pending_seed(&self) -> bool {
+        self.seed.lock().unwrap().is_some()
     }
 
     /// Erases the seed now instead of waiting for the drop.
     pub fn clear(&mut self) {
-        self.seed.zeroize();
+        self.seed
+            .get_mut()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
     }
 }
 

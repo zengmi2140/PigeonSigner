@@ -43,6 +43,10 @@ impl InitializationSession {
         let identity = state.identity.ok_or(InitializationError::NotReady)?;
         let secure = state.secure.as_mut().ok_or(InitializationError::NotReady)?;
         if !state.seeded {
+            // A new tap's status cannot reopen a confirmed write.
+            if state.import_confirmed {
+                return Err(InitializationError::ReadbackMismatch);
+            }
             let seed = {
                 let secrets = lock(&self.secrets);
                 let source = secrets
@@ -69,6 +73,10 @@ impl InitializationSession {
             let returned_identity = parse_authentikey_response(response?.as_slice())?;
             if returned_identity != identity {
                 return Err(SatochipError::IdentityMismatch.into());
+            }
+            state.import_confirmed = true;
+            if let Some(secrets) = lock(&self.secrets).as_mut() {
+                secrets.seed.take();
             }
             state.seeded = true;
         }

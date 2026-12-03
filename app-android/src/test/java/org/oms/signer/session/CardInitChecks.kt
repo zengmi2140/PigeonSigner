@@ -34,12 +34,14 @@ private class FakeHost : CardInitHost {
     var publishes = 0
     var leaves = 0
     var ends = 0
+    var beforeResult: (() -> Unit)? = null
     var resolvedModel: CardModel? = null
     override fun checkOwner() = Unit
     override fun available() = isAvailable
     override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) {
         queue.add {
             val result = try { Result.success(work()) } catch (failure: Exception) { Result.failure(failure) }
+            beforeResult?.invoke()
             done(result)
         }
     }
@@ -637,7 +639,11 @@ private fun firstConnectReturnsMaterial(words: List<String>) {
     rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.CARD_ENTROPY_NOTICE && rig.view.cardRandomRetryPinRequired)
-    rig.flow.confirmPhoneOnly(); rig.host.drain()
+    rig.flow.confirmPhoneOnly()
+    check(rig.flow.lifecycleTier(HostPage.CARD_INIT) == LifecycleTier.TIER_A_SEED)
+    rig.host.queue.removeFirst().invoke()
+    check(rig.flow.lifecycleTier(HostPage.CARD_INIT) == LifecycleTier.TIER_A_SEED)
+    rig.host.drain()
     check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24)
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
@@ -944,6 +950,23 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
     controller.background()
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(controller.cardInit.displayedWord(0) == -1 && controller.state.value.page == HostPage.ENDED)
+
+    val keycard = SessionController(dispatcher = dispatcher, exitProcess = { exits++ })
+    keycard.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    keycard.foreground()
+    keycard.startKeycardWallet(ByteArray(33), words)
+    val ports = FakePorts()
+    val flow = CardInitFlow(ports, keycard.cardInitHost, AppNetwork.SIGNET, CardModel.KEYCARD4)
+    keycard.activeCardInit = flow
+    flow.start(words)
+    flow.chooseGenerate()
+    flow.waitForTap()
+    val channel = FakeChannel()
+    flow.onChannel(channel, flow.current.tapToken)
+    keycard.background()
+    check(keycard.state.value.page == HostPage.ENDED)
+    withTimeout(5000) { while (exits < 2) delay(1) }
+    check(channel.closes == 1 && ports.generations.isEmpty())
 }
 
 
@@ -1339,6 +1362,30 @@ private fun startupUseChecks() = runBlocking {
 }
 
 /** B04/A-154: an abnormal account() failure stops the flow instead of escaping the completion dispatch. */
+private fun generationInFlightEndsWithTheSession(words: List<String>) {
+    for (alreadyGenerated in listOf(false, true)) {
+        val ports = FakePorts()
+        val host = FakeHost()
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.KEYCARD4)
+        val channel = FakeChannel()
+        flow.start(words)
+        flow.chooseGenerate()
+        flow.waitForTap()
+        check(flow.lifecycleTier(HostPage.CARD_INIT) != LifecycleTier.TIER_A_SEED)
+        flow.onChannel(channel, flow.current.tapToken)
+        check(flow.lifecycleTier(HostPage.CARD_INIT) == LifecycleTier.TIER_A_SEED)
+
+        if (alreadyGenerated) host.beforeResult = { check(flow.detachForTeardown() == null) }
+        else check(flow.detachForTeardown() == null)
+        val publishes = host.publishes
+        host.drain()
+        if (alreadyGenerated) check(ports.generations.single().let { it.erased && it.closes == 1 })
+        else check(ports.generations.isEmpty())
+        check(channel.closes == 1)
+        check(host.publishes == publishes && flow.displayedWord(0) == -1)
+    }
+}
+
 private fun generationAccountFailureStopsTheFlow(words: List<String>) {
     val rig = Rig(words)
     rig.generateAndVerify()
@@ -1599,6 +1646,7 @@ fun main() {
         println("PASS: Android flow and FFI with 0.16 simulator")
     }
     generatedWriteCompletes(words)
+    generationInFlightEndsWithTheSession(words)
     generationAccountFailureStopsTheFlow(words)
     backupAccountFailureStopsTheFlow(words)
     accountFailureIsMootAfterTheFlowCloses(words)

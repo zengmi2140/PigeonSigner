@@ -232,6 +232,10 @@ impl KeycardCredentialSetup {
         let mut inner = self.lock();
         if inner.phase == Phase::Attempted {
             inner.status = Some(status);
+            if !status.initialized {
+                inner.credentials = None;
+                inner.phase = Phase::Done;
+            }
         }
         Ok(status.into())
     }
@@ -264,7 +268,7 @@ impl KeycardCredentialSetup {
         };
         let anchors = TrustAnchors::default();
         let trust = CardTrust::new(&anchors, &trusted);
-        let result = verify_pin_once(channel.clone(), &trust, credentials.pin());
+        let result = verify_pin_once(channel.clone(), &trust, credentials.pin()).map_err(map_error);
         channel.close();
         let active = {
             let mut inner = self.lock();
@@ -275,24 +279,16 @@ impl KeycardCredentialSetup {
                     .is_some_and(|active| Arc::ptr_eq(active, &channel));
             if active {
                 inner.in_flight = None;
-                inner.credentials = Some(credentials);
-                inner.phase = Phase::Attempted;
+                if settle_verification(&mut inner, credentials, &result) {
+                    self.verify_attempted.store(false, Ordering::SeqCst);
+                }
             }
             active
         };
         if !active {
             return Err(SessionError::InvalidState);
         }
-        let mapped = result.map_err(map_error);
-        // A refusal before the PIN (wrong card, no PIN yet) sent nothing, so the user
-        // may re-present the same card. Anything else may have consumed an attempt.
-        if matches!(
-            &mapped,
-            Err(SessionError::InvalidCardIdentity | SessionError::CardUninitialized)
-        ) {
-            self.verify_attempted.store(false, Ordering::SeqCst);
-        }
-        mapped
+        result
     }
 
     pub fn cancel(&self) {
@@ -324,6 +320,27 @@ impl Drop for KeycardCredentialSetup {
     }
 }
 
+// Keep the grouped PIN/PUK only when card identity or initialization was rejected
+// before a PIN could be sent. Every other result may have consumed an attempt.
+fn settle_verification(
+    inner: &mut Inner,
+    credentials: PendingCredentials,
+    result: &Result<(), SessionError>,
+) -> bool {
+    let retain = matches!(
+        result,
+        Err(SessionError::InvalidCardIdentity | SessionError::CardUninitialized)
+    );
+    if retain {
+        inner.credentials = Some(credentials);
+        inner.phase = Phase::Attempted;
+    } else {
+        inner.credentials = None;
+        inner.phase = Phase::Done;
+    }
+    retain
+}
+
 fn parse_trusted(cards: Vec<Vec<u8>>) -> Result<Vec<[u8; 33]>, SessionError> {
     if cards.is_empty() {
         return Err(SessionError::InvalidCardIdentity);
@@ -351,5 +368,169 @@ fn map_error(error: KeycardError) -> SessionError {
             SessionError::CardUnsupportedVersion
         }
         _ => SessionError::CardSecurityFailure,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Inner, KeycardCredentialSetup, Phase, settle_verification};
+    use crate::{CardChannel, CardChannelAdapter, CardChannelError, SessionError};
+    use oms_signer_keycard::{CardPin, CredentialSetupStatus, PendingCredentials};
+    use serde_json::Value;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    fn decode_hex(value: &str) -> Vec<u8> {
+        value
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let digit = |byte| match byte {
+                    b'0'..=b'9' => byte - b'0',
+                    b'a'..=b'f' => byte - b'a' + 10,
+                    _ => panic!("invalid hex"),
+                };
+                (digit(pair[0]) << 4) | digit(pair[1])
+            })
+            .collect()
+    }
+
+    fn select_vectors() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../test-vectors/keycard/select-vectors.json"
+        ))
+        .expect("select vectors")
+    }
+
+    fn setup_for_verification(trusted: Vec<u8>) -> Arc<KeycardCredentialSetup> {
+        let setup = KeycardCredentialSetup::new(b"123456".to_vec(), vec![trusted]).unwrap();
+        setup.confirm(b"123456".to_vec()).unwrap();
+        {
+            let mut inner = setup.inner.lock().unwrap();
+            inner.phase = Phase::Attempted;
+            inner.status = Some(CredentialSetupStatus {
+                initialized: true,
+                pin_tries: 3,
+                puk_tries: 5,
+                keys_initialized: false,
+            });
+        }
+        setup.attempted.store(true, Ordering::SeqCst);
+        setup
+    }
+
+    fn pending_credentials() -> PendingCredentials {
+        PendingCredentials::generate(CardPin::new(b"123456").unwrap()).unwrap()
+    }
+
+    fn empty_inner() -> Inner {
+        Inner {
+            pin: None,
+            credentials: None,
+            trusted: Vec::new(),
+            phase: Phase::Verifying,
+            status: None,
+            in_flight: None,
+        }
+    }
+
+    struct SelectThenFail {
+        response: Vec<u8>,
+        instructions: Mutex<Vec<u8>>,
+        closed: AtomicBool,
+    }
+
+    impl SelectThenFail {
+        fn new(response: Vec<u8>) -> Arc<Self> {
+            Arc::new(Self {
+                response,
+                instructions: Mutex::new(Vec::new()),
+                closed: AtomicBool::new(false),
+            })
+        }
+
+        fn adapter(self: &Arc<Self>) -> Arc<CardChannelAdapter> {
+            CardChannelAdapter::new(Box::new(Arc::clone(self)))
+        }
+    }
+
+    impl CardChannel for Arc<SelectThenFail> {
+        fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+            self.instructions.lock().unwrap().push(apdu[1]);
+            if apdu[1] == 0xa4 {
+                Ok(self.response.clone())
+            } else {
+                Err(CardChannelError::Transport)
+            }
+        }
+
+        fn is_connected(&self) -> bool {
+            !self.closed.load(Ordering::SeqCst)
+        }
+
+        fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+            Ok(())
+        }
+
+        fn close(&self) {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_pre_pin_identity_refusal_retains_credentials() {
+        let vectors = select_vectors();
+        let response = decode_hex(
+            vectors["responses"]["initialized_applet_4_0_1"]["response"]
+                .as_str()
+                .unwrap(),
+        );
+        let wrong_identity = decode_hex(
+            vectors["certificates"]["synthetic_issuer"]["identity_public_key"]
+                .as_str()
+                .unwrap(),
+        );
+        let setup = setup_for_verification(wrong_identity);
+        let card = SelectThenFail::new(response);
+
+        assert!(matches!(
+            setup.verify_pin(card.adapter()),
+            Err(SessionError::InvalidCardIdentity)
+        ));
+        assert_eq!(card.instructions.lock().unwrap().as_slice(), &[0xa4]);
+        assert_eq!(setup.puk_len(), Ok(12));
+        assert!(!setup.verify_attempted.load(Ordering::SeqCst));
+        assert!(setup.inner.lock().unwrap().credentials.is_some());
+    }
+
+    #[test]
+    fn consumed_or_uncertain_verification_drops_the_grouped_credentials() {
+        let results = [
+            Ok(()),
+            Err(SessionError::CardWrongPin { remaining: 2 }),
+            Err(SessionError::CardPinBlocked),
+            Err(SessionError::CardChannelFailed),
+        ];
+        for result in results {
+            let mut inner = empty_inner();
+            let credentials = pending_credentials();
+            assert!(!settle_verification(&mut inner, credentials, &result));
+            assert!(inner.credentials.is_none());
+            assert!(matches!(inner.phase, Phase::Done));
+        }
+    }
+
+    #[test]
+    fn only_definite_pre_pin_refusals_retain_the_grouped_credentials() {
+        for result in [
+            Err(SessionError::InvalidCardIdentity),
+            Err(SessionError::CardUninitialized),
+        ] {
+            let mut inner = empty_inner();
+            let credentials = pending_credentials();
+            assert!(settle_verification(&mut inner, credentials, &result));
+            assert!(inner.credentials.is_some());
+            assert!(matches!(inner.phase, Phase::Attempted));
+        }
     }
 }

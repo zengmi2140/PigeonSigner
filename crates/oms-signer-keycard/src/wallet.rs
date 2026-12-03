@@ -93,7 +93,10 @@ impl PendingWallet {
         if !before_send() {
             return Err(KeycardError::SessionEnded);
         }
-        let key_uid = session.load_seed(self.seed())?;
+        let seed = self.take_seed()?;
+        let key_uid = session.load_seed(seed.as_slice());
+        drop(seed);
+        let key_uid = key_uid?;
         read_and_match(&mut session, self.expected(), &key_uid)?;
         Ok(WalletSetupStatus { has_wallet: true })
     }

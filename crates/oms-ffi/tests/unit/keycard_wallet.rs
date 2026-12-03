@@ -77,6 +77,9 @@ impl CardChannel for Arc<Channel> {
 #[derive(Clone, Copy)]
 enum Write {
     Ok,
+    WrongPinOnce,
+    InvalidPinOnce,
+    ChannelBeforeSendOnce,
     FailBeforeSend(KeycardError),
     FailAfterSend(KeycardError),
 }
@@ -93,6 +96,7 @@ struct FakeWallet {
     writes: AtomicU32,
     verifies: AtomicU32,
     gates: Mutex<Vec<bool>>,
+    pins: Mutex<Vec<(bool, bool)>>,
 }
 
 impl FakeWallet {
@@ -103,6 +107,7 @@ impl FakeWallet {
             writes: AtomicU32::new(0),
             verifies: AtomicU32::new(0),
             gates: Mutex::new(Vec::new()),
+            pins: Mutex::new(Vec::new()),
         })
     }
 
@@ -117,18 +122,42 @@ impl FakeWallet {
     fn gates(&self) -> Vec<bool> {
         self.gates.lock().unwrap().clone()
     }
+
+    fn pins(&self) -> Vec<(bool, bool)> {
+        self.pins.lock().unwrap().clone()
+    }
 }
 
 impl WalletCard for FakeWallet {
     fn write(
         &self,
         _channel: Arc<CardChannelAdapter>,
-        _pin: &oms_signer_keycard::CardPin,
+        pin: &oms_signer_keycard::CardPin,
         before_send: &mut dyn FnMut() -> bool,
     ) -> Result<WalletSetupStatus, KeycardError> {
-        self.writes.fetch_add(1, Ordering::SeqCst);
-        match *self.write.lock().unwrap() {
-            Write::Ok => {
+        let attempt = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
+        self.pins
+            .lock()
+            .unwrap()
+            .push((pin.matches(b"246810"), pin.matches(b"135790")));
+        let action = *self.write.lock().unwrap();
+        if attempt == 1 && matches!(action, Write::WrongPinOnce) {
+            self.gates.lock().unwrap().push(false);
+            return Err(KeycardError::WrongPin { remaining: 2 });
+        }
+        if attempt == 1 && matches!(action, Write::InvalidPinOnce) {
+            self.gates.lock().unwrap().push(false);
+            return Err(KeycardError::InvalidPin);
+        }
+        if attempt == 1 && matches!(action, Write::ChannelBeforeSendOnce) {
+            self.gates.lock().unwrap().push(false);
+            return Err(KeycardError::Channel(oms_signer_api::ChannelError::Timeout));
+        }
+        match action {
+            Write::Ok
+            | Write::WrongPinOnce
+            | Write::InvalidPinOnce
+            | Write::ChannelBeforeSendOnce => {
                 let gate = before_send();
                 self.gates.lock().unwrap().push(gate);
                 if !gate {
@@ -243,26 +272,68 @@ fn invalid_inputs_are_refused_before_the_seed_is_taken() {
 
 #[test]
 fn a_refused_pin_is_replaced_only_before_the_write() {
-    let fake = FakeWallet::new(
-        Write::FailBeforeSend(KeycardError::WrongPin { remaining: 2 }),
-        Verify::Ok,
-    );
+    let fake = FakeWallet::new(Write::WrongPinOnce, Verify::Ok);
     let setup = setup(fake.clone());
     let channel = Channel::new();
     assert!(matches!(
         setup.write(channel.adapter()),
         Err(CardInitError::WrongPin { remaining: 2 })
     ));
-    setup.retry(b"135790".to_vec()).expect("new PIN");
+    assert!(matches!(
+        setup.write(channel.adapter()),
+        Err(CardInitError::InvalidState)
+    ));
     assert!(matches!(
         setup.retry(b"12345".to_vec()),
         Err(CardInitError::InvalidPin)
     ));
+    setup.retry(b"135790".to_vec()).expect("new PIN");
     assert!(matches!(
-        setup.write(channel.adapter()),
-        Err(CardInitError::WrongPin { remaining: 2 })
+        setup.retry(b"000000".to_vec()),
+        Err(CardInitError::InvalidState)
     ));
+    assert!(setup.write(channel.adapter()).unwrap().has_wallet);
     assert_eq!(fake.writes(), 2);
+    assert_eq!(fake.pins(), vec![(true, false), (false, true)]);
+}
+
+#[test]
+fn an_invalid_pin_refusal_also_clears_the_old_pin_before_reentry() {
+    let fake = FakeWallet::new(Write::InvalidPinOnce, Verify::Ok);
+    let setup = setup(fake.clone());
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::InvalidPin)
+    ));
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::InvalidState)
+    ));
+    setup.retry(b"135790".to_vec()).expect("replacement PIN");
+    assert!(setup.write(Channel::new().adapter()).unwrap().has_wallet);
+    assert_eq!(fake.pins(), vec![(true, false), (false, true)]);
+}
+
+#[test]
+fn a_pin_refusal_with_no_attempts_left_is_terminal() {
+    let fake = FakeWallet::new(
+        Write::FailBeforeSend(KeycardError::WrongPin { remaining: 0 }),
+        Verify::Ok,
+    );
+    let setup = setup(fake.clone());
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::WrongPin { remaining: 0 })
+    ));
+    assert!(matches!(
+        setup.retry(b"135790".to_vec()),
+        Err(CardInitError::InvalidState)
+    ));
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::InvalidState)
+    ));
+    assert_eq!(fake.writes(), 1);
 }
 
 #[test]
@@ -307,6 +378,20 @@ fn a_write_that_fails_before_the_seed_keeps_the_same_setup_usable() {
         Err(CardInitError::InvalidCardIdentity)
     ));
     assert_eq!(fake.writes(), 2);
+}
+
+#[test]
+fn a_pre_send_channel_failure_keeps_the_same_pin_and_seed_available() {
+    let fake = FakeWallet::new(Write::ChannelBeforeSendOnce, Verify::Ok);
+    let setup = setup(fake.clone());
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::CardChannelFailed)
+    ));
+    assert!(!setup.attempted());
+    assert!(setup.write(Channel::new().adapter()).unwrap().has_wallet);
+    assert_eq!(fake.writes(), 2);
+    assert_eq!(fake.pins(), vec![(true, false), (true, false)]);
 }
 
 #[test]
@@ -369,6 +454,25 @@ fn a_transport_failure_during_verification_allows_another_tap() {
 }
 
 #[test]
+fn an_explicit_pin_refusal_during_readback_clears_the_pin_and_ends_verification() {
+    let fake = FakeWallet::new(
+        Write::FailAfterSend(KeycardError::Channel(oms_signer_api::ChannelError::Timeout)),
+        Verify::Fail(KeycardError::WrongPin { remaining: 2 }),
+    );
+    let setup = setup(fake.clone());
+    setup.write(Channel::new().adapter()).unwrap_err();
+    assert!(matches!(
+        setup.verify(Channel::new().adapter()),
+        Err(CardInitError::WrongPin { remaining: 2 })
+    ));
+    assert!(matches!(
+        setup.verify(Channel::new().adapter()),
+        Err(CardInitError::InvalidState)
+    ));
+    assert_eq!(fake.verifies(), 1);
+}
+
+#[test]
 fn an_already_seeded_card_is_reported_and_the_result_is_final() {
     let fake = FakeWallet::new(
         Write::FailBeforeSend(KeycardError::AlreadySeeded),
@@ -380,11 +484,12 @@ fn an_already_seeded_card_is_reported_and_the_result_is_final() {
         Err(CardInitError::AlreadySeeded)
     ));
     assert!(!setup.attempted());
-    // Nothing was sent, so the user may still try the right card.
+    // A terminal pre-write refusal clears the pending seed and PIN.
     assert!(matches!(
         setup.write(Channel::new().adapter()),
-        Err(CardInitError::AlreadySeeded)
+        Err(CardInitError::InvalidState)
     ));
+    assert_eq!(fake.writes(), 1);
 }
 
 #[test]
@@ -399,12 +504,35 @@ fn a_readback_mismatch_ends_the_setup_after_the_one_write() {
         Err(CardInitError::ReadbackMismatch)
     ));
     assert!(setup.attempted());
-    // Only the read-only check remains.
+    // A confirmed mismatch is terminal; no read-only retry retains the PIN.
     assert!(matches!(
         setup.write(Channel::new().adapter()),
         Err(CardInitError::InvalidState)
     ));
-    assert!(setup.verify(Channel::new().adapter()).is_ok());
+    assert!(matches!(
+        setup.verify(Channel::new().adapter()),
+        Err(CardInitError::InvalidState)
+    ));
+    assert_eq!(fake.verifies(), 0);
+}
+
+#[test]
+fn another_post_send_terminal_error_clears_the_pin_and_ends_the_setup() {
+    let fake = FakeWallet::new(
+        Write::FailAfterSend(KeycardError::InvalidResponse),
+        Verify::Ok,
+    );
+    let setup = setup(fake.clone());
+    assert!(matches!(
+        setup.write(Channel::new().adapter()),
+        Err(CardInitError::CardSecurityFailure)
+    ));
+    assert!(setup.attempted());
+    assert!(matches!(
+        setup.verify(Channel::new().adapter()),
+        Err(CardInitError::InvalidState)
+    ));
+    assert_eq!(fake.verifies(), 0);
 }
 
 #[test]

@@ -44,11 +44,12 @@ class CardInitFlow internal constructor(
     internal var reentryWords: EnteredWords? = null
     internal var backupWords: EnteredWords? = null
     internal var inFlight = false
+    private var generating = false
     internal var epoch = 0L
     internal var tapCounter = 0L
     internal var unicodeScalar = 0
     internal var unicodeLength = 0
-    internal var closed = false
+    @Volatile internal var closed = false
     /** Rust erases the retained material on the session's first successful connect. */
     internal var sessionConnected = false
     internal var expectedIdentity: ByteArray? = null
@@ -115,7 +116,7 @@ class CardInitFlow internal constructor(
 
     internal fun generateSatochipMnemonic() {
         val setup = setupSession ?: return
-        launch(work = { setup.generateMnemonic() }, discard = ::dispose) { result ->
+        launch(work = { setup.generateMnemonic() }, discard = ::dispose, generating = true) { result ->
             result.onSuccess {
                 generation = it
                 retryingRandom = false
@@ -151,7 +152,7 @@ class CardInitFlow internal constructor(
     fun confirmPhoneOnly() {
         if (!ready(CardInitStage.CARD_ENTROPY_NOTICE) || view.waitingForTap) return
         val setup = setupSession ?: return
-        launch(work = { check(setup.confirmPhoneOnly() == CardInitStep.COMPLETED) }) { result ->
+        launch(work = { check(setup.confirmPhoneOnly() == CardInitStep.COMPLETED) }, generating = true) { result ->
             result.onSuccess { retryingRandom = false; generateSatochipMnemonic() }.onFailure(::stop)
         }
     }
@@ -257,7 +258,7 @@ class CardInitFlow internal constructor(
 
     /** Owner-thread wipe of shell buffers; native handles are detached for the controller to revoke. */
     internal fun hasSeedMaterial(): Boolean =
-        generation != null || backup != null || material != null || session != null || wallet != null ||
+        generating || generation != null || backup != null || material != null || session != null || wallet != null ||
             draft != null || repeatDraft != null || shownWords != null || reentryWords != null ||
             backupWords != null || prefix != null ||
             view.stage in setOf(
@@ -335,6 +336,7 @@ class CardInitFlow internal constructor(
         closed = true
         epoch++
         inFlight = false
+        generating = false
         closePrefix()
         closeDrafts()
         clearFirstPin()
@@ -424,19 +426,32 @@ class CardInitFlow internal constructor(
         cleanup: () -> Unit = {},
         refused: () -> Unit = {},
         discard: (T) -> Unit = {},
+        generating: Boolean = false,
         done: (Result<T>) -> Unit,
     ) {
         if (closed || inFlight || !host.available()) {
             cleanup(); refused(); return
         }
         inFlight = true
+        this.generating = generating
         val started = epoch
-        host.run(work = { try { work() } finally { cleanup() } }, discard = discard) { result ->
+        host.run(work = {
+            try {
+                if (generating && closed) {
+                    refused()
+                    error("Card initialization ended")
+                }
+                work()
+            } finally {
+                cleanup()
+            }
+        }, discard = discard) { result ->
             if (closed || epoch != started) {
                 result.onSuccess(discard)
                 return@run
             }
             inFlight = false
+            this.generating = false
             done(result)
         }
     }

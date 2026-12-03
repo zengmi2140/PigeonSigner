@@ -1399,6 +1399,66 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
     assert!(failed_channel.closed.load(Ordering::SeqCst));
 }
 
+#[test]
+fn authorization_required_after_pin_verification_rejects_and_burns_pin() {
+    let (indices, psbt) = fixture();
+    let seed = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("seed"));
+    let wallet = wallet_with_card_backend(&seed, CardBackend::new(TEST_AUTHENTIKEY));
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("transaction");
+    let review = transaction.review().expect("review");
+    transaction.confirm(review.transaction_id).unwrap();
+
+    let signer = Arc::new(
+        TestSeedSigner::from_word_indices(&indices, b"")
+            .expect("fault-injected signer")
+            .with_faults(Faults {
+                interrupt_at: Some((1, InterruptReason::AuthorizationRequired)),
+                ..Faults::default()
+            }),
+    );
+    let (channel, adapter) = probe_adapter();
+    let snapshot = transaction
+        .run_with_card_using(
+            review.transaction_id,
+            false,
+            adapter,
+            Some(pin_request(b"1234".to_vec())),
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(signer, channel, || {})),
+        )
+        .expect("post-PIN authorization loss becomes a terminal FFI result");
+
+    assert_eq!(snapshot.state, crate::SignState::Rejected);
+    assert_eq!(
+        snapshot.reason.as_deref(),
+        Some("卡片授权已失效，本次签名已停止。")
+    );
+    assert_eq!(snapshot.progress.completed, 1);
+    assert_eq!(transaction.status().unwrap(), snapshot);
+    assert_eq!(
+        transaction.flow.lock().unwrap().as_ref().unwrap().state(),
+        &oms_core::FlowState::Closed
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    assert!(transaction.signed_psbt().is_err());
+    assert!(channel.closed.load(Ordering::SeqCst));
+
+    let (_, retry_adapter) = probe_adapter();
+    assert_eq!(
+        transaction.resume_with_card(
+            review.transaction_id,
+            retry_adapter,
+            None,
+            Box::new(IgnoreEvents),
+        ),
+        Err(crate::SessionError::InvalidState)
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+}
+
 type AccountReadFault = Box<dyn FnOnce(AccountInfo) -> Result<AccountInfo, SignerError> + Send>;
 
 struct SecondAccountRead {
@@ -1928,6 +1988,7 @@ fn closing_a_busy_card_authorization_unblocks_transport_and_drops_late_results()
         crate::SignState::Interrupted
     );
     assert_eq!(transaction.status().unwrap().progress.completed, 0);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
     assert!(transaction.signed_psbt().is_err());
     assert!(transaction.review().is_ok());
 }

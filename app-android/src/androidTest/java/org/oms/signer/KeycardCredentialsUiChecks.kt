@@ -76,7 +76,8 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(keycardCredentials = KeycardCredentialView(
         stage = KeycardCredentialStage.REVIEW,
         status = KeycardCredentialStatus(true, 3u, 5u, false),
-        pukAvailable = true)), "keycard-credentials-review") {
+        pukAvailable = true,
+        verifyAvailable = true)), "keycard-credentials-review") {
         ui.seek("PIN / PUK 已设置")
         ui.seek("PIN 剩余次数")
         ui.seek("3 次")

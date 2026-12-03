@@ -54,6 +54,7 @@ data class KeycardCredentialView(
     val pukLength: Int = 0,
     val pukRevision: Int = 0,
     val pukAvailable: Boolean = false,
+    val verifyAvailable: Boolean = false,
     val status: KeycardCredentialStatus? = null,
     val pinVerified: Boolean = false,
     val verifyRemaining: Int? = null,
@@ -173,7 +174,7 @@ class KeycardCredentialsFlow internal constructor(
     fun startVerification() {
         if (!ready() || view.stage != KeycardCredentialStage.REVIEW || view.pinVerified) return
         val status = view.status ?: return
-        if (!status.initialized) return
+        if (!status.initialized || !view.verifyAvailable) return
         wait(KeycardCredentialStage.WAIT_VERIFY)
     }
 
@@ -207,7 +208,17 @@ class KeycardCredentialsFlow internal constructor(
         }) { result ->
             if (activeChannel === channel) activeChannel = null
             inFlight = false
-            if (closed || epoch != started) return@run
+            if (closed) return@run
+            if (epoch != started) {
+                val terminalVerifyCancellation = stage == KeycardCredentialStage.WAIT_VERIFY &&
+                    view.stage == KeycardCredentialStage.STOPPED && !view.verifyAvailable
+                val terminalWriteCancellation = stage == KeycardCredentialStage.WAIT_WRITE &&
+                    view.stage == KeycardCredentialStage.STOPPED && !current.attempted()
+                if (terminalVerifyCancellation || terminalWriteCancellation) {
+                    discardCredentials(current)
+                }
+                return@run
+            }
             when (stage) {
                 KeycardCredentialStage.WAIT_WRITE -> result.onSuccess {
                     publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
@@ -226,29 +237,43 @@ class KeycardCredentialsFlow internal constructor(
                     val status = (outcome as? TapOutcome.Status)?.status
                         ?: run { stopWith(IllegalStateException("missing status")); return@onSuccess }
                     if (status.initialized) {
-                        publish(view.copy(stage = KeycardCredentialStage.REVIEW, status = status, notice = null))
+                        val credentialsAvailable = isPukAvailable()
+                        publish(view.copy(stage = KeycardCredentialStage.REVIEW, status = status,
+                            pukAvailable = credentialsAvailable, verifyAvailable = credentialsAvailable,
+                            notice = null))
                     } else {
-                        publish(view.copy(stage = KeycardCredentialStage.STOPPED, status = status,
-                            notice = "卡片仍未设置 PIN。本次没有重发；如需继续，请重新开始并核对卡片。"))
+                        stopWithNotice("卡片仍未设置 PIN。本次没有重发；如需继续，请重新开始并核对卡片。", status)
                     }
                 }.onFailure {
                     publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
                         notice = "核对未完成，没有发送凭据。请重新贴卡只读核对。"))
                 }
                 KeycardCredentialStage.WAIT_VERIFY -> result.onSuccess {
+                    discardCredentials(current)
                     publish(view.copy(stage = KeycardCredentialStage.VERIFIED, pinVerified = true,
+                        pukAvailable = false, verifyAvailable = false,
                         verifyRemaining = null, verifyBlocked = false, notice = null))
                 }.onFailure { failure ->
                     when (failure) {
-                        is SessionException.CardWrongPin -> publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
-                            pinVerified = false, verifyRemaining = failure.remaining.toInt(), notice = null))
-                        is SessionException.CardPinBlocked -> publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
-                            pinVerified = false, verifyBlocked = true, notice = null))
-                        is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized ->
+                        is SessionException.CardWrongPin -> {
+                            discardCredentials(current)
+                            publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
+                                pinVerified = false, pukAvailable = false, verifyAvailable = false,
+                                verifyRemaining = failure.remaining.toInt(), notice = null))
+                        }
+                        is SessionException.CardPinBlocked -> {
+                            discardCredentials(current)
+                            publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
+                                pinVerified = false, pukAvailable = false, verifyAvailable = false,
+                                verifyBlocked = true, notice = null))
+                        }
+                        is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized -> {
+                            val credentialsAvailable = isPukAvailable()
                             publish(view.copy(stage = KeycardCredentialStage.WAIT_VERIFY,
+                                pukAvailable = credentialsAvailable, verifyAvailable = credentialsAvailable,
                                 notice = "没有发送 PIN：卡片不是本次识别的卡或状态不符。请重新贴同一张卡。"))
-                        else -> publish(view.copy(stage = KeycardCredentialStage.STOPPED,
-                            notice = "验证未完成，PIN 可能已经发送过一次，不再重试。"))
+                        }
+                        else -> stopWithNotice("验证未完成，PIN 可能已经发送过一次，不再重试。")
                     }
                 }
             }
@@ -258,6 +283,7 @@ class KeycardCredentialsFlow internal constructor(
     fun onTapCancelled() {
         host.checkOwner()
         if (closed || !(view.waitingForTap || inFlight)) return
+        val wasInFlight = inFlight
         epoch++
         activeChannel?.close()
         val current = port
@@ -269,9 +295,16 @@ class KeycardCredentialsFlow internal constructor(
                     pukAvailable = isPukAvailable(), notice = "写入结果可能未知。请贴卡只读核对，不会再次发送凭据。"))
                 wait(KeycardCredentialStage.WAIT_CHECK)
             } else {
+                if (!wasInFlight) discardCredentials(current)
                 publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
-                    pukAvailable = false, notice = "本次没有发送 PIN 或 PUK。"))
+                    pukAvailable = false, verifyAvailable = false,
+                    notice = "本次没有发送 PIN 或 PUK。"))
             }
+        } else if (view.stage == KeycardCredentialStage.WAIT_VERIFY && wasInFlight) {
+            current?.cancel()
+            publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
+                pukAvailable = false, verifyAvailable = false,
+                notice = "验证已取消，PIN 可能已经发送过一次，不再重试。"))
         } else {
             publish(view.copy(waitingForTap = false, notice = "本次贴卡已取消，没有发送凭据。可以重新贴卡继续。"))
         }
@@ -319,8 +352,20 @@ class KeycardCredentialsFlow internal constructor(
     }
 
     private fun stopWith(failure: Throwable) {
+        stopWithNotice(credentialError(failure))
+    }
+
+    private fun stopWithNotice(notice: String, status: KeycardCredentialStatus? = view.status) {
+        discardCredentials()
         publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
-            notice = credentialError(failure)))
+            pukAvailable = false, verifyAvailable = false, status = status, notice = notice))
+    }
+
+    private fun discardCredentials(current: KeycardCredentialPort? = port) {
+        if (current == null) return
+        current.cancel()
+        current.close()
+        if (port === current) port = null
     }
 
     private fun ready(): Boolean { host.checkOwner(); return !closed && !inFlight && host.available() }

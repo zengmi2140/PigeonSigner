@@ -319,10 +319,6 @@ impl Transaction {
         }
     }
 
-    fn is_closed(&self) -> bool {
-        self.cancel.is_cancelled() || self.owner.revision.load(Ordering::SeqCst) != self.revision
-    }
-
     fn is_card_tap_current(
         &self,
         state: &crate::secret::WalletState,
@@ -536,10 +532,39 @@ impl Transaction {
             }
         };
 
-        self.owner.close_card_authorization_after_operation();
+        // Normal teardown must win the generation change. An earlier revocation can
+        // synthesize Disconnected, but it cannot grant a resume PIN.
+        let tap_settled = backend.begin_authorization().is_ok_and(|(next, revoked)| {
+            revoked.close(true);
+            next.checked_sub(1) == Some(generation)
+        });
         self.record_verified_tx(&flow);
-        let closed = self.is_closed();
-        if closed || result.is_err() {
+        let flow_interruption = match flow.state() {
+            FlowState::Interrupted(reason) => Some(*reason),
+            _ => None,
+        };
+        let post_pin_authorization_required =
+            flow_interruption == Some(InterruptReason::AuthorizationRequired);
+        let retainable_interruption = interruption.or(flow_interruption);
+        if post_pin_authorization_required {
+            refusal = Some("卡片授权已失效，本次签名已停止。".to_owned());
+        }
+
+        // Serialize final PIN retention with session termination/account replacement.
+        // If termination wins this lock, the tap cannot put a resume PIN back afterward;
+        // if this tap wins, termination waits and then erases the PIN itself.
+        let owner_state = self.owner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let transaction_current = owner_state.as_ref().is_some_and(|state| {
+            state.running
+                && self.owner.revision.load(Ordering::SeqCst) == self.revision
+                && !self.cancel.is_cancelled()
+                && Arc::ptr_eq(&state.backend, &backend)
+        });
+        let closed = !transaction_current;
+        // Authorization loss after PIN verification ends this card transaction. Keep
+        // the generic core interruption contract intact, but do not offer this tap
+        // for another authorization attempt through the card-specific FFI.
+        if closed || result.is_err() || post_pin_authorization_required {
             flow.close();
         }
         let mut snapshot = initial_status(&flow, self.owner.id, self.revision);
@@ -553,18 +578,25 @@ impl Transaction {
                 snapshot.reason = Some(reason);
             }
         }
-        // Only an interruption after Step ② PIN verification retains a tx-scoped resume PIN.
-        if !closed
+        // Only typed transport interruptions after Step ② retain a tx-scoped PIN.
+        // This includes Disconnected/Timeout from the Step ③ account recheck above.
+        let retain_pin = !closed
             && result.is_ok()
             && snapshot.state == SignState::Interrupted
-            && backend.identity.retains_pin()
-        {
+            && matches!(
+                retainable_interruption,
+                Some(InterruptReason::Disconnected | InterruptReason::Timeout)
+            )
+            && tap_settled
+            && backend.identity.retains_pin();
+        if retain_pin {
             backend.remember_pin_for_transaction(Arc::clone(&pin), self.revision);
         } else {
             backend.forget_pin();
         }
         *self.flow.lock().unwrap_or_else(|e| e.into_inner()) = Some(flow);
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
+        drop(owner_state);
         result.map(|()| snapshot)
     }
 }

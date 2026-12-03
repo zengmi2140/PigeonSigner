@@ -22,6 +22,8 @@ import org.oms.signer.bindings.SessionException
 import org.oms.signer.ui.sourceLabel
 import org.oms.signer.ui.sourceListLabel
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.ContinuationInterceptor
 
 internal class MemoryRegistryFile : RegistryFile {
@@ -186,6 +188,8 @@ private class CredentialTestPort(
     var loseWriteResponse: Boolean = false,
     var failBeforeSend: Boolean = false,
     var verifyFailure: Exception? = null,
+    private val verificationStarted: CountDownLatch? = null,
+    private val verificationRelease: CountDownLatch? = null,
 ) : KeycardCredentialPort {
     var writes = 0
     var checks = 0
@@ -215,6 +219,8 @@ private class CredentialTestPort(
     }
     override fun verifyPin(channel: CardChannel) {
         verifies++
+        verificationStarted?.countDown()
+        verificationRelease?.let { check(it.await(5, TimeUnit.SECONDS)) }
         verifyFailure?.let { throw it }
     }
     override fun cancel() { cancelled = true }
@@ -229,6 +235,29 @@ private class CredentialTestHost : KeycardCredentialHost {
     override fun beginSecretSession() { secretSession = true }
     override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
     override fun publish(view: KeycardCredentialView) { this.view = view }
+}
+
+private class AsyncVerifyCredentialTestHost : KeycardCredentialHost {
+    var view = KeycardCredentialView()
+    private var runCount = 0
+    private var verificationThread: Thread? = null
+    override fun checkOwner() = Unit
+    override fun available() = true
+    override fun beginSecretSession() = Unit
+    override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+        runCount++
+        if (runCount < 3) {
+            done(runCatching(work))
+        } else {
+            verificationThread = Thread { done(runCatching(work)) }.also(Thread::start)
+        }
+    }
+    override fun publish(view: KeycardCredentialView) { this.view = view }
+    fun joinVerification() {
+        val thread = checkNotNull(verificationThread)
+        thread.join(5000)
+        check(!thread.isAlive)
+    }
 }
 
 private class CredentialTestChannel : CardChannel {
@@ -251,7 +280,8 @@ private fun newCredentialFlow(port: CredentialTestPort): Pair<KeycardCredentials
 private class WalletTestPort(
     var writeAction: () -> Unit = {},
     var verifyHasWallet: Boolean = true,
-    var retryAction: () -> Unit = {},
+    var verifyAction: () -> Unit = {},
+    var retryAction: (ByteArray) -> Unit = {},
 ) : KeycardWalletPort {
     var attempted = false
     var writes = 0
@@ -267,12 +297,13 @@ private class WalletTestPort(
     }
     override fun verify(channel: CardChannel): KeycardWalletStatus {
         verifies++
+        verifyAction()
         return KeycardWalletStatus(verifyHasWallet)
     }
     override fun retry(pin: ByteArray) {
         retries++
         check(pin.size == 6)
-        retryAction()
+        retryAction(pin)
     }
     override fun cancel() { cancelled = true }
     override fun close() { closed = true }
@@ -482,14 +513,39 @@ private fun checkKeycardWalletFlow() {
         unknownPort.attempted = true
         throw CardInitException.CardChannelFailed()
     }
+    var verifyFailures = 1
+    unknownPort.verifyAction = {
+        if (verifyFailures-- > 0) throw CardInitException.CardChannelFailed()
+    }
     val unknown = WalletFlowRig(unknownPort)
     unknown.reachWrite()
     unknown.tap()
     check(unknownPort.writes == 1 && unknown.host.view.stage == CardInitStage.VERIFY && unknown.host.view.waitingForTap)
     check(unknown.material.seeds == 1)
     unknown.tap()
-    check(unknownPort.writes == 1 && unknownPort.verifies == 1 && unknown.host.view.stage == CardInitStage.RESULT)
+    check(unknownPort.writes == 1 && unknownPort.verifies == 1 && unknown.host.view.stage == CardInitStage.VERIFY)
+    check(!unknown.host.view.waitingForTap && unknown.host.view.notice?.problem == CardInitProblem.CHANNEL_LOST)
+    unknown.flow.waitForTap()
+    unknown.tap()
+    check(unknownPort.writes == 1 && unknownPort.verifies == 2 && unknown.host.view.stage == CardInitStage.RESULT)
     unknown.flow.close()
+
+    // A PIN refusal during readback ends the session; only transport errors are retryable.
+    val verifyRefusedPort = WalletTestPort()
+    verifyRefusedPort.writeAction = {
+        verifyRefusedPort.attempted = true
+        throw CardInitException.CardChannelFailed()
+    }
+    verifyRefusedPort.verifyAction = { throw CardInitException.WrongPin(2u) }
+    val verifyRefused = WalletFlowRig(verifyRefusedPort)
+    verifyRefused.reachWrite()
+    verifyRefused.tap()
+    verifyRefused.tap()
+    check(verifyRefused.host.view.stage == CardInitStage.STOPPED)
+    check(verifyRefused.host.view.notice?.problem == CardInitProblem.WRONG_PIN)
+    check(verifyRefused.host.view.outcome == CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)
+    check(verifyRefusedPort.writes == 1 && verifyRefusedPort.verifies == 1)
+    verifyRefused.flow.close()
 
     // A read-only check that finds no wallet stops without rewriting.
     val emptyPort = WalletTestPort(verifyHasWallet = false)
@@ -506,17 +562,66 @@ private fun checkKeycardWalletFlow() {
     check(emptyPort.writes == 1)
     empty.flow.close()
 
+    // A confirmed readback mismatch is terminal and retains the backup outcome.
+    val mismatchPort = WalletTestPort()
+    mismatchPort.writeAction = {
+        mismatchPort.attempted = true
+        throw CardInitException.ReadbackMismatch()
+    }
+    val mismatch = WalletFlowRig(mismatchPort)
+    mismatch.reachWrite()
+    mismatch.tap()
+    check(mismatch.host.view.stage == CardInitStage.STOPPED)
+    check(mismatch.host.view.notice?.problem == CardInitProblem.READBACK_MISMATCH)
+    check(mismatch.host.view.outcome == CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)
+    mismatch.flow.onChannel(WalletTestChannel(), mismatch.host.view.tapToken)
+    check(mismatchPort.writes == 1 && mismatchPort.verifies == 0)
+    mismatch.flow.close()
+
+    // Any other terminal error after sending also stops; it cannot offer another write.
+    val terminalPort = WalletTestPort()
+    terminalPort.writeAction = {
+        terminalPort.attempted = true
+        throw CardInitException.CardSecurityFailure()
+    }
+    val terminal = WalletFlowRig(terminalPort)
+    terminal.reachWrite()
+    terminal.tap()
+    check(terminal.host.view.stage == CardInitStage.STOPPED)
+    check(terminal.host.view.outcome == CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)
+    terminal.flow.onChannel(WalletTestChannel(), terminal.host.view.tapToken)
+    check(terminalPort.writes == 1 && terminalPort.verifies == 0)
+    terminal.flow.close()
+
     // A refused PIN returns to the keyboard and is replaced, never reused.
     val refusedPort = WalletTestPort()
     refusedPort.writeAction = { throw CardInitException.WrongPin(2u) }
+    var usedReplacementPin = false
+    refusedPort.retryAction = { pin ->
+        usedReplacementPin = pin.contentEquals("135790".toByteArray())
+    }
     val refused = WalletFlowRig(refusedPort)
     refused.reachWrite()
     refused.tap()
     check(refused.host.view.stage == CardInitStage.PIN && refused.host.view.notice?.problem == CardInitProblem.WRONG_PIN)
-    refused.flow.submitPin("135790".toByteArray())
+    check(!refused.host.view.writing && !refused.host.view.waitingForTap)
+    val replacementPin = "135790".toByteArray()
+    refused.flow.submitPin(replacementPin)
+    check(replacementPin.all { it == 0.toByte() })
     check(refusedPort.retries == 1 && refused.material.seeds == 1)
+    check(usedReplacementPin)
     check(refused.host.view.stage == CardInitStage.WRITE && refused.host.view.waitingForTap)
     refused.flow.close()
+
+    // A wrong PIN with no attempts left is terminal; do not invite another PIN entry.
+    val blockedPort = WalletTestPort(writeAction = { throw CardInitException.WrongPin(0u) })
+    val blocked = WalletFlowRig(blockedPort)
+    blocked.reachWrite()
+    blocked.tap()
+    check(blocked.host.view.stage == CardInitStage.STOPPED)
+    check(blocked.host.view.notice?.problem == CardInitProblem.PIN_BLOCKED)
+    check(blockedPort.retries == 0 && blockedPort.writes == 1)
+    blocked.flow.close()
 
     // A card that already holds a wallet is refused without a retry page.
     val seededPort = WalletTestPort(writeAction = { throw CardInitException.AlreadySeeded() })
@@ -537,7 +642,8 @@ private fun checkKeycardWalletFlow() {
 }
 
 private fun checkCredentialFlow() {
-    val (flow, host) = newCredentialFlow(CredentialTestPort())
+    val port = CredentialTestPort()
+    val (flow, host) = newCredentialFlow(port)
     flow.start()
     check(host.view.stage == KeycardCredentialStage.WARNING)
     flow.confirmRisk()
@@ -553,10 +659,13 @@ private fun checkCredentialFlow() {
     check(host.view.stage == KeycardCredentialStage.WAIT_CHECK && host.view.waitingForTap)
     flow.onChannel(CredentialTestChannel(), host.view.tapToken)
     check(host.view.stage == KeycardCredentialStage.REVIEW && host.view.status?.initialized == true)
+    check(host.view.verifyAvailable && host.view.pukAvailable)
     flow.startVerification()
     flow.onChannel(CredentialTestChannel(), host.view.tapToken)
     check(host.view.stage == KeycardCredentialStage.VERIFIED && host.view.pinVerified)
-    check(flow.close() != null)
+    check(!host.view.verifyAvailable && !host.view.pukAvailable)
+    check(port.cancelled && port.closed && !flow.hasSecretMaterial())
+    flow.close()
 
     val mismatchPort = CredentialTestPort()
     val (mismatch, mismatchHost) = newCredentialFlow(mismatchPort)
@@ -580,6 +689,20 @@ private fun checkCredentialFlow() {
     check(unknownPort.writes == 1 && unknownPort.checks == 1 && unknownHost.view.stage == KeycardCredentialStage.REVIEW)
     unknown.close()
 
+    val uninitializedPort = CredentialTestPort(statusInitialized = false)
+    val (uninitialized, uninitializedHost) = newCredentialFlow(uninitializedPort)
+    uninitialized.start()
+    uninitialized.confirmRisk()
+    uninitialized.submitPin("123456".toByteArray())
+    uninitialized.submitPin("123456".toByteArray())
+    uninitialized.acknowledgePuk()
+    uninitialized.onChannel(CredentialTestChannel(), uninitializedHost.view.tapToken)
+    uninitialized.onChannel(CredentialTestChannel(), uninitializedHost.view.tapToken)
+    check(uninitializedHost.view.stage == KeycardCredentialStage.STOPPED &&
+        !uninitializedHost.view.verifyAvailable && !uninitializedHost.view.pukAvailable)
+    check(!uninitialized.hasSecretMaterial() && uninitializedPort.cancelled && uninitializedPort.closed)
+    uninitialized.close()
+
     val preflightPort = CredentialTestPort(failBeforeSend = true)
     val (preflight, preflightHost) = newCredentialFlow(preflightPort)
     preflight.start()
@@ -588,7 +711,8 @@ private fun checkCredentialFlow() {
     preflight.submitPin("123456".toByteArray())
     preflight.acknowledgePuk()
     preflight.onChannel(CredentialTestChannel(), preflightHost.view.tapToken)
-    check(preflightHost.view.stage == KeycardCredentialStage.STOPPED && !preflightPort.didAttempt)
+    check(preflightHost.view.stage == KeycardCredentialStage.STOPPED &&
+        !preflightPort.didAttempt && preflightPort.cancelled && !preflight.hasSecretMaterial())
     preflight.close()
 
     val verifyPort = CredentialTestPort(verifyFailure = SessionException.CardWrongPin(2u))
@@ -604,7 +728,69 @@ private fun checkCredentialFlow() {
     verify.onChannel(CredentialTestChannel(), verifyHost.view.tapToken)
     check(verifyHost.view.stage == KeycardCredentialStage.VERIFIED && verifyHost.view.verifyRemaining == 2)
     check(verifyPort.verifies == 1)
+    check(!verifyHost.view.verifyAvailable && !verifyHost.view.pukAvailable)
+    check(!verify.hasSecretMaterial() && verifyPort.cancelled && verifyPort.closed)
+    verify.returnToReview()
+    verify.startVerification()
+    check(verifyHost.view.stage == KeycardCredentialStage.REVIEW && verifyPort.verifies == 1)
     verify.close()
+
+    val prePinPort = CredentialTestPort(verifyFailure = SessionException.InvalidCardIdentity())
+    val (prePin, prePinHost) = newCredentialFlow(prePinPort)
+    prePin.start()
+    prePin.confirmRisk()
+    prePin.submitPin("123456".toByteArray())
+    prePin.submitPin("123456".toByteArray())
+    prePin.acknowledgePuk()
+    prePin.onChannel(CredentialTestChannel(), prePinHost.view.tapToken)
+    prePin.onChannel(CredentialTestChannel(), prePinHost.view.tapToken)
+    prePin.startVerification()
+    prePin.onTapCancelled()
+    check(prePinHost.view.stage == KeycardCredentialStage.WAIT_VERIFY &&
+        !prePinHost.view.waitingForTap && prePinHost.view.verifyAvailable)
+    prePin.retryTap()
+    prePin.onChannel(CredentialTestChannel(), prePinHost.view.tapToken)
+    check(prePinHost.view.stage == KeycardCredentialStage.WAIT_VERIFY && prePinHost.view.verifyAvailable)
+    prePinPort.verifyFailure = null
+    prePin.retryTap()
+    prePin.onChannel(CredentialTestChannel(), prePinHost.view.tapToken)
+    check(prePinHost.view.stage == KeycardCredentialStage.VERIFIED && prePinHost.view.pinVerified)
+    check(!prePinHost.view.verifyAvailable && !prePinHost.view.pukAvailable && prePinPort.verifies == 2)
+    check(!prePin.hasSecretMaterial() && prePinPort.cancelled && prePinPort.closed)
+    prePin.close()
+
+    val verificationStarted = CountDownLatch(1)
+    val verificationRelease = CountDownLatch(1)
+    val inFlightPort = CredentialTestPort(
+        verificationStarted = verificationStarted,
+        verificationRelease = verificationRelease,
+    )
+    val inFlightHost = AsyncVerifyCredentialTestHost()
+    val inFlight = KeycardCredentialsFlow(
+        "02".repeat(33).toByteArray(),
+        inFlightHost,
+        create = { _, _ -> inFlightPort },
+    )
+    inFlight.start()
+    inFlight.confirmRisk()
+    inFlight.submitPin("123456".toByteArray())
+    inFlight.submitPin("123456".toByteArray())
+    inFlight.acknowledgePuk()
+    inFlight.onChannel(CredentialTestChannel(), inFlightHost.view.tapToken)
+    inFlight.onChannel(CredentialTestChannel(), inFlightHost.view.tapToken)
+    inFlight.startVerification()
+    inFlight.onChannel(CredentialTestChannel(), inFlightHost.view.tapToken)
+    check(verificationStarted.await(5, TimeUnit.SECONDS))
+    inFlight.onTapCancelled()
+    check(inFlightHost.view.stage == KeycardCredentialStage.STOPPED)
+    check(!inFlightHost.view.verifyAvailable && inFlightPort.cancelled)
+    verificationRelease.countDown()
+    inFlightHost.joinVerification()
+    check(!inFlight.hasSecretMaterial() && inFlightPort.closed)
+    inFlight.retryTap()
+    inFlight.startVerification()
+    check(inFlightHost.view.stage == KeycardCredentialStage.STOPPED && inFlightPort.verifies == 1)
+    inFlight.close()
 
     val cancelPort = CredentialTestPort()
     val (cancel, cancelHost) = newCredentialFlow(cancelPort)

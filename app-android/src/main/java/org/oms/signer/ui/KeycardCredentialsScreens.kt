@@ -76,13 +76,15 @@ import org.oms.signer.session.SessionController
                             if (view.status?.keysInitialized == false) {
                                 Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
                             }
-                            if (!view.pinVerified && view.pukAvailable) {
+                            if (!view.pinVerified && view.verifyAvailable) {
                                 Ghost("验证 PIN（消耗 1 次机会）", enabled = enabled, onClick = flow::startVerification)
                             }
                             Quiet("返回", onClick = session::leaveKeycardCredentials)
                         }
                         KeycardCredentialStage.WAIT_VERIFY -> {
-                            if (!view.waitingForTap) Primary("贴卡验证", enabled = enabled, onClick = flow::retryTap)
+                            if (!view.waitingForTap && view.verifyAvailable) {
+                                Primary("贴卡验证", enabled = enabled, onClick = flow::retryTap)
+                            }
                         }
                         KeycardCredentialStage.VERIFIED -> {
                             if (view.pinVerified) {

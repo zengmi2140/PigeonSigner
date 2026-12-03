@@ -987,14 +987,18 @@ private fun SessionController.enterCardActions(model: CardModel) {
 
 /** Forwards Step 1 handshake + Step 2 single VERIFY_PIN (`0x82` #1), then disconnects during Step 3 account check. */
 private fun disconnectAfterPinChannel(delegate: CardChannel, disconnectAt: Int = 3): CardChannel {
+    return interruptAfterPinChannel(delegate, disconnectAt) {
+        throw org.oms.signer.bindings.CardChannelException.Disconnected()
+    }
+}
+
+private fun interruptAfterPinChannel(delegate: CardChannel, interruptAt: Int, interrupt: () -> ByteArray): CardChannel {
     var secureChannelCommands = 0
     return object : CardChannel {
         override fun transmit(apdu: ByteArray): ByteArray {
             if ((apdu[1].toInt() and 0xff) == 0x82) {
                 secureChannelCommands++
-                if (secureChannelCommands >= disconnectAt) {
-                    throw org.oms.signer.bindings.CardChannelException.Disconnected()
-                }
+                if (secureChannelCommands >= interruptAt) return interrupt()
             }
             return delegate.transmit(apdu)
         }
@@ -1168,6 +1172,28 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         }
         host.endSession()
         withTimeout(10000) { while (!hostExited) delay(1) }
+
+        // A card authorization refusal after the first signature is terminal, unlike a dropped tap.
+        var rejectedExited = false
+        val rejectedHost = SessionController(dispatcher, { rejectedExited = true }, keycardRegistry = registry)
+        rejectedHost.selectHomeNetwork(AppNetwork.SIGNET)
+        rejectedHost.configureSelectedProfile(profile)
+        rejectedHost.openSavedCardProfile(); idle(rejectedHost)
+        rejectedHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle(rejectedHost)
+        val rejectedReview = checkNotNull(rejectedHost.state.value.transaction.review)
+        rejectedHost.confirmAndSign(rejectedReview.sessionId, rejectedReview.transactionId); idle(rejectedHost)
+        val rejectedWallet = checkNotNull(rejectedHost.wallet)
+        check(rejectedHost.submitCardPin("123456".toByteArray()))
+        rejectedHost.authorizeCardIdentity(interruptAfterPinChannel(simulator.tap(), interruptAt = 8) {
+            byteArrayOf(0x9c.toByte(), 0x06)
+        }, rejectedHost.state.value.cardSession.attemptToken)
+        idle(rejectedHost)
+        val rejectedState = rejectedHost.state.value
+        check(rejectedState.page == HostPage.REJECTED) { "$model authorization refusal reached ${rejectedState.page}" }
+        check(!rejectedState.cardSession.sessionPin && !rejectedWallet.hasCardSessionPin())
+        check(rejectedState.transaction.signedPsbt == null)
+        rejectedHost.endSession()
+        withTimeout(10000) { while (!rejectedExited) delay(1) }
 
         // 3. Reopening the saved profile requires fresh per-transaction PIN (no cross-tx PIN retention).
         var secondExited = false
