@@ -232,13 +232,13 @@ pub const BIP39_SEED_LEN: usize = 64;
 /// the caller's initialization handle, and erases it as soon as the write attempt
 /// settles either way.
 pub struct PendingWallet {
-    seed: Zeroizing<[u8; BIP39_SEED_LEN]>,
+    seed: Box<Zeroizing<[u8; BIP39_SEED_LEN]>>,
     expected: crate::wallet::ExpectedWalletAccount,
 }
 
 impl PendingWallet {
     pub fn new(
-        seed: Zeroizing<[u8; BIP39_SEED_LEN]>,
+        seed: Box<Zeroizing<[u8; BIP39_SEED_LEN]>>,
         expected: crate::wallet::ExpectedWalletAccount,
     ) -> Self {
         Self { seed, expected }

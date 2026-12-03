@@ -152,7 +152,7 @@ fn v012_challenge_response_pki_vector_cases_and_retry_pin_lifecycle() {
 fn v012_begin_write_reuses_locked_identity_and_session_pin() {
     let session = v012_setup_session();
     let vector = json("readback");
-    let seed = Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap());
+    let seed = Box::new(Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap()));
     let write = session.begin_write(seed, expected()).unwrap();
     assert!(!session.has_session_pin());
     let mut steps = prefix("setup_unseeded");

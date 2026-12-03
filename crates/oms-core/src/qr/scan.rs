@@ -2,7 +2,7 @@ use super::{DecodedPayload, MultiPartFormat, PartProgress, QrCodec, QrCodecError
 use crate::wallet::multisig::{
     MAX_POLICY_BYTES, inspect_multisig_any_network, validate_ur_crypto_output_shape,
 };
-use crate::wallet::{Network, detect_address_network};
+use crate::wallet::{Network, detect_address_network, normalize_scanned_address};
 use bitcoin::base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -627,9 +627,11 @@ impl UniversalScanner {
             let bytes = STANDARD.decode(trimmed).map_err(|_| ScanError::Malformed)?;
             return complete_psbt_bytes(&self.state.limits, bytes).map(UniversalScanEvent::Psbt);
         }
-        if let Ok(network) = detect_address_network(trimmed) {
+        if let Ok(network) = detect_address_network(trimmed)
+            && let Ok(address) = normalize_scanned_address(trimmed)
+        {
             return Ok(UniversalScanEvent::Address {
-                text: trimmed.into(),
+                text: address,
                 network,
             });
         }

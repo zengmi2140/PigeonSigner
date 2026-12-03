@@ -363,6 +363,19 @@ fn universal_session_recognizes_address_and_card_backups_and_rejects_noise() {
         }
     );
 
+    let g = session.restart(1_003);
+    assert_eq!(
+        session.receive(
+            g,
+            "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.01".into(),
+            1_004
+        ),
+        QrUpdate::Address {
+            text: "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(),
+            network: crate::AppNetwork::Signet,
+        }
+    );
+
     let g = session.restart(1_006);
     assert!(matches!(
         session.receive(g, "hello random text".into(), 1_007),

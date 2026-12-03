@@ -124,7 +124,7 @@ pub struct KeycardWalletSetup {
 }
 
 pub(crate) type WalletFactory =
-    dyn Fn(Zeroizing<[u8; BIP39_SEED_LEN]>, ExpectedWalletAccount, [u8; 33]) -> Arc<dyn WalletCard>;
+    dyn Fn(Box<Zeroizing<[u8; BIP39_SEED_LEN]>>, ExpectedWalletAccount, [u8; 33]) -> Arc<dyn WalletCard>;
 
 #[uniffi::export]
 impl KeycardWalletSetup {
@@ -348,7 +348,7 @@ impl KeycardWalletSetup {
             };
             Ok(Arc::new(Self {
                 inner: Mutex::new(Inner {
-                    card: Some(factory(*seed, expected, trusted)),
+                    card: Some(factory(seed, expected, trusted)),
                     pin: Some(Zeroizing::new(pin.clone())),
                     phase: Phase::Ready,
                     in_flight: None,

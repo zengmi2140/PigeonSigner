@@ -994,7 +994,13 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         cameraPermissionInFlight = false
-        if (!sessionActivity && !isChangingConfigurations && !waitingForSession) {
+        if (shouldRevokeMainWalletAccessOnStop(
+                sessionActivity = sessionActivity,
+                isChangingConfigurations = isChangingConfigurations,
+                waitingForSession = waitingForSession,
+                hasPendingLegacyWalletCredential = authBridge.hasPendingLegacyWalletCredential,
+            )
+        ) {
             showPasswordProtectionPrompt = false
             showRequireDeviceLockSheet = false
             revokeWalletAccess(relock = true)

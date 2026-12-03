@@ -210,7 +210,7 @@ pub struct InitializationSession {
 
 impl InitializationSession {
     pub fn new(
-        seed: Zeroizing<[u8; 64]>,
+        seed: Box<Zeroizing<[u8; 64]>>,
         pin: SecretPin,
         pin_kind: InitializationPinKind,
         expected: ExpectedCardAccount,
@@ -219,7 +219,7 @@ impl InitializationSession {
     }
 
     pub fn new_for_profile(
-        seed: Zeroizing<[u8; 64]>,
+        seed: Box<Zeroizing<[u8; 64]>>,
         pin: SecretPin,
         pin_kind: InitializationPinKind,
         expected: ExpectedCardAccount,
@@ -240,7 +240,7 @@ impl InitializationSession {
     ///   authentikey can be read, so an unrecorded card on its first tap passes
     ///   `None` here and verifies the identity explicitly after the first tap.
     pub fn new_for_profile_with_expected_identity(
-        seed: Zeroizing<[u8; 64]>,
+        seed: Box<Zeroizing<[u8; 64]>>,
         pin: SecretPin,
         pin_kind: InitializationPinKind,
         expected: ExpectedCardAccount,
@@ -296,7 +296,7 @@ impl InitializationSession {
     fn create(
         pin: SecretPin,
         pin_kind: InitializationPinKind,
-        seed: Option<Zeroizing<[u8; 64]>>,
+        seed: Option<Box<Zeroizing<[u8; 64]>>>,
         expected: Option<ExpectedCardAccount>,
         expected_authentikey: Option<PublicKey>,
         profile: CardProfile,
@@ -348,7 +348,7 @@ impl InitializationSession {
     /// Consume setup authorization once, preserving its identity in the write session.
     pub fn begin_write(
         &self,
-        seed: Zeroizing<[u8; 64]>,
+        seed: Box<Zeroizing<[u8; 64]>>,
         expected: ExpectedCardAccount,
     ) -> Result<Arc<Self>, InitializationError> {
         validate_expected(&expected)?;
@@ -584,7 +584,7 @@ mod cancellation_race_tests {
             )
             .unwrap();
         let session = InitializationSession::new(
-            Zeroizing::new([0; 64]),
+            Box::new(Zeroizing::new([0; 64])),
             SecretPin::new(vec![1; 4]).unwrap(),
             InitializationPinKind::Existing,
             ExpectedCardAccount {

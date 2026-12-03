@@ -323,7 +323,7 @@ impl InitializationCard for Arc<InitializationSession> {
 }
 
 pub(crate) type CardFactory = dyn Fn(
-    Zeroizing<[u8; 64]>,
+    Box<Zeroizing<[u8; 64]>>,
     SecretPin,
     InitializationPinKind,
     ExpectedCardAccount,
@@ -670,7 +670,7 @@ impl CardInitMaterial {
         let seed = lock(&self.seed)?
             .take()
             .ok_or(CardInitError::InvalidState)?;
-        let card = setup.card.begin_write(*seed, self.expected.clone())?;
+        let card = setup.card.begin_write(seed, self.expected.clone())?;
         let session = Arc::new(CardInitSession {
             card: Box::new(card),
             account: self.account.clone(),
@@ -703,7 +703,11 @@ impl CardInitMaterial {
         drop(pin);
         let seed = lock(&self.seed)?
             .as_ref()
-            .map(|seed| Zeroizing::new(***seed))
+            .map(|seed| {
+                let mut boxed = Box::new(Zeroizing::new([0u8; 64]));
+                boxed.copy_from_slice(seed.as_slice());
+                boxed
+            })
             .ok_or(CardInitError::InvalidState)?;
         let card = match factory(seed, secret, kind, self.expected.clone()) {
             Ok(card) => card,

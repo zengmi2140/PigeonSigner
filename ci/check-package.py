@@ -18,7 +18,7 @@ ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
              "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
 FORBIDDEN = [b"abandon " * 11 + b"about", b"oms-signer-seed-testing", b"oms_signer_seed_testing",
-             b"SeedEntry", b"SeedSigner",
+             b"SeedEntry", b"SeedSigner", b"TestSeedSigner",
              b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks",
              b"trezor-english-12", bytes.fromhex("9e885d952ad362caeb4efe34a8e91bd2")]
 FORBIDDEN_RELEASE_CRATES = {"oms-signer-seed-testing", "oms-pcsc", "oms-cli"}
@@ -83,6 +83,16 @@ def check(apk, release_cert_sha256=None):
     require(re.search(r"android:allowBackup[^\n]*\(type 0x12\)0x0", attributes), "Backup must explicitly be disabled")
     require(re.search(r"android:fullBackupContent[^\n]*\(type 0x12\)0x0", attributes), "Full backup must be disabled")
     require(not re.search(r"android:debuggable[^\n]*\(type 0x12\)0xffffffff", attributes), "Release is debuggable")
+    require(re.search(r"android:dataExtractionRules\b", attributes), "Data extraction rules must be configured")
+    session_name_pattern = rf'android:name[^\n]*"(?:{re.escape(application_id)})?\.SessionActivity"'
+    session_activities = [
+        block
+        for _, block in re.findall(r"(?m)^( *)E: activity[^\n]*\n((?:\1  [^\n]*\n)*)", manifest)
+        if re.search(session_name_pattern, block)
+    ]
+    require(len(session_activities) == 1 and
+            re.search(r"android:exported[^\n]*\(type 0x12\)0x0", session_activities[0]),
+            "SessionActivity must not be exported")
     normal_crates = set()
     for target in ("aarch64-linux-android", "x86_64-linux-android"):
         tree = subprocess.check_output(["cargo", "tree", "--locked", "--offline", "-p", "oms-ffi", "--edges", "normal",

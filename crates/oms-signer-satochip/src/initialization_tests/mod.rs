@@ -63,7 +63,9 @@ fn expected() -> ExpectedCardAccount {
 fn session(kind: InitializationPinKind) -> Arc<InitializationSession> {
     Arc::new(
         InitializationSession::new(
-            Zeroizing::new(bytes(&json("readback")["seed_hex"]).try_into().unwrap()),
+            Box::new(Zeroizing::new(
+                bytes(&json("readback")["seed_hex"]).try_into().unwrap(),
+            )),
             SecretPin::new(b"1234".to_vec()).unwrap(),
             kind,
             expected(),

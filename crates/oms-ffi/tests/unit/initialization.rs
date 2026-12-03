@@ -180,7 +180,7 @@ fn begin_fake(
         pin,
         confirmation,
         kind,
-        &move |seed: Zeroizing<[u8; 64]>,
+        &move |seed: Box<Zeroizing<[u8; 64]>>,
                pin: SecretPin,
                kind: InitializationPinKind,
                expected: ExpectedCardAccount| {

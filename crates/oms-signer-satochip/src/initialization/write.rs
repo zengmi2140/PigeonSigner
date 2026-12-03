@@ -45,14 +45,15 @@ impl InitializationSession {
         if !state.seeded {
             let seed = {
                 let secrets = lock(&self.secrets);
-                Zeroizing::new(
-                    **secrets
-                        .as_ref()
-                        .ok_or(InitializationError::Ended)?
-                        .seed
-                        .as_ref()
-                        .ok_or(InitializationError::NotReady)?,
-                )
+                let source = secrets
+                    .as_ref()
+                    .ok_or(InitializationError::Ended)?
+                    .seed
+                    .as_ref()
+                    .ok_or(InitializationError::NotReady)?;
+                let mut copied = Box::new(Zeroizing::new([0u8; 64]));
+                copied.copy_from_slice(source.as_slice());
+                copied
             };
             let import_tap = Tap {
                 sent: Some(IMPORT_SENT),

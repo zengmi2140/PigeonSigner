@@ -46,6 +46,10 @@ internal class CardRegistryProtection(
         checkNotNull(read())
     }
 
+    @Synchronized fun checkAvailable() {
+        check(!unavailable)
+    }
+
     @Synchronized fun hasProtectedData(): Boolean = protectedKeyExists()
 
     @Synchronized fun lock() {

@@ -977,4 +977,118 @@ private suspend fun checkAtomicCardWriteGuardAndRelockRecovery(signet: PublicWal
         listOf(guardBinding),
         isOpenCheck = { gatewayUnlocked },
     ) { error("must fail closed") } is GuardedCardWriteResult.Unavailable)
+
+    checkMainOnStopWalletRevocationPolicy()
+    runBlocking { checkResumeProtectedSessionCardProtectionCheck(signet) }
+}
+
+private fun checkMainOnStopWalletRevocationPolicy() {
+    // API 26-29 full-screen ConfirmDeviceCredential puts MainActivity into onStop without cancelling auth.
+    check(
+        !org.oms.signer.shouldRevokeMainWalletAccessOnStop(
+            sessionActivity = false,
+            isChangingConfigurations = false,
+            waitingForSession = false,
+            hasPendingLegacyWalletCredential = true,
+        ),
+    )
+    // Normal backgrounding or API 30+ BiometricPrompt flow (legacy credential absent) must relock immediately.
+    check(
+        org.oms.signer.shouldRevokeMainWalletAccessOnStop(
+            sessionActivity = false,
+            isChangingConfigurations = false,
+            waitingForSession = false,
+            hasPendingLegacyWalletCredential = false,
+        ),
+    )
+    // Configuration changes, handoff waiting, and :session activity skip the main-process revocation branch.
+    check(
+        !org.oms.signer.shouldRevokeMainWalletAccessOnStop(
+            sessionActivity = false,
+            isChangingConfigurations = true,
+            waitingForSession = false,
+            hasPendingLegacyWalletCredential = false,
+        ),
+    )
+    check(
+        !org.oms.signer.shouldRevokeMainWalletAccessOnStop(
+            sessionActivity = false,
+            isChangingConfigurations = false,
+            waitingForSession = true,
+            hasPendingLegacyWalletCredential = false,
+        ),
+    )
+    check(
+        !org.oms.signer.shouldRevokeMainWalletAccessOnStop(
+            sessionActivity = true,
+            isChangingConfigurations = false,
+            waitingForSession = false,
+            hasPendingLegacyWalletCredential = false,
+        ),
+    )
+}
+
+private suspend fun checkResumeProtectedSessionCardProtectionCheck(signet: PublicWalletAccount) {
+    class MemoryCardStore(private val gatedLock: () -> Boolean) : CardIdentityStorage {
+        var bytes: ByteArray? = null
+        override fun read(): ByteArray? {
+            check(!gatedLock()) { "protected card store locked" }
+            return bytes?.copyOf()
+        }
+        override fun write(payload: ByteArray) {
+            check(!gatedLock()) { "protected card store locked" }
+            bytes = payload.copyOf()
+        }
+        override fun reset(payload: ByteArray) {
+            check(!gatedLock()) { "protected card store locked" }
+            bytes = payload.copyOf()
+        }
+    }
+    var cardLocked = false
+    val openStore = MemoryCardStore { false }
+    val protectedStore = MemoryCardStore { cardLocked }
+    val protection = CardRegistryProtection(
+        openStore = openStore,
+        protectedStore = protectedStore,
+        retireOpen = { openStore.bytes = null },
+        retireProtected = { protectedStore.bytes = null },
+        lockProtected = { cardLocked = true },
+        protectedKeyExists = { protectedStore.bytes != null },
+    )
+    var prefProtected = false
+    val profileFile = ProfileFile()
+    val profileCrypto = ProfileCrypto()
+    val auth = ProfileAuth().apply { result = DeviceAuthResult.AUTHENTICATED }
+    val registry = WalletProfileRegistry(
+        profileFile,
+        profileCrypto,
+        object : DeviceAuthenticator {
+            override fun authenticate(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+                auth.authenticate(title, description) { res ->
+                    if (res == DeviceAuthResult.AUTHENTICATED) cardLocked = false
+                    onResult(res)
+                }
+        },
+        isRegistered = { true },
+        preferenceProtected = { prefProtected },
+        setPreferenceProtected = { prefProtected = it },
+        cardProtection = protection,
+    )
+    val startup = WalletProfileStartup(registry)
+    startup.checkPresence()
+    startup.add(WalletProfile(UUID.randomUUID(), "空卡库测试钱包", signet, card, 1L, 0))
+    startup.setPasswordProtection(true)
+    startup.relock()
+    check(startup.state.value.stage == WalletProfileStage.Locked && cardLocked)
+
+    // Positive: empty protected card store resumes cleanly without falsely tripping verifyActive().
+    cardLocked = false
+    profileCrypto.open(checkNotNull(profileFile.bytes))
+    val emptyResumed = registry.resumeProtectedSession()
+    check(emptyResumed.passwordProtectionEnabled && emptyResumed.profiles.size == 1)
+
+    // Negative: corrupt protected card store fails resumeProtectedSession() immediately and relocks.
+    protectedStore.bytes = "corrupt-card-registry".toByteArray()
+    expectFailure<IllegalStateException> { registry.resumeProtectedSession() }
+    check(cardLocked)
 }

@@ -306,7 +306,7 @@ fn seed_import_to_substituted_satochip_is_rejected_before_pin_or_seed() {
         Step::ok(0x81, v012_handshake.clone()),
     ]));
     let session = InitializationSession::new_for_profile_with_expected_identity(
-        Zeroizing::new([0x42u8; 64]),
+        Box::new(Zeroizing::new([0x42u8; 64])),
         SecretPin::new(b"123456".to_vec()).unwrap(),
         InitializationPinKind::Existing,
         expected(),

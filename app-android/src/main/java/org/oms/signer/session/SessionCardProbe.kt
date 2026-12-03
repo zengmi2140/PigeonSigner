@@ -480,7 +480,17 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
         val expectedIdentity = keycardExpectedIdentity
         val matchRegistry = keycardMatchRegistry
         val verifyOnly = keycardVerifyOnly
-        submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, work = {
+        submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, onFailure = {
+            updateCardSession {
+                it.copy(
+                    keycardIdentityStatus = null,
+                    canAcceptRisk = false,
+                    waitingForTap = false,
+                    probeFailed = true,
+                    message = "未能完成 Keycard 身份探测，请重新贴卡或返回。",
+                )
+            }
+        }, work = {
             CardChannelAdapter(channel).use { adapter ->
                 if (matchRegistry) {
                     // A damaged registry fails the probe instead of trusting the card.

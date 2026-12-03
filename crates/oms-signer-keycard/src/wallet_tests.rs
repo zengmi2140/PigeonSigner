@@ -85,7 +85,7 @@ fn expected_account(identity: [u8; 33]) -> ExpectedWalletAccount {
 }
 
 fn wallet(identity: [u8; 33]) -> PendingWallet {
-    PendingWallet::new(seed(), expected_account(identity))
+    PendingWallet::new(Box::new(seed()), expected_account(identity))
 }
 
 fn pin() -> CardPin {
@@ -237,7 +237,7 @@ fn a_different_expected_account_is_reported_after_one_write_and_never_retried() 
     );
     let mut expected = expected_account(vectors.trusted_card());
     expected.account_xpub = other_account.encode();
-    let wallet = PendingWallet::new(seed(), expected);
+    let wallet = PendingWallet::new(Box::new(seed()), expected);
     let card = card.without_wallet();
     assert_eq!(
         write(&wallet, &card, &vectors, || true),

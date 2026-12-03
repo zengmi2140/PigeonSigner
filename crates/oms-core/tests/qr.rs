@@ -580,7 +580,7 @@ fn universal_scanner_routes_psbt_address_policy_and_other_text() {
         )
         .expect("signet bip21"),
         UniversalScanEvent::Address {
-            text: "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.01".into(),
+            text: "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(),
             network: Network::Signet,
         }
     );

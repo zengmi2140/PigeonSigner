@@ -34,6 +34,7 @@ internal class ActivityDeviceAuthBridge(
 
     val isDeviceAuthInFlight: Boolean get() = deviceAuthInFlight
     val hasPendingWalletCredential: Boolean get() = walletCredential != null
+    val hasPendingLegacyWalletCredential: Boolean get() = walletCredential != null && legacyWalletCredential != null
 
     private val deviceAuthLauncher =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -173,3 +174,18 @@ internal class ActivityDeviceAuthBridge(
     private fun deviceCredentialIntent(title: String, description: String): Intent? =
         activity.getSystemService(KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(title, description)
 }
+
+/**
+ * Returns whether the main process must revoke unlocked wallet access on `onStop`.
+ * Legacy API < 30 credential prompts cover the activity in a separate system screen; BiometricPrompt
+ * on API 30+ does not trigger `onStop`, so any other stop revokes and relocks immediately.
+ */
+internal fun shouldRevokeMainWalletAccessOnStop(
+    sessionActivity: Boolean,
+    isChangingConfigurations: Boolean,
+    waitingForSession: Boolean,
+    hasPendingLegacyWalletCredential: Boolean,
+): Boolean = !sessionActivity &&
+    !isChangingConfigurations &&
+    !waitingForSession &&
+    !hasPendingLegacyWalletCredential

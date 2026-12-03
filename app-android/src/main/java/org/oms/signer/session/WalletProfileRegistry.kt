@@ -332,6 +332,7 @@ internal class WalletProfileRegistry(
             val (profiles, bytes) = checkNotNull(load())
             check(crypto.isProtected(bytes))
             activateProtection(true)
+            cardProtection?.checkAvailable()
             return WalletProfileOpenResult(profiles, passwordProtectionEnabled = true)
         } catch (error: Exception) {
             lock()

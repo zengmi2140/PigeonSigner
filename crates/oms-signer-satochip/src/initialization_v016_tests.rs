@@ -655,7 +655,7 @@ fn write_expectation() -> ExpectedCardAccount {
 fn write_authorization_moves_once_and_setup_cancel_revokes_the_successor() {
     let setup = prepared();
     let write = setup
-        .begin_write(Zeroizing::new([0; 64]), write_expectation())
+        .begin_write(Box::new(Zeroizing::new([0; 64])), write_expectation())
         .unwrap();
     assert!(!setup.has_session_pin());
     assert!(write.has_session_pin());
@@ -663,7 +663,7 @@ fn write_authorization_moves_once_and_setup_cancel_revokes_the_successor() {
     assert_eq!(write.write_and_verify(), Err(InitializationError::NotReady));
     assert!(
         setup
-            .begin_write(Zeroizing::new([0; 64]), write_expectation())
+            .begin_write(Box::new(Zeroizing::new([0; 64])), write_expectation())
             .is_err()
     );
     assert_eq!(
@@ -689,7 +689,7 @@ fn cancellation_racing_authorization_transfer_leaves_no_live_write_session() {
             let ready = ready.clone();
             std::thread::spawn(move || {
                 ready.wait();
-                setup.begin_write(Zeroizing::new([0; 64]), write_expectation())
+                setup.begin_write(Box::new(Zeroizing::new([0; 64])), write_expectation())
             })
         };
         ready.wait();

@@ -148,10 +148,54 @@ def main():
         with zipfile.ZipFile(acceptance) as bundle:
             reject("internal-release-test", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
                    "Internal Release test build cannot be a release candidate")
+        missing_rules_manifest = work / "missing-rules.xml"
+        missing_rules_manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + application_id + '">'
+            '<uses-permission android:name="android.permission.CAMERA"/>'
+            '<uses-permission android:name="android.permission.NFC"/>'
+            '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
+            '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+            '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
+            '<application android:allowBackup="false" android:fullBackupContent="false">'
+            '<activity android:name=".SessionActivity" android:exported="false"/>'
+            '</application></manifest>'
+        )
+        missing_rules_apk = work / "missing-rules-manifest.apk"
+        subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
+                        "--manifest", str(missing_rules_manifest), "-o", str(missing_rules_apk),
+                        "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+        with zipfile.ZipFile(missing_rules_apk) as bundle:
+            reject("missing-data-extraction-rules", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
+                   "Data extraction rules must be configured")
+        rules_res = work / "rules-res/xml"
+        rules_res.mkdir(parents=True)
+        (rules_res / "data_extraction_rules.xml").write_text("<data-extraction-rules/>")
+        rules_flat = work / "rules.zip"
+        subprocess.run([str(sdk_paths["aapt2"]), "compile", "--dir", str(work / "rules-res"), "-o", str(rules_flat)], check=True)
+        exported_session_manifest = work / "exported-session.xml"
+        exported_session_manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + application_id + '">'
+            '<uses-permission android:name="android.permission.CAMERA"/>'
+            '<uses-permission android:name="android.permission.NFC"/>'
+            '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
+            '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+            '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
+            '<application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules">'
+            '<activity android:name=".SessionActivity" android:exported="true"/>'
+            '</application></manifest>'
+        )
+        exported_session_apk = work / "exported-session-manifest.apk"
+        subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
+                        "-R", str(rules_flat), "--manifest", str(exported_session_manifest), "-o", str(exported_session_apk),
+                        "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+        with zipfile.ZipFile(exported_session_apk) as bundle:
+            reject("exported-session-activity", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
+                   "SessionActivity must not be exported")
         reject("fixture", {"assets/reviews.bin": b"public test fixture"}, "Unapproved asset/fixture")
         reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
         library = "lib/arm64-v8a/liboms_ffi.so"
         reject("native-test-seed", {library: original[library] + b"abandon " * 11 + b"about"}, "Forbidden test marker")
+        reject("native-test-seed-signer", {library: original[library] + b"TestSeedSigner"}, "Forbidden test marker")
         reject("native-test-entropy", {library: original[library] + bytes.fromhex("9e885d952ad362caeb4efe34a8e91bd2")}, "Forbidden test marker")
         reject("missing-jna", {"lib/x86_64/libjnidispatch.so": None}, "Native/JNA libraries differ")
         reject("missing-license", {"assets/licenses/upstream/libffi.txt": b""}, "Missing license notice")

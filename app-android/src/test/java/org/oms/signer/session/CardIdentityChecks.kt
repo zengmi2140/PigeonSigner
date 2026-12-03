@@ -864,7 +864,21 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     check(failHost.state.value.page == HostPage.CARD_VERSION)
     failHost.chooseCardVersion(CardModel.KEYCARD4, words)
     check(failHost.state.value.page == HostPage.CARD_FIRST_TAP &&
-        failHost.selectedCardModel == CardModel.KEYCARD4 && failHost.state.value.cardSession.waitingForTap)
+        failHost.selectedCardModel == CardModel.KEYCARD4 &&
+        !failHost.state.value.cardSession.autoDetect &&
+        failHost.state.value.cardSession.waitingForTap)
+    val brokenKeycardChannel = object : CardChannel {
+        override fun transmit(apdu: ByteArray): ByteArray = throw org.oms.signer.bindings.CardChannelException.Disconnected()
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    failHost.authorizeCardFirstUse(brokenKeycardChannel, failHost.state.value.cardSession.attemptToken)
+    idle(failHost)
+    check(failHost.state.value.page == HostPage.CARD_FIRST_TAP &&
+        failHost.state.value.cardSession.probeFailed &&
+        !failHost.state.value.cardSession.waitingForTap &&
+        failHost.state.value.cardSession.keycardIdentityStatus == null)
     failHost.cancelCardIdentityFlow()
 
     // Cross-family management auto-init: no pre-tap family selection, routes Keycard directly to KEYCARD_MANAGE(STATE).

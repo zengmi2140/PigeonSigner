@@ -464,7 +464,7 @@ fn initialization_mainnet_readback_matches_external_vector_and_rejects_mismatche
             child_0_0_public_key: bytes(&vector["child_0_0_public_key"]).try_into().unwrap(),
         };
         let session = InitializationSession::new(
-            Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap()),
+            Box::new(Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap())),
             SecretPin::new(b"1234".to_vec()).unwrap(),
             InitializationPinKind::Existing,
             expected,
@@ -611,7 +611,7 @@ fn initialization_inspection_and_expected_input_validation() {
     account.child_0_0_public_key[1] ^= 1;
     assert!(matches!(
         InitializationSession::new(
-            Zeroizing::new([0; 64]),
+            Box::new(Zeroizing::new([0; 64])),
             SecretPin::new(vec![1; 4]).unwrap(),
             InitializationPinKind::New,
             account
