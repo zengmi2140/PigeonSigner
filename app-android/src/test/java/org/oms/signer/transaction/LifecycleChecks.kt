@@ -25,16 +25,16 @@ fun main() = runBlocking {
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
 
-    // 1. Focus loss during Tier A card-init backup entry immediately wipes and ends the session.
+    // 1. Focus loss during public reset cancels the tap but keeps the reset page.
     run {
         var exits = 0
-        val words = File("src/main/assets/bip39-english.txt").readLines()
         val host = SessionController(dispatcher, { exits++ })
         suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginCardReset(); idle()
         host.pauseDisplay()
-        check(host.state.value.page == HostPage.ENDED) { "focus loss must immediately invalidate active card init" }
+        check(host.state.value.page == HostPage.CARD_RESET && exits == 0)
+        host.endSession()
         withTimeout(10000) { while (exits == 0) delay(1) }
         check(exits == 1 && host.state.value.wallet == null)
     }

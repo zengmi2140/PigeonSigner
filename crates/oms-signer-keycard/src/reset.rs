@@ -239,6 +239,16 @@ impl ResetSession {
     }
 
     /// Verification tap: read-only, same identity and a fresh handshake.
+    pub fn prepare_interrupted_readback(&self) -> Result<(), ResetError> {
+        let mut state = self.lock()?;
+        self.require_active()?;
+        if self.outcome() == ResetOutcome::NotSent {
+            return Err(ResetError::NotReady);
+        }
+        state.step = ResetStep::AwaitingVerification;
+        Ok(())
+    }
+
     pub fn verify(&self, channel: Arc<dyn CardChannel>) -> Result<ResetStep, ResetError> {
         self.verify_with_random(channel, &mut crate::SystemRandom)
     }

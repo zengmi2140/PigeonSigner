@@ -1,5 +1,6 @@
 package org.oms.signer.session
 
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitException
@@ -159,3 +160,13 @@ internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?, model: CardModel 
 
 /** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
 internal const val CARD_INIT_CANCEL_NOTE = "取消或退出只停止手机上的当前流程，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"
+internal enum class CardSetupRecoveryStep { RESTART_SEED, CHECK_SEED, UNKNOWN_SEED, KEYCARD_IDENTITY, UNKNOWN_SETUP }
+
+/** Only public data needed to reopen an interrupted hardware-card operation. */
+internal data class CardSetupRecovery(
+    val step: CardSetupRecoveryStep,
+    val model: CardModel,
+    val network: AppNetwork,
+    val identity: ByteArray? = null,
+    val account: CardInitAccount? = null,
+)

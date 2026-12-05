@@ -16,6 +16,20 @@ use super::{
 };
 
 impl InitializationSession {
+    /// Clear the idle setup PIN while retaining verified public card identity.
+    pub fn clear_completed_setup_pin(&self) -> Result<(), InitializationError> {
+        let state = self.lock_state()?;
+        self.require_active()?;
+        if self.expected.is_some()
+            || state.identity.is_none()
+            || state.progress != InitializationProgress::Completed
+        {
+            return Err(InitializationError::NotReady);
+        }
+        lock(&self.secrets).take();
+        Ok(())
+    }
+
     /// A pending card-random choice uses AwaitingRiskConfirmation until explicitly
     /// confirmed for phone-only generation or completed for an import.
     pub fn card_random_availability(&self) -> Result<CardRandomAvailability, InitializationError> {

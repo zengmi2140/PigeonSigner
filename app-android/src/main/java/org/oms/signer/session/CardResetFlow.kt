@@ -16,6 +16,7 @@ internal interface CardResetPort : AutoCloseable {
     fun verify(channel: CardChannel, tagId: ByteArray): CardResetProgress
     fun progress(): CardResetProgress
     fun outcome(): CardResetOutcome
+    fun interrupt() = Unit
     fun cancel(): CardResetOutcome
 }
 
@@ -31,6 +32,7 @@ internal class FfiCardResetPort(model: CardModel?, identity: ByteArray? = null) 
     override fun verify(channel: CardChannel, tagId: ByteArray) = session.verify(CardChannelAdapter(channel), tagId)
     override fun progress() = session.progress()
     override fun outcome() = session.outcome()
+    override fun interrupt() = session.interrupt()
     override fun cancel() = session.cancel()
     override fun close() = session.close()
 }
@@ -94,6 +96,8 @@ class CardResetFlow internal constructor(
     private var taps = 0L
     private var inFlight = false
     private var closed = true
+    private var activeChannel: CardChannel? = null
+    private var interrupted = false
 
     fun start(target: ExpectedCardTarget? = null) {
         host.checkOwner()
@@ -129,6 +133,7 @@ class CardResetFlow internal constructor(
         val current = session ?: run { channel.close(); return }
         val stage = view.stage
         val target = expectedTarget
+        activeChannel = channel
         publish(view.copy(waitingForTap = false))
         launch {
             when (stage) {
@@ -196,6 +201,8 @@ class CardResetFlow internal constructor(
         if (closed || view.stage == CardResetStage.STOPPED || !(view.waitingForTap || inFlight || !view.removed)) return
         epoch++
         inFlight = false
+        activeChannel?.close()
+        activeChannel = null
         val outcome = session?.cancel() ?: view.outcome
         publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
             notice = "NFC 等待或连接已停止。请移开卡片并退出，不会自动继续重置。"))
@@ -212,8 +219,48 @@ class CardResetFlow internal constructor(
         return session.also { session = null }
     }
 
-    override fun lifecycleTier(currentPage: HostPage): LifecycleTier =
-        if (currentPage == HostPage.CARD_RESET) LifecycleTier.TIER_A_SEED else LifecycleTier.TIER_C_PUBLIC
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier = LifecycleTier.TIER_C_PUBLIC
+
+    override fun onTierCBackground(currentPage: HostPage) {
+        if (currentPage != HostPage.CARD_RESET || closed || interrupted ||
+            view.stage in setOf(CardResetStage.RESULT, CardResetStage.STOPPED) ||
+            view.stage == CardResetStage.IDENTIFY && !view.waitingForTap && !inFlight ||
+            view.stage == CardResetStage.VERIFY && !view.waitingForTap && !inFlight) return
+        val current = session ?: return
+        current.interrupt()
+        activeChannel?.close()
+        taps++
+        epoch++
+        if (inFlight) {
+            interrupted = true
+            publish(view.copy(waitingForTap = false, tapToken = taps, backupConfirmed = false))
+        } else {
+            resolveInterruption(current)
+        }
+    }
+
+    private fun resolveInterruption(current: CardResetPort) {
+        val outcome = runCatching { current.outcome() }.getOrDefault(CardResetOutcome.RESULT_UNKNOWN)
+        when (outcome) {
+            CardResetOutcome.NOT_SENT -> {
+                current.cancel()
+                current.close()
+                session = runCatching { create() }.getOrNull()
+                if (session == null) {
+                    publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, tapToken = taps,
+                        backupConfirmed = false, notice = "无法重新准备重置。请返回卡片工具。"))
+                    return
+                }
+                publish(CardResetView(model = view.model, targetLabel = view.targetLabel,
+                    tapToken = taps, notice = "重置授权已撤销。请重新贴卡识别并确认。"))
+            }
+            CardResetOutcome.VERIFIED_BLANK -> publish(view.copy(stage = CardResetStage.RESULT,
+                outcome = outcome, waitingForTap = false, tapToken = taps))
+            else -> publish(view.copy(stage = CardResetStage.VERIFY, outcome = outcome,
+                waitingForTap = false, tapToken = taps, backupConfirmed = false, removed = true,
+                notice = "重置已停止。请贴回原卡只读检查结果。"))
+        }
+    }
 
     override fun detachForTeardown(): SubflowTeardown? =
         close()?.let { handle ->
@@ -231,7 +278,15 @@ class CardResetFlow internal constructor(
         val started = epoch
         inFlight = true
         host.run(work) { result ->
-            if (closed || started != epoch) return@run
+            if (closed) return@run
+            activeChannel = null
+            if (interrupted) {
+                interrupted = false
+                inFlight = false
+                session?.let(::resolveInterruption)
+                return@run
+            }
+            if (started != epoch) return@run
             inFlight = false
             result.onSuccess(::accept).onFailure { failure ->
                 if (failure is SatochipTargetCheckException) {

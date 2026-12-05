@@ -83,6 +83,24 @@ internal fun checkSessionHandoffBinder(): String {
     check(fails { readSelectedProfile(selected) })
     selected.revoke()
 
+    val recovery = org.oms.signer.session.CardSetupRecovery(
+        org.oms.signer.session.CardSetupRecoveryStep.CHECK_SEED,
+        profile.binding.cardModel,
+        profile.account.network,
+        ByteArray(33) { 2 },
+        org.oms.signer.bindings.CardInitAccount(profile.account.network, 0u, profile.account.derivationPath,
+            ByteArray(4), profile.account.accountXpub, ByteArray(33) { 3 }),
+    )
+    val recoveryGateway = SessionHandoff(handler, enrollmentAction = SessionAction.CARD_SETUP_RECOVERY,
+        recovery = recovery, onDeath = {})
+    check(registerSession(recoveryGateway, SessionLifetime(handler) {}))
+    val restored = readCardSetupRecovery(recoveryGateway)
+    check(restored.step == recovery.step && restored.model == recovery.model && restored.network == recovery.network)
+    check(restored.identity.contentEquals(recovery.identity))
+    check(restored.account?.accountXpub == recovery.account?.accountXpub)
+    check(fails { readCardSetupRecovery(recoveryGateway) })
+    recoveryGateway.revoke()
+
     val tempEnroll = org.oms.signer.session.WalletEnrollmentResult(
         profile.account,
         profile.binding,

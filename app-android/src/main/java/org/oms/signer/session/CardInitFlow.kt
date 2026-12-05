@@ -3,6 +3,7 @@ package org.oms.signer.session
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitPinKind
+import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
@@ -54,6 +55,10 @@ class CardInitFlow internal constructor(
     internal var sessionConnected = false
     internal var expectedIdentity: ByteArray? = null
     internal var setupCompletedIdentity: ByteArray? = null
+    internal var recovery: CardSetupRecovery? = null
+    private var recoveryChannel: CardChannel? = null
+    internal val checkingInterruptedWrite get() = recovery?.step == CardSetupRecoveryStep.CHECK_SEED
+    internal val restartingInterruptedSeed get() = recovery?.step == CardSetupRecoveryStep.RESTART_SEED
 
     val current: CardInitView get() = view
 
@@ -71,6 +76,66 @@ class CardInitFlow internal constructor(
         val keycard = model == CardModel.KEYCARD4
         publish(CardInitView(stage = if (keycard) CardInitStage.SOURCE else CardInitStage.IDENTIFY,
             model = model, setupComplete = keycard))
+    }
+
+    internal fun restore(words: List<String>, resume: CardSetupRecovery) {
+        start(words)
+        recovery = resume
+        expectedIdentity = resume.identity?.copyOf()
+        when (resume.step) {
+            CardSetupRecoveryStep.CHECK_SEED -> publish(view.copy(stage = CardInitStage.PIN,
+                setupComplete = true, account = resume.account, pinKind = CardInitPinKind.EXISTING,
+                outcome = CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP))
+            CardSetupRecoveryStep.UNKNOWN_SEED -> publish(view.copy(stage = CardInitStage.STOPPED,
+                outcome = CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP))
+            CardSetupRecoveryStep.UNKNOWN_SETUP -> publish(view.copy(stage = CardInitStage.STOPPED,
+                notice = CardInitNotice(CardInitProblem.SETUP_RESULT_UNKNOWN), outcome = CardInitOutcome.SEED_NOT_SENT))
+            else -> Unit
+        }
+    }
+
+    internal fun recoveryAfterTeardown(): () -> CardSetupRecovery {
+        val writeSession = session
+        val keycardWallet = wallet
+        val unfinishedSetup = setupSession.takeUnless { view.setupComplete }
+        val account = view.account
+        val identity = expectedIdentity?.copyOf()
+        return {
+            val mayHaveWritten = runCatching {
+                (writeSession != null && writeSession.outcome() != CardInitOutcome.SEED_NOT_SENT) ||
+                    keycardWallet?.attempted() == true
+            }.getOrDefault(true)
+            when {
+                unfinishedSetup != null && runCatching { unfinishedSetup.setupSent() }.getOrDefault(true) ->
+                    CardSetupRecovery(CardSetupRecoveryStep.UNKNOWN_SETUP, model, network)
+                mayHaveWritten && identity != null && account != null ->
+                    CardSetupRecovery(CardSetupRecoveryStep.CHECK_SEED, model, network, identity, account)
+                mayHaveWritten -> CardSetupRecovery(CardSetupRecoveryStep.UNKNOWN_SEED, model, network)
+                else -> CardSetupRecovery(CardSetupRecoveryStep.RESTART_SEED, model, network, identity)
+            }
+        }
+    }
+
+    internal fun readInterruptedWrite(channel: CardChannel) {
+        val resume = recovery ?: run { channel.close(); return }
+        val pin = firstPin ?: run { channel.close(); return }
+        recoveryChannel = channel
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true))
+        launch(work = { ports.verifyInterruptedWrite(channel, pin, resume) },
+            cleanup = { pin.cancel(); channel.close() }) { result ->
+            recoveryChannel = null
+            firstPin = null
+            result.onSuccess { matched ->
+                publish(view.copy(stage = if (matched) CardInitStage.RESULT else CardInitStage.STOPPED,
+                    writing = false, notice = if (matched) null else CardInitNotice(CardInitProblem.WALLET_NOT_WRITTEN),
+                    outcome = if (matched) CardInitOutcome.READBACK_MATCHED else CardInitOutcome.SEED_NOT_SENT))
+            }.onFailure { failure ->
+                val problem = noticeFor(failure)
+                val terminal = problem.problem in setOf(CardInitProblem.READBACK_MISMATCH, CardInitProblem.PIN_BLOCKED)
+                publish(view.copy(stage = if (terminal) CardInitStage.STOPPED else CardInitStage.PIN,
+                    writing = false, notice = problem, pinRevision = view.pinRevision + 1))
+            }
+        }
     }
 
     /** Backup entry canvas read; -1 outside the entry page or past the entered words. */
@@ -258,9 +323,11 @@ class CardInitFlow internal constructor(
 
     /** Owner-thread wipe of shell buffers; native handles are detached for the controller to revoke. */
     internal fun hasSeedMaterial(): Boolean =
-        generating || generation != null || backup != null || material != null || session != null || wallet != null ||
+        !checkingInterruptedWrite && (generating || generation != null || backup != null || material != null ||
+            session != null || wallet != null ||
             draft != null || repeatDraft != null || shownWords != null || reentryWords != null ||
             backupWords != null || prefix != null ||
+            (view.stage == CardInitStage.WRITE && view.setupComplete) ||
             view.stage in setOf(
                 CardInitStage.COPY_GUIDE,
                 CardInitStage.SHOW_WORD,
@@ -270,14 +337,16 @@ class CardInitFlow internal constructor(
                 CardInitStage.PASSPHRASE,
                 CardInitStage.PASSPHRASE_REPEAT,
                 CardInitStage.FINGERPRINT,
-                CardInitStage.WRITE,
-            )
+            ))
+
+    private fun canClearSetupPin() = view.setupComplete && !inFlight &&
+        (view.stage == CardInitStage.SOURCE || freshRandom && view.stage == CardInitStage.CARD_ENTROPY)
 
     internal fun hasSetupSessionPin(): Boolean =
         setupSession?.let { runCatching { it.hasSessionPin() }.getOrDefault(true) } == true
 
     internal fun hasPinSecret(): Boolean =
-        !hasSeedMaterial() && !hasSetupSessionPin() && (
+        !hasSeedMaterial() && (
             firstPin != null || setupSession != null ||
                 view.stage in setOf(
                     CardInitStage.PIN,
@@ -290,17 +359,34 @@ class CardInitFlow internal constructor(
     internal fun clearPinOnBackground() {
         host.checkOwner()
         if (closed) return
+        val clearSetupPin = canClearSetupPin() && hasSetupSessionPin()
         tapCounter++
         epoch++
         inFlight = false
         clearFirstPin()
+        recoveryChannel?.close()
+        recoveryChannel = null
+        if (checkingInterruptedWrite && view.stage in setOf(CardInitStage.VERIFY, CardInitStage.PIN)) {
+            publish(view.copy(stage = CardInitStage.PIN, waitingForTap = false, writing = false,
+                tapToken = tapCounter, pinRevision = view.pinRevision + 1))
+            return
+        }
         val oldSetup = if (setupSession != null && !view.setupComplete) {
             setupSession.also { setupSession = null }
         } else null
         oldSetup?.let(::dispose)
-        if (!view.setupComplete && view.stage in setOf(
+        if (clearSetupPin) {
+            if (runCatching { setupSession?.clearCompletedSetupPin() }.isFailure) {
+                host.end()
+            } else if (view.stage != CardInitStage.SOURCE) {
+                retryingRandom = false
+                freshRandom = false
+                publish(view.copy(stage = CardInitStage.SOURCE, waitingForTap = false, tapToken = tapCounter))
+            }
+        } else if (!view.setupComplete && view.stage in setOf(
                 CardInitStage.PIN,
                 CardInitStage.CONFIRM,
+                CardInitStage.WRITE,
                 CardInitStage.CARD_ENTROPY,
                 CardInitStage.CARD_ENTROPY_NOTICE,
             )
@@ -337,6 +423,8 @@ class CardInitFlow internal constructor(
         epoch++
         inFlight = false
         generating = false
+        recoveryChannel?.close()
+        recoveryChannel = null
         closePrefix()
         closeDrafts()
         clearFirstPin()
@@ -352,7 +440,9 @@ class CardInitFlow internal constructor(
     }
 
     override fun lifecycleTier(currentPage: HostPage): LifecycleTier = when {
-        hasSeedMaterial() || hasSetupSessionPin() -> LifecycleTier.TIER_A_SEED
+        hasSeedMaterial() ||
+            (!view.setupComplete && view.stage == CardInitStage.WRITE && inFlight) ||
+            (view.setupComplete && hasSetupSessionPin() && !canClearSetupPin()) -> LifecycleTier.TIER_A_SEED
         hasPinSecret() -> LifecycleTier.TIER_B_CARD_PIN
         else -> LifecycleTier.TIER_C_PUBLIC
     }

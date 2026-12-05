@@ -93,6 +93,8 @@ internal fun cardInitTitle(view: CardInitView): String = when {
         CardInitStage.SOURCE -> InitPage {
             Title("选择密钥来源", center = true)
             Sub("新建 24 词助记词，或导入已有纸质备份。", center = true)
+            if (flow.restartingInterruptedSeed) HintCard("离开后已清理上次的助记词，请重新生成或导入。",
+                kind = HintKind.WARNING)
             if (view.backupShown) HintCard("之前抄写的助记词不再是本流程的助记词；再次生成会得到新的一组。",
                 kind = HintKind.WARNING)
             ModeCard("创建新的助记词", "由手机与卡片共同生成随机数，抄写后完整核对", enabled = enabled, appIcon = IconKind.SEED, onClick = flow::chooseGenerate)
@@ -417,6 +419,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
                     view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }
                     CardActionTitle(pinTitle, center = true)
                     val instruction = when {
+                        flow.checkingInterruptedWrite -> "请输入刚才那张卡的 PIN。下一步只核对写入结果。"
                         !newPin && view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> "输入这张卡片的 6 位 PIN。"
                         !newPin -> "输入这张卡片的 PIN，4–16 位数字。"
                         view.pinConfirming -> "再次输入刚才的 PIN 确认无误，请牢记并妥善保管。"
@@ -484,7 +487,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             HeroBadge(IconKind.WARNING, if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) HintKind.DANGER else HintKind.WARNING)
             val isUnknownOutcome = view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP
             val summaryText = if (isUnknownOutcome) {
-                "写入命令已发出，但未完成读回。请保留助记词备份。"
+                "写入命令可能已经发出，结果尚未核实。请保留助记词备份。"
             } else {
                 view.notice?.let { cardInitNoticeMessage(it, view.model) } ?: cardInitOutcomeMessage(view.outcome, view.model)
             }

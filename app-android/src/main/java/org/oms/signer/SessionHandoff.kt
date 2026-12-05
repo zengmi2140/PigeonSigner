@@ -15,6 +15,7 @@ import android.provider.Settings
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.session.AssociatedWalletsLookup
 import org.oms.signer.session.ExpectedCardTarget
@@ -26,6 +27,8 @@ import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityStorage
+import org.oms.signer.session.CardSetupRecovery
+import org.oms.signer.session.CardSetupRecoveryStep
 import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
 import java.util.UUID
 
@@ -38,6 +41,7 @@ internal enum class SessionAction {
     KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD,
     RETIRED_ACTION_14, // Keep the active Intent ordinals stable.
     PROFILE_CARD, PROFILE_CARD_LIMITED,
+    CARD_SETUP_RECOVERY,
 }
 
 internal val SessionAction.opensSavedWallet: Boolean
@@ -58,6 +62,7 @@ internal data class SessionResult(
     val enrollment: WalletEnrollmentResult? = null,
     val openProfileId: UUID? = null,
     val resetResultUnknown: Boolean = false,
+    val cardSetupRecovery: CardSetupRecovery? = null,
 )
 
 internal const val HANDOFF_BINDER = "handoff"
@@ -80,6 +85,7 @@ private const val CARD_REGISTRY_LOCK = IBinder.FIRST_CALL_TRANSACTION + 9
 private const val CARD_REGISTRY_UNLOCK = IBinder.FIRST_CALL_TRANSACTION + 10
 private const val SELECTED_CARD_TARGET = IBinder.FIRST_CALL_TRANSACTION + 11
 private const val CARD_ASSOCIATED_WALLETS = IBinder.FIRST_CALL_TRANSACTION + 12
+private const val CARD_SETUP_RECOVERY = IBinder.FIRST_CALL_TRANSACTION + 13
 private const val MAX_RESULT_PARCEL = 8192
 
 internal fun Context.sessionProcessRunning(): Boolean {
@@ -122,6 +128,7 @@ internal class SessionHandoff(
     private val policy: String? = null,
     private val profile: WalletEnrollmentResult? = null,
     private val cardTarget: ExpectedCardTarget? = null,
+    private val recovery: CardSetupRecovery? = null,
     private val onClosing: () -> Unit = {},
     private val cardStorage: CardIdentityStorage? = null,
     private val canUseCardStorage: () -> Boolean = { false },
@@ -142,6 +149,7 @@ internal class SessionHandoff(
     private var policyDelivered = false
     private var profileDelivered = false
     private var cardTargetDelivered = false
+    private var recoveryDelivered = false
     private var childPid = 0
     @Volatile private var cardAccessLocked = false
     @Volatile private var closing = false
@@ -190,7 +198,7 @@ internal class SessionHandoff(
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
                         SessionAction.ADD_CARD -> true
-                        SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
+                        SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE, SessionAction.CARD_SETUP_RECOVERY ->
                             policy == null && initializationFinished
                         SessionAction.CARD_SIGN ->
                             policy == null && !initializationFinished
@@ -218,6 +226,16 @@ internal class SessionHandoff(
                         SessionAction.CARD_PIN_MANAGE,
                     )
                 } else false
+                val resume = if (data.dataAvail() >= 4) {
+                    when (data.readInt()) {
+                        0 -> null
+                        1 -> {
+                            if (!clean || !interrupted) return false
+                            runCatching { data.readCardSetupRecovery() }.getOrNull() ?: return false
+                        }
+                        else -> return false
+                    }
+                } else null
                 if (data.dataAvail() != 0) return false
                 val card = when (model) {
                     0 -> CardModel.SATOCHIP_V0_12
@@ -235,6 +253,7 @@ internal class SessionHandoff(
                         enrollment = enrollment,
                         openProfileId = openProfileId,
                         resetResultUnknown = resetResultUnknown,
+                        cardSetupRecovery = resume,
                     )
                 }
                 reply?.writeNoException()
@@ -259,6 +278,14 @@ internal class SessionHandoff(
                 cardTargetDelivered = true
                 reply.writeNoException()
                 reply.writeCardTarget(cardTarget)
+                true
+            }
+            CARD_SETUP_RECOVERY -> synchronized(lock) {
+                if (!registered || revoked || dead || recoveryDelivered || reply == null || recovery == null ||
+                    childPid != Binder.getCallingPid() || enrollmentAction != SessionAction.CARD_SETUP_RECOVERY) return false
+                recoveryDelivered = true
+                reply.writeNoException()
+                reply.writeCardSetupRecovery(recovery)
                 true
             }
             CARD_ASSOCIATED_WALLETS -> synchronized(lock) {
@@ -431,6 +458,7 @@ internal fun reportSessionResult(
     enrollment: WalletEnrollmentResult? = null,
     openProfileId: UUID? = null,
     resetResultUnknown: Boolean = false,
+    cardSetupRecovery: CardSetupRecovery? = null,
 ) {
     val data = Parcel.obtain()
     try {
@@ -443,10 +471,58 @@ internal fun reportSessionResult(
         data.writeInt(if (openProfileId != null) 1 else 0)
         if (openProfileId != null) data.writeString(openProfileId.toString())
         data.writeInt(if (resetResultUnknown) 1 else 0)
+        data.writeInt(if (cardSetupRecovery != null) 1 else 0)
+        if (cardSetupRecovery != null) data.writeCardSetupRecovery(cardSetupRecovery)
         parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
     } catch (_: Exception) {
         // The entry process has already gone away.
     } finally { data.recycle() }
+}
+
+internal fun readCardSetupRecovery(parent: IBinder): CardSetupRecovery {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        check(parent.transact(CARD_SETUP_RECOVERY, data, reply, 0))
+        reply.readException()
+        reply.readCardSetupRecovery().also { check(reply.dataAvail() == 0) }
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+private fun Parcel.writeCardSetupRecovery(value: CardSetupRecovery) {
+    writeInt(value.step.ordinal)
+    writeInt(cardModelCode(value.model))
+    writeInt(value.network.ordinal)
+    writeByteArray(value.identity)
+    value.account?.let {
+        writeInt(it.account.toInt())
+        writeString(it.path)
+        writeByteArray(it.masterFingerprint)
+        writeString(it.accountXpub)
+        writeByteArray(it.child00PublicKey)
+    }
+}
+
+private fun Parcel.readCardSetupRecovery(): CardSetupRecovery {
+    val step = CardSetupRecoveryStep.entries[readInt()]
+    val model = checkNotNull(cardModelFromCode(readInt()))
+    val network = AppNetwork.entries[readInt()]
+    val identity = createByteArray()?.also { check(it.size == 33) }
+    val account = if (step == CardSetupRecoveryStep.CHECK_SEED) {
+        check(identity != null)
+        val index = readInt().also { check(it == 0) }
+        val path = checkNotNull(readString()).also { check(it.length in 1..32) }
+        val fingerprint = checkNotNull(createByteArray()).also { check(it.size == 4) }
+        val xpub = checkNotNull(readString()).also { check(it.length in 100..120) }
+        val child = checkNotNull(createByteArray()).also { check(it.size == 33) }
+        CardInitAccount(network, index.toUInt(), path, fingerprint, xpub, child)
+    } else null
+    check(step != CardSetupRecoveryStep.KEYCARD_IDENTITY || model == CardModel.KEYCARD4 && identity == null)
+    check(step != CardSetupRecoveryStep.RESTART_SEED || model != CardModel.KEYCARD4 || identity != null)
+    return CardSetupRecovery(step, model, network, identity, account)
 }
 
 internal fun readSelectedCardTarget(parent: IBinder): ExpectedCardTarget? {

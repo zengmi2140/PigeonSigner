@@ -36,6 +36,8 @@ internal data class CardInitIdentityInspection(
 
 /** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
 internal interface CardInitPorts {
+    fun verifyInterruptedWrite(channel: CardChannel, pin: PendingCardPin, recovery: CardSetupRecovery): Boolean =
+        error("write readback unavailable")
     /** Reads the card's 32 bytes; Keycard only, and a failure never falls back to phone. */
     fun fetchCardEntropy(channel: CardChannel): CardEntropyPort = error("unsupported profile")
     /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
@@ -60,6 +62,7 @@ internal interface CardInitPorts {
 internal interface CardSetupPort : AutoCloseable {
     fun fetchCardRandom(channel: CardChannel): CardInitStep = error("unsupported profile")
     fun hasSessionPin(): Boolean = error("unsupported profile")
+    fun clearCompletedSetupPin(): Unit = error("unsupported profile")
     fun generateMnemonic(): CardInitGenerationPort = error("unsupported profile")
     fun discardGeneration(): Unit = error("unsupported profile")
     fun cardRandomAvailability(): CardRandomAvailability = error("unsupported profile")
@@ -175,6 +178,11 @@ internal class FfiCardInitPorts(
     private val trusted: ByteArray = ByteArray(0),
     private val registry: CardIdentityRegistry? = null,
 ) : CardInitPorts {
+    override fun verifyInterruptedWrite(channel: CardChannel, pin: PendingCardPin, recovery: CardSetupRecovery): Boolean =
+        CardChannelAdapter(channel).use {
+            org.oms.signer.bindings.verifyInterruptedCardWrite(it, pin, recovery.model,
+                requireNotNull(recovery.identity), requireNotNull(recovery.account))
+        }
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =
         CardChannelAdapter(channel).use { FfiCardEntropy(fetchKeycardCardEntropy(it, trusted)) }
     override fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort {
@@ -220,6 +228,7 @@ internal class FfiCardInitPorts(
 private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArray = ByteArray(0)) : CardSetupPort {
     override fun fetchCardRandom(channel: CardChannel) = inner.fetchCardRandom(CardChannelAdapter(channel))
     override fun hasSessionPin() = inner.hasSessionPin()
+    override fun clearCompletedSetupPin() = inner.clearCompletedSetupPin()
     override fun generateMnemonic(): CardInitGenerationPort = FfiGeneration(inner.generateMnemonic(), trusted)
     override fun discardGeneration() = inner.discardGeneration()
     override fun cardRandomAvailability() = inner.cardRandomAvailability()

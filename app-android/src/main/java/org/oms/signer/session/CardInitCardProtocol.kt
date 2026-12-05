@@ -65,6 +65,7 @@ internal fun CardInitFlow.onChannelImpl(channel: CardChannel, token: Long) {
     }
     tapCounter++
     if (view.stage == CardInitStage.IDENTIFY) identify(channel)
+    else if (view.stage == CardInitStage.VERIFY && checkingInterruptedWrite) readInterruptedWrite(channel)
     else if (view.stage == CardInitStage.VERIFY) walletVerify(channel)
     else if (view.stage in setOf(CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE) && retryingRandom) {
         if (model == CardModel.KEYCARD4) keycardRandomTap(channel) else retryRandomTap(channel)
@@ -102,7 +103,7 @@ private fun CardInitFlow.identify(channel: CardChannel) {
             when (inspection.state) {
                 CardInitCardState.SEEDED -> publish(view.copy(model = model, stage = CardInitStage.SEEDED,
                     cardState = inspection.state, lockedIdentityHex = activeHex, identityStatus = res.identityStatus))
-                CardInitCardState.NEEDS_SETUP -> if (view.setupComplete) {
+                CardInitCardState.NEEDS_SETUP -> if (view.setupComplete || locked != null && recovery != null) {
                     publish(view.copy(model = model, cardState = inspection.state,
                         lockedIdentityHex = activeHex, identityStatus = res.identityStatus,
                         notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
@@ -126,6 +127,10 @@ internal fun CardInitFlow.showPin(kind: CardInitPinKind, state: CardInitCardStat
 }
 
 internal fun CardInitFlow.identifyAgainImpl() {
+    if (checkingInterruptedWrite) {
+        host.leave()
+        return
+    }
     if (ready(CardInitStage.PIN) && retryingRandom) {
         retryingRandom = false
         publish(view.copy(stage = if (freshRandom) CardInitStage.CARD_ENTROPY else CardInitStage.CARD_ENTROPY_NOTICE, pinRevision = view.pinRevision + 1, notice = null))
@@ -143,6 +148,16 @@ internal fun CardInitFlow.submitPinImpl(bytes: ByteArray): Boolean {
         host.checkOwner()
         if (!ready(CardInitStage.PIN)) return false
         val kind = view.pinKind ?: return false
+        if (checkingInterruptedWrite) {
+            val pin = try { pendingCardPinClearing(bytes, model) } catch (_: Exception) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardInitNotice(CardInitProblem.INVALID_PIN)))
+                return false
+            }
+            clearFirstPin()
+            firstPin = pin
+            publish(view.copy(stage = CardInitStage.VERIFY, notice = null))
+            return false
+        }
         if (model == CardModel.KEYCARD4) {
             submitKeycardPin(bytes)
             return false

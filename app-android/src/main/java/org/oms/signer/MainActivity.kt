@@ -42,6 +42,7 @@ import org.oms.signer.session.AndroidKeycardPendingReset
 import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.AssociatedWalletsLookup
 import org.oms.signer.session.CardRegistryProtection
+import org.oms.signer.session.CardSetupRecovery
 import org.oms.signer.session.ExpectedCardTarget
 import org.oms.signer.session.LinkedWalletSummary
 import org.oms.signer.session.WalletSignerBinding
@@ -109,6 +110,7 @@ open class MainActivity : ComponentActivity() {
     private var waitingForSession by mutableStateOf(false)
     private var sessionClosing by mutableStateOf(false)
     private var sessionNotice by mutableStateOf<String?>(null)
+    private var pendingCardSetupRecovery by mutableStateOf<CardSetupRecovery?>(null)
     private var wordList: List<String> = emptyList()
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
@@ -348,7 +350,7 @@ open class MainActivity : ComponentActivity() {
             return
         }
         contentVisible = false
-        session.background()
+        session.background(allowSetupRecovery = false)
         nfcReader.onBackground()
         session.endSession()
     }
@@ -370,6 +372,7 @@ open class MainActivity : ComponentActivity() {
         profile: WalletEnrollmentResult? = null,
         profileId: UUID? = null,
         cardTarget: ExpectedCardTarget? = null,
+        recovery: CardSetupRecovery? = null,
     ) {
         val profiles = walletProfiles ?: return
         if (profiles.startup.state.value.stage != WalletProfileStage.Open ||
@@ -388,7 +391,7 @@ open class MainActivity : ComponentActivity() {
             awaitOrphanSession(cardToolsFlow)
             return
         }
-        val explicitModel = cardTarget?.model ?: explicitModelForSessionAction(action)
+        val explicitModel = recovery?.model ?: cardTarget?.model ?: explicitModelForSessionAction(action)
         val launchedFromRegistry = session.state.value.page == HostPage.KEYCARD_REGISTRY && action == SessionAction.KEYCARD_OTHER
         val launchedFromCardDetail = session.state.value.page == HostPage.KEYCARD_DETAIL && action == SessionAction.CARD_PIN_MANAGE
         lateinit var gateway: SessionHandoff
@@ -398,6 +401,7 @@ open class MainActivity : ComponentActivity() {
             policy = policy,
             profile = profile,
             cardTarget = cardTarget,
+            recovery = recovery,
             onClosing = { sessionClosing = true },
             cardStorage = cardProtection,
             canUseCardStorage = { safeInitializationReturn() && !isInMultiWindowMode },
@@ -426,6 +430,9 @@ open class MainActivity : ComponentActivity() {
             sessionWaiting = false
             waitingForSession = false
             sessionClosing = false
+            pendingCardSetupRecovery = result?.cardSetupRecovery?.takeIf {
+                it.network == network && readConnectivity().offline && !isInMultiWindowMode
+            }
             val currentProfiles = walletProfiles
             val validReturn = result != null && !result.interrupted && safeInitializationReturn()
             if (!validReturn) {
@@ -437,6 +444,7 @@ open class MainActivity : ComponentActivity() {
                 SessionAction.KEYCARD_SETUP,
                 SessionAction.KEYCARD_MANAGE,
                 SessionAction.CARD_PIN_MANAGE,
+                SessionAction.CARD_SETUP_RECOVERY,
             ) && result?.initializationFinished == true && policy == null
             val enrollment = result?.enrollment?.takeIf {
                 validReturn &&
@@ -616,6 +624,7 @@ open class MainActivity : ComponentActivity() {
                                 session.takeEnrollmentResult().takeUnless { sessionInterrupted },
                                 session.takeOpenProfileId().takeUnless { sessionInterrupted },
                                 resetResultUnknown = session.lastResetOutcomeUnknown,
+                                cardSetupRecovery = session.cardSetupRecovery.takeIf { sessionInterrupted },
                             )
                         }
                     },
@@ -712,6 +721,14 @@ open class MainActivity : ComponentActivity() {
                     HostPage.KEYCARD_REGISTRY,
                     HostPage.KEYCARD_DETAIL,
                 ) && state.startupRiskAcknowledged && state.connectivity.offline
+            LaunchedEffect(pendingCardSetupRecovery, canCheckProfiles, profileState?.stage) {
+                val recovery = pendingCardSetupRecovery ?: return@LaunchedEffect
+                if (canCheckProfiles && profileState?.stage == WalletProfileStage.Open &&
+                    resumed && hasWindowFocus() && safeInitializationReturn()) {
+                    pendingCardSetupRecovery = null
+                    launchWorkbenchSession(SessionAction.CARD_SETUP_RECOVERY, recovery.network, null, recovery = recovery)
+                }
+            }
             LaunchedEffect(canCheckProfiles, profileState?.stage, contentVisible, state.page) {
                 if (canCheckProfiles) {
                     profiles?.startup?.checkPresence()
@@ -916,6 +933,7 @@ open class MainActivity : ComponentActivity() {
         session.updateCameraPermission(permission.granted)
         val connectivity = readConnectivity()
         val hardViolation = !connectivity.offline || isInMultiWindowMode
+        if (hardViolation) pendingCardSetupRecovery = null
         if (hardViolation) revokeWalletAccess(relock = true)
         session.updateConnectivity(connectivity)
         if (session.state.value.page == HostPage.ENDED) {
@@ -947,7 +965,7 @@ open class MainActivity : ComponentActivity() {
             val terminateSession = sessionActivity && sessionFocused &&
                 (hardViolation || session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED)
             if (terminateSession) sessionInterrupted = true
-            session.background()
+            session.background(allowSetupRecovery = !hardViolation)
             if (terminateSession) session.endSession(externalConnection = !connectivity.offline)
         }
     }
@@ -1031,7 +1049,7 @@ open class MainActivity : ComponentActivity() {
             super.onDestroy()
             return
         }
-        session.background()
+        session.background(allowSetupRecovery = false)
         if (sessionActivity) session.endSession() else handoff?.revoke()
         pendingSession?.unlinkParent()
         handler.removeCallbacksAndMessages(null)

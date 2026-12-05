@@ -762,6 +762,8 @@ external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_satochip_init_with_identity(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_verify_interrupted_card_write(
+): Int
 external fun uniffi_oms_ffi_checksum_func_identify_keycard(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_verify_keycard_reset(
@@ -874,6 +876,8 @@ external fun uniffi_oms_ffi_checksum_method_cardresetsession_confirm(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_inspect(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_interrupt(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_outcome(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_progress(
@@ -899,6 +903,8 @@ external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_confirm(
 external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_digit_at(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_len(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_reenter_pin(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_pin(
 ): Int
@@ -1031,6 +1037,8 @@ external fun uniffi_oms_ffi_checksum_method_cardsetupsession_cancel(
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_availability(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_failure(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_clear_completed_setup_pin(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_phone_only(
 ): Int
@@ -1369,6 +1377,8 @@ external fun uniffi_oms_ffi_fn_method_cardresetsession_confirm(`ptr`: Long,`back
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardresetsession_inspect(`ptr`: Long,`channel`: Long,`tagId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardresetsession_interrupt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_cardresetsession_outcome(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardresetsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1411,6 +1421,8 @@ external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_digit_at(`ptr`:
 ): Int
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_len(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Int
+external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_reenter_pin(`ptr`: Long,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_verify_pin(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_verify_status(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1603,6 +1615,8 @@ external fun uniffi_oms_ffi_fn_method_cardsetupsession_card_random_availability(
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_card_random_failure(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_clear_completed_setup_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_phone_only(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
@@ -1747,6 +1761,8 @@ external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`chann
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_satochip_init_with_identity(`channel`: Long,`expectedModel`: RustBuffer.ByValue,`registered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_verify_interrupted_card_write(`channel`: Long,`pin`: Long,`model`: RustBuffer.ByValue,`identity`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_func_identify_keycard(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_verify_keycard_reset(`channel`: Long,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1906,6 +1922,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_satochip_init_with_identity() != 38422) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_verify_interrupted_card_write() != 46218) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_identify_keycard() != 54405) {
@@ -2076,6 +2095,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardresetsession_inspect() != 54225) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardresetsession_interrupt() != 59986) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardresetsession_outcome() != 8301) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2115,7 +2137,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_len() != 23165) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_pin() != 54440) {
+    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_reenter_pin() != 712) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_pin() != 10941) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_status() != 5024) {
@@ -2311,6 +2336,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_failure() != 13804) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_clear_completed_setup_pin() != 32656) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_phone_only() != 59339) {
@@ -5768,6 +5796,11 @@ public interface CardResetSessionInterface {
 
     fun `inspect`(`channel`: CardChannelAdapter, `tagId`: kotlin.ByteArray): CardResetProgress
 
+    /**
+     * Permanently disarm reset while retaining the original target for readback.
+     */
+    fun `interrupt`()
+
     fun `outcome`(): CardResetOutcome
 
     fun `progress`(): CardResetProgress
@@ -5914,6 +5947,21 @@ open class CardResetSession: Disposable, AutoCloseable, CardResetSessionInterfac
     }
     )
     }
+
+
+
+    /**
+     * Permanently disarm reset while retaining the original target for readback.
+     */override fun `interrupt`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardresetsession_interrupt(
+        it,
+        _status)
+}
+    }
+
 
 
     override fun `outcome`(): CardResetOutcome {
@@ -6465,6 +6513,8 @@ public interface CardSetupSessionInterface {
 
     fun `cardRandomFailure`(): CardInitException?
 
+    fun `clearCompletedSetupPin`()
+
     fun `confirmPhoneOnly`(`accepted`: kotlin.Boolean): CardInitStep
 
     fun `confirmRisk`(`accepted`: kotlin.Boolean)
@@ -6642,6 +6692,19 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
     }
     )
     }
+
+
+
+    @Throws(CardInitException::class)override fun `clearCompletedSetupPin`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_clear_completed_setup_pin(
+        it,
+        _status)
+}
+    }
+
 
 
 
@@ -7702,7 +7765,12 @@ public interface KeycardCredentialSetupInterface {
     fun `pukLen`(): kotlin.UInt
 
     /**
-     * Sends the retained PIN once, only after a status check reported a PIN. Never retries.
+     * Arms verification with a fresh PIN after cancellation and a new read-only check.
+     */
+    fun `reenterPin`(`pin`: kotlin.ByteArray)
+
+    /**
+     * Sends the PIN once, only after a status check reported a PIN. Never retries.
      */
     fun `verifyPin`(`channel`: CardChannelAdapter)
 
@@ -7903,7 +7971,23 @@ open class KeycardCredentialSetup: Disposable, AutoCloseable, KeycardCredentialS
 
 
     /**
-     * Sends the retained PIN once, only after a status check reported a PIN. Never retries.
+     * Arms verification with a fresh PIN after cancellation and a new read-only check.
+     */
+    @Throws(SessionException::class)override fun `reenterPin`(`pin`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardcredentialsetup_reenter_pin(
+        it,
+        FfiConverterByteArray.lower(`pin`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Sends the PIN once, only after a status check reported a PIN. Never retries.
      */
     @Throws(SessionException::class)override fun `verifyPin`(`channel`: CardChannelAdapter)
         =
@@ -17746,6 +17830,20 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_inspect_satochip_init_with_identity(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterOptionalTypeCardModel.lower(`expectedModel`),FfiConverterSequenceTypeSatochipRegistration.lower(`registered`),_status)
+}
+    )
+    }
+
+
+        /**
+         * A stopped write can be checked with a fresh PIN, using only public expectations.
+         */
+    @Throws(CardInitException::class) fun `verifyInterruptedCardWrite`(`channel`: CardChannelAdapter, `pin`: PendingCardPin, `model`: CardModel, `identity`: kotlin.ByteArray, `account`: CardInitAccount): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_verify_interrupted_card_write(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`identity`),FfiConverterTypeCardInitAccount.lower(`account`),_status)
 }
     )
     }

@@ -215,6 +215,7 @@ class KeycardSetupFlow internal constructor(
     internal fun cancelWaitOnBackground() {
         host.checkOwner()
         if (closed || setup != null) return
+        if (inFlight) epoch++
         activeChannel?.close()
         activeChannel = null
         if (view.waitingForTap) {

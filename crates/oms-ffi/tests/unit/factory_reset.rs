@@ -106,6 +106,46 @@ fn reset_ffi_confirmation_and_final_readback_follow_the_backend() {
 }
 
 #[test]
+fn interrupt_revokes_remaining_rounds_and_preserves_same_target_readback() {
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
+    let target = vec![1, 2, 3, 4];
+    inspect(&session);
+    session.confirm(true).unwrap();
+    let (first, _) = channel(vec![vec![0x90, 0], vec![0xff, 4]]);
+    assert_eq!(
+        session.reset_tap(first, target.clone()).unwrap().outcome,
+        CardResetOutcome::CountdownStarted
+    );
+    session.interrupt();
+    session.interrupt();
+    let (repeated, calls) = channel(vec![]);
+    assert_eq!(
+        session.reset_tap(repeated, target.clone()),
+        Err(CardResetError::Ended)
+    );
+    assert_eq!(session.confirm(true), Err(CardResetError::Ended));
+    assert!(calls.lock().unwrap().commands.is_empty());
+    let (readback, calls) = channel(vec![
+        vec![0x90, 0],
+        vec![0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90, 0],
+    ]);
+    assert_eq!(
+        session.verify(readback, target).unwrap().step,
+        CardResetStep::NotBlank
+    );
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .map(|apdu| apdu[1])
+            .collect::<Vec<_>>(),
+        [0xa4, 0x3c]
+    );
+}
+
+#[test]
 fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
     let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
     inspect(&session);

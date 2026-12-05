@@ -55,7 +55,6 @@ def click(label):
 
 HOME_TITLE = "我的钱包"
 CLEAN_END_NOTICE = "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
-INTERRUPTED_END_NOTICE = "离开应用后，本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
 CRASH_END_NOTICE = "会话已中断，请重新开始。"
 
 
@@ -109,20 +108,23 @@ try:
     home = return_home(main_pid, tier_c)
     assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing after Tier C return"
 
-    # Tier A card-reset ends the :session process immediately on backgrounding and focus loss.
+    # Public card-reset identification stays open across both backgrounding and focus loss.
     second = start_card_reset_session()
     assert second != tier_c, "a previous session process was reused"
     run("shell", "input", "keyevent", "KEYCODE_HOME")
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-    home = return_home(main_pid, second)
-    assert any(node.get("text") == INTERRUPTED_END_NOTICE for node in home), "interruption notice missing"
+    wait_for(lambda: find("贴卡识别"), "reset page did not return after backgrounding")
+    assert pid(args.package + ":session") == second, "reset process changed after backgrounding"
+    click("返回")
+    return_home(main_pid, second)
 
     shade = start_card_reset_session()
     run("shell", "cmd", "statusbar", "expand-notifications")
-    wait_for(lambda: pid(args.package + ":session") is None, "Tier A session survived focus loss")
     run("shell", "cmd", "statusbar", "collapse")
-    home = return_home(main_pid, shade)
-    assert any(node.get("text") == INTERRUPTED_END_NOTICE for node in home), "focus loss interruption notice missing"
+    wait_for(lambda: find("贴卡识别"), "reset page did not return after focus loss")
+    assert pid(args.package + ":session") == shade, "reset process changed after focus loss"
+    click("返回")
+    return_home(main_pid, shade)
 
     if args.freeze_seconds:
         frozen = start_card_init_session()
@@ -143,7 +145,7 @@ try:
         wait_for(lambda: find(HOME_TITLE), "home did not recover after its process was killed")
         assert pid(args.package) != main_pid, "home process did not restart"
 
-    print(f"PASS session handoff: main PID {main_pid}, Tier C PID {tier_c} preserved, Tier A PIDs {second}, {shade} exited")
+    print(f"PASS session handoff: main PID {main_pid}, public flow PIDs {tier_c}, {second}, {shade} preserved until explicit exit")
     if args.kill_session:
         print(f"PASS unexpected session death: PID {third}, interrupted notice; home death also ended PID {fourth}")
     if args.freeze_seconds:

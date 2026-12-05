@@ -303,6 +303,16 @@ impl FactoryResetSession {
     }
 
     /// Resolving an uncertain result is always read-only and never re-arms reset.
+    pub fn prepare_interrupted_readback(&self) -> Result<(), FactoryResetError> {
+        let mut state = self.state.try_lock().map_err(lock_error)?;
+        self.require_active()?;
+        if self.outcome() == FactoryResetOutcome::NotSent {
+            return Err(FactoryResetError::NotReady);
+        }
+        state.step = FactoryResetStep::AwaitingVerification;
+        Ok(())
+    }
+
     pub fn verify(
         &self,
         channel: Arc<dyn CardChannel>,

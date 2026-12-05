@@ -10,6 +10,7 @@ use oms_signer_keycard::{
 use oms_signer_satochip::{
     FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -158,6 +159,15 @@ impl ResetBackend {
             Self::Keycard(card) => card.cancel(),
         }
     }
+
+    fn prepare_interrupted_readback(&self) -> Result<(), CardResetError> {
+        match self {
+            Self::Satochip(card) => card.prepare_interrupted_readback().map_err(Into::into),
+            Self::Keycard(card) => card
+                .prepare_interrupted_readback()
+                .map_err(map_keycard_error),
+        }
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -165,6 +175,7 @@ pub struct CardResetSession {
     backend: ResetBackend,
     target: Mutex<Option<Vec<u8>>>,
     operation: Mutex<()>,
+    interrupted: AtomicBool,
 }
 
 #[uniffi::export]
@@ -205,6 +216,7 @@ impl CardResetSession {
             backend,
             target: Mutex::new(None),
             operation: Mutex::new(()),
+            interrupted: AtomicBool::new(false),
         })
     }
 }
@@ -236,6 +248,9 @@ impl CardResetSession {
 
     pub fn confirm(&self, backup_confirmed: bool) -> Result<CardResetProgress, CardResetError> {
         let _operation = self.operation.try_lock().map_err(lock_error)?;
+        if self.interrupted.load(Ordering::SeqCst) {
+            return Err(CardResetError::Ended);
+        }
         self.backend.confirm(backup_confirmed)?;
         self.progress()
     }
@@ -245,7 +260,12 @@ impl CardResetSession {
         channel: Arc<CardChannelAdapter>,
         tag_id: Vec<u8>,
     ) -> Result<CardResetProgress, CardResetError> {
-        self.with_target(channel, tag_id, |channel| self.backend.reset_tap(channel))
+        self.with_target(channel, tag_id, |channel| {
+            if self.interrupted.load(Ordering::SeqCst) {
+                return Err(CardResetError::Ended);
+            }
+            self.backend.reset_tap(channel)
+        })
     }
 
     pub fn verify(
@@ -253,7 +273,12 @@ impl CardResetSession {
         channel: Arc<CardChannelAdapter>,
         tag_id: Vec<u8>,
     ) -> Result<CardResetProgress, CardResetError> {
-        self.with_target(channel, tag_id, |channel| self.backend.verify(channel))
+        self.with_target(channel, tag_id, |channel| {
+            if self.interrupted.load(Ordering::SeqCst) {
+                self.backend.prepare_interrupted_readback()?;
+            }
+            self.backend.verify(channel)
+        })
     }
 
     pub fn progress(&self) -> Result<CardResetProgress, CardResetError> {
@@ -268,6 +293,11 @@ impl CardResetSession {
 
     pub fn outcome(&self) -> CardResetOutcome {
         self.backend.outcome()
+    }
+
+    /// Permanently disarm reset while retaining the original target for readback.
+    pub fn interrupt(&self) {
+        self.interrupted.store(true, Ordering::SeqCst);
     }
 
     pub fn cancel(&self) -> CardResetOutcome {

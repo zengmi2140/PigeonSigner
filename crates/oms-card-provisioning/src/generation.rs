@@ -56,6 +56,16 @@ pub struct ExpectedInitializationAccount {
 }
 
 impl ExpectedInitializationAccount {
+    pub fn decode_account_xpub(text: &str, mainnet: bool) -> Result<[u8; 78], GenerationError> {
+        let xpub = text
+            .parse::<Xpub>()
+            .map_err(|_| GenerationError::DerivationFailed)?;
+        if (xpub.network == NetworkKind::Main) != mainnet {
+            return Err(GenerationError::DerivationFailed);
+        }
+        Ok(xpub.encode())
+    }
+
     /// Base58 account extended public key (xpub or tpub) for display.
     pub fn account_xpub_text(&self) -> Result<String, GenerationError> {
         Xpub::decode(&self.account_xpub)

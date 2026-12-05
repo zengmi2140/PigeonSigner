@@ -1,17 +1,83 @@
 use bitcoin::bip32::Xpub;
 use bitcoin::hashes::{Hash, hash160};
+use oms_signer_api::CardChannel;
 use oms_signer_api::DerivationPath;
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 use crate::SatochipError;
 use crate::apdu::{self, CommandApdu};
 use crate::signer::parse_authentikey_response;
+use crate::{CardProfile, SecretPin};
 
 use super::lifecycle::{IMPORT_SENT, MATCHED, Tap, lock};
 use super::protocol::{derive, map_protocol};
-use super::{InitializationError, InitializationProgress, InitializationSession, State};
+use super::{
+    ExpectedCardAccount, InitializationError, InitializationPinKind, InitializationProgress,
+    InitializationSession, State,
+};
 
 impl InitializationSession {
+    /// Read back a possibly completed import without accepting any seed.
+    pub fn verify_interrupted_write(
+        channel: Arc<dyn CardChannel>,
+        pin: SecretPin,
+        expected: ExpectedCardAccount,
+        profile: CardProfile,
+        identity: [u8; 33],
+    ) -> Result<bool, InitializationError> {
+        Self::verify_interrupted_write_with_random(
+            channel,
+            pin,
+            expected,
+            profile,
+            identity,
+            &mut crate::random::SystemRandom,
+        )
+    }
+
+    pub(crate) fn verify_interrupted_write_with_random(
+        channel: Arc<dyn CardChannel>,
+        pin: SecretPin,
+        expected: ExpectedCardAccount,
+        profile: CardProfile,
+        identity: [u8; 33],
+        random: &mut dyn crate::RandomSource,
+    ) -> Result<bool, InitializationError> {
+        super::protocol::validate_expected(&expected)?;
+        let identity = crate::identity::parse_compressed_public_key(&identity)?;
+        let session = Self::create(
+            pin,
+            InitializationPinKind::Existing,
+            None,
+            Some(expected),
+            Some(identity),
+            profile,
+        );
+        // Permit connection to a seeded card, and keep this session unable to import.
+        session.lifecycle.mark(IMPORT_SENT);
+        {
+            let mut state = session.lock_state()?;
+            state.identity = Some(identity);
+            state.risk_confirmed = true;
+        }
+        session.connect_with_random(channel, random)?;
+        let mut state = session.lock_state()?;
+        if !state.seeded {
+            return Ok(false);
+        }
+        let channel = lock(&session.active)
+            .clone()
+            .ok_or(InitializationError::NotReady)?;
+        let tap = Tap {
+            channel: channel.as_ref(),
+            lifecycle: &session.lifecycle,
+            sent: None,
+        };
+        session.verify_account(&mut state, &tap)?;
+        Ok(true)
+    }
+
     /// Sends IMPORT at most once per tap, then independently compares account
     /// public key, chain code, parent fingerprint and the /0/0 child public key.
     pub fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
@@ -80,6 +146,16 @@ impl InitializationSession {
             }
             state.seeded = true;
         }
+        self.verify_account(state, tap)
+    }
+
+    fn verify_account(
+        &self,
+        state: &mut State,
+        tap: &Tap<'_>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        let identity = state.identity.ok_or(InitializationError::NotReady)?;
+        let secure = state.secure.as_mut().ok_or(InitializationError::NotReady)?;
         let expected_account = self
             .expected
             .as_ref()

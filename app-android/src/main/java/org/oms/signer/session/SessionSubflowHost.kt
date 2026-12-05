@@ -467,6 +467,29 @@ internal fun SessionController.startKeycardWallet(trusted: ByteArray, words: Lis
     cardModel = CardModel.KEYCARD4
     cardInitTrusted = trusted
     activeCardInit = CardInitFlow(FfiCardInitPorts(trusted, registry = keycardRegistry), cardInitHost, requireNotNull(sessionNetwork), CardModel.KEYCARD4)
+    cardInit.expectedIdentity = trusted.copyOf()
     update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
     cardInit.start(words)
+}
+
+internal fun SessionController.restoreCardSetup(recovery: CardSetupRecovery, words: List<String>) {
+    checkOwner()
+    if (!available() || recovery.network != state.value.homeNetwork) return
+    if (recovery.step == CardSetupRecoveryStep.KEYCARD_IDENTITY) {
+        pendingInitWords = words
+        beginKeycardSetup()
+        return
+    }
+    if (!freezeNetwork()) return
+    clearInputBuffers()
+    nativeSessionStarted = true
+    cardModel = recovery.model
+    cardVersionResolved = true
+    val trusted = recovery.identity.takeIf { recovery.model == CardModel.KEYCARD4 }
+    cardInitTrusted = trusted ?: ByteArray(0)
+    val flow = CardInitFlow(FfiCardInitPorts(cardInitTrusted, keycardRegistry),
+        cardInitHost, recovery.network, recovery.model)
+    activeCardInit = flow
+    update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
+    flow.restore(words, recovery)
 }

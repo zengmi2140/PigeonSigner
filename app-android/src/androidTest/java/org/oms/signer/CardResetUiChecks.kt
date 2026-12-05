@@ -121,10 +121,15 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.click("开始重置卡片")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
     if (scenario == 2) {
-        readyReset(test, "PASS: reset session prepared; background must terminate it")
-        test.runOnMainSync { host.background() }
+        check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS))
+        ui.await { !host.state.value.foreground }
+        check(host.state.value.page == HostPage.CARD_RESET)
+        check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+        ui.await { host.state.value.foreground && host.state.value.cardReset?.stage == CardResetStage.IDENTIFY }
+        readyReset(test, "PASS: notification shade revoked reset authorization and kept the flow")
+        test.runOnMainSync { host.endSession() }
         SystemClock.sleep(15000)
-        error("reset session survived background")
+        error("reset session survived shutdown")
     }
     for (round in 1..5) {
         ui.click("继续第 $round 次")
@@ -171,7 +176,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardReset == null }
     readyReset(test, "PASS: reset confirmation, five rounds, duplicate tap, read-only verification and initialization routing; scenario=$scenario")
     // Initialization returns through a new process; verify that route separately.
-    test.runOnMainSync { host.background() }
+    test.runOnMainSync { host.endSession() }
     SystemClock.sleep(15000)
     error("reset UI process survived shutdown")
 }

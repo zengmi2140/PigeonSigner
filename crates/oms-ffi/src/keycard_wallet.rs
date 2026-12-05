@@ -434,7 +434,7 @@ pub fn fetch_keycard_card_entropy(
     }
 }
 
-fn map_error(error: KeycardError) -> CardInitError {
+pub(crate) fn map_error(error: KeycardError) -> CardInitError {
     match error {
         KeycardError::Channel(_) => CardInitError::CardChannelFailed,
         KeycardError::IdentityMismatch

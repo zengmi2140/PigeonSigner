@@ -13,6 +13,7 @@ internal interface KeycardCredentialPort : AutoCloseable {
     fun attempted(): Boolean
     fun write(channel: CardChannel)
     fun verifyStatus(channel: CardChannel): KeycardCredentialStatus
+    fun reenterPin(pin: ByteArray) { error("PIN reentry unavailable") }
     fun verifyPin(channel: CardChannel)
     fun cancel()
 }
@@ -25,6 +26,7 @@ internal class FfiKeycardCredentialPort(pin: ByteArray, trusted: ByteArray) : Ke
     override fun attempted() = setup.attempted()
     override fun write(channel: CardChannel) = CardChannelAdapter(channel).use { setup.write(it) }
     override fun verifyStatus(channel: CardChannel) = CardChannelAdapter(channel).use { setup.verifyStatus(it) }
+    override fun reenterPin(pin: ByteArray) = setup.reenterPin(pin)
     override fun verifyPin(channel: CardChannel) = CardChannelAdapter(channel).use { setup.verifyPin(it) }
     override fun cancel() = setup.cancel()
     override fun close() = setup.close()
@@ -43,7 +45,7 @@ private sealed interface TapOutcome {
     data class Status(val status: KeycardCredentialStatus) : TapOutcome
 }
 
-enum class KeycardCredentialStage { WARNING, PIN, PIN_CONFIRM, PUK, WAIT_WRITE, WAIT_CHECK, REVIEW, WAIT_VERIFY, VERIFIED, STOPPED }
+enum class KeycardCredentialStage { WARNING, PIN, PIN_CONFIRM, PUK, WAIT_WRITE, WAIT_CHECK, REVIEW, VERIFY_PIN, WAIT_VERIFY, VERIFIED, STOPPED }
 
 data class KeycardCredentialView(
     val stage: KeycardCredentialStage = KeycardCredentialStage.WARNING,
@@ -82,6 +84,9 @@ class KeycardCredentialsFlow internal constructor(
     private var taps = 0L
     private var closed = true
     private var inFlight = false
+    private var interrupted = false
+    private var recovery = false
+    private var verificationMayHaveRun = false
 
     fun start() {
         host.checkOwner()
@@ -140,6 +145,15 @@ class KeycardCredentialsFlow internal constructor(
                         pinRevision = view.pinRevision + 1, pukRevision = view.pukRevision + 1,
                         pukLength = pukLength, pukAvailable = pukLength > 0, notice = null))
                 }
+                KeycardCredentialStage.VERIFY_PIN -> {
+                    val current = port ?: return false
+                    try {
+                        current.reenterPin(bytes)
+                        wait(KeycardCredentialStage.WAIT_VERIFY)
+                    } catch (failure: Exception) {
+                        publish(view.copy(pinRevision = view.pinRevision + 1, notice = credentialError(failure)))
+                    }
+                }
                 else -> return false
             }
         } finally {
@@ -175,7 +189,9 @@ class KeycardCredentialsFlow internal constructor(
         if (!ready() || view.stage != KeycardCredentialStage.REVIEW || view.pinVerified) return
         val status = view.status ?: return
         if (!status.initialized || !view.verifyAvailable) return
-        wait(KeycardCredentialStage.WAIT_VERIFY)
+        if (recovery) publish(view.copy(stage = KeycardCredentialStage.VERIFY_PIN,
+            pinRevision = view.pinRevision + 1, notice = null))
+        else wait(KeycardCredentialStage.WAIT_VERIFY)
     }
 
     fun returnToReview() {
@@ -209,6 +225,11 @@ class KeycardCredentialsFlow internal constructor(
             if (activeChannel === channel) activeChannel = null
             inFlight = false
             if (closed) return@run
+            if (interrupted) {
+                interrupted = false
+                restoreAfterBackground(current)
+                return@run
+            }
             if (epoch != started) {
                 val terminalVerifyCancellation = stage == KeycardCredentialStage.WAIT_VERIFY &&
                     view.stage == KeycardCredentialStage.STOPPED && !view.verifyAvailable
@@ -239,8 +260,9 @@ class KeycardCredentialsFlow internal constructor(
                     if (status.initialized) {
                         val credentialsAvailable = isPukAvailable()
                         publish(view.copy(stage = KeycardCredentialStage.REVIEW, status = status,
-                            pukAvailable = credentialsAvailable, verifyAvailable = credentialsAvailable,
-                            notice = null))
+                            pukAvailable = credentialsAvailable,
+                            verifyAvailable = credentialsAvailable || (recovery && !verificationMayHaveRun && status.pinTries > 0u),
+                            notice = if (verificationMayHaveRun) "上次 PIN 验证结果未知，本次不会再次验证。" else null))
                     } else {
                         stopWithNotice("卡片仍未设置 PIN。本次没有重发；如需继续，请重新开始并核对卡片。", status)
                     }
@@ -268,6 +290,10 @@ class KeycardCredentialsFlow internal constructor(
                                 verifyBlocked = true, notice = null))
                         }
                         is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized -> {
+                            if (recovery) {
+                                stopWithNotice("无法在这张卡上完成验证。本次不会再次验证。")
+                                return@onFailure
+                            }
                             val credentialsAvailable = isPukAvailable()
                             publish(view.copy(stage = KeycardCredentialStage.WAIT_VERIFY,
                                 pukAvailable = credentialsAvailable, verifyAvailable = credentialsAvailable,
@@ -301,6 +327,7 @@ class KeycardCredentialsFlow internal constructor(
                     notice = "本次没有发送 PIN 或 PUK。"))
             }
         } else if (view.stage == KeycardCredentialStage.WAIT_VERIFY && wasInFlight) {
+            verificationMayHaveRun = true
             current?.cancel()
             publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
                 pukAvailable = false, verifyAvailable = false,
@@ -310,15 +337,38 @@ class KeycardCredentialsFlow internal constructor(
         }
     }
 
-    internal fun hasSecretMaterial(): Boolean = port != null
+    internal fun hasSecretMaterial(): Boolean = port != null && !recovery
 
     internal fun clearPendingPinUi() {
         host.checkOwner()
-        if (closed) return
+        if (closed || interrupted) return
+        val current = port
+        if (current != null && recovery && !view.waitingForTap && !inFlight &&
+            view.stage == KeycardCredentialStage.WAIT_CHECK) return
+        if (inFlight && view.stage == KeycardCredentialStage.WAIT_VERIFY) verificationMayHaveRun = true
+        epoch++
         activeChannel?.close()
         activeChannel = null
         taps++
-        publish(view.copy(waitingForTap = false, tapToken = taps, pinRevision = view.pinRevision + 1))
+        current?.cancel()
+        if (current != null && inFlight) {
+            interrupted = true
+            publish(view.copy(waitingForTap = false, tapToken = taps, pinRevision = view.pinRevision + 1,
+                pukLength = 0, pukAvailable = false, verifyAvailable = false))
+        } else {
+            restoreAfterBackground(current)
+        }
+    }
+
+    private fun restoreAfterBackground(current: KeycardCredentialPort?) {
+        val attempted = current?.attempted() == true
+        recovery = attempted
+        if (current != null && !attempted) discardCredentials(current)
+        val next = if (attempted) KeycardCredentialStage.WAIT_CHECK
+            else if (current != null) KeycardCredentialStage.PIN else view.stage
+        publish(view.copy(stage = next, waitingForTap = false, tapToken = taps,
+            pinRevision = view.pinRevision + 1, pukLength = 0, pukAvailable = false,
+            verifyAvailable = false, notice = if (attempted) "请贴回原卡，只读核对设置结果。" else view.notice))
     }
 
     /** Caller revokes immediately and disposes after the worker drains. */
@@ -333,7 +383,6 @@ class KeycardCredentialsFlow internal constructor(
     }
 
     override fun lifecycleTier(currentPage: HostPage): LifecycleTier = when {
-        hasSecretMaterial() -> LifecycleTier.TIER_A_SEED
         currentPage == HostPage.KEYCARD_CREDENTIALS -> LifecycleTier.TIER_B_CARD_PIN
         else -> LifecycleTier.TIER_C_PUBLIC
     }

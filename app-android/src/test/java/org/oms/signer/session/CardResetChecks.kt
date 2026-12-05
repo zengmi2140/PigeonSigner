@@ -393,7 +393,12 @@ private fun sessionLifecycleChecks() = runBlocking {
         check(controller.state.value.endConfirmation && exits == 0)
         controller.keepSession()
         check(!controller.state.value.endConfirmation && controller.state.value.cardReset == beforePrompt)
-        if (background) controller.background() else controller.endSession()
+        if (background) {
+            controller.background()
+            check(exits == 0 && controller.state.value.page == HostPage.CARD_RESET)
+            check(controller.state.value.cardReset?.waitingForTap == false)
+        }
+        controller.endSession()
         withTimeout(5000) { while (exits == 0) delay(1) }
         check(exits == 1 && controller.state.value.page == HostPage.ENDED)
         check(controller.state.value.cardReset == null)
@@ -420,6 +425,10 @@ private fun sessionLifecycleChecks() = runBlocking {
     controller.cardReset.onChannel(channel, byteArrayOf(1), controller.state.value.cardReset!!.tapToken)
     withTimeout(5000) { while (entered.count > 0) delay(1) }
     controller.background()
+    withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+    check(channel.closed.get() && exits == 0 && controller.state.value.page == HostPage.CARD_RESET)
+    check(controller.state.value.cardReset?.stage == CardResetStage.IDENTIFY)
+    controller.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(channel.closed.get() && controller.state.value.page == HostPage.ENDED)
     val fresh = SessionController(dispatcher, {})
@@ -474,8 +483,11 @@ private fun sessionLifecycleChecks() = runBlocking {
     pending.cardReset.onChannel(pendingChannel, byteArrayOf(1), pending.state.value.cardReset!!.tapToken)
     withTimeout(5000) { while (pendingEntered.count > 0) delay(1) }
     pending.cancelCardReset(); pending.background()
-    check(pending.state.value.page == HostPage.ENDED && backgroundExits == 0)
+    check(pending.state.value.page == HostPage.CARD_RESET && backgroundExits == 0)
     pendingRelease.countDown()
+    withTimeout(5000) { while (pending.state.value.busy) delay(1) }
+    check(pending.state.value.page == HostPage.CARD_ACTIONS)
+    pending.endSession()
     withTimeout(5000) { while (backgroundExits == 0) delay(1) }
     check(backgroundExits == 1 && pending.state.value.page == HostPage.ENDED)
 
@@ -557,8 +569,12 @@ private fun sessionLifecycleChecks() = runBlocking {
     s10Reset.keepSession()
     check(!s10Reset.state.value.endConfirmation && s10Reset.state.value.page == HostPage.CARD_RESET)
 
-    // Tier A focus loss during ROUNDS exits immediately.
+    // Losing focus before dispatch revokes the confirmation and requires re-identification.
     s10Reset.background()
+    check(s10Exits == 0 && s10Reset.state.value.page == HostPage.CARD_RESET)
+    check(s10Reset.state.value.cardReset?.stage == CardResetStage.IDENTIFY)
+    check(s10Reset.state.value.cardReset?.backupConfirmed == false)
+    s10Reset.endSession()
     withTimeout(5000) { while (s10Exits == 0) delay(1) }
     check(s10Reset.state.value.page == HostPage.ENDED)
     check(!s10Reset.lastResetOutcomeUnknown) { "pre-send interruption must not set resetResultUnknown" }
@@ -637,7 +653,7 @@ private fun sessionLifecycleChecks() = runBlocking {
     withTimeout(5000) { while (unknownReset.state.value.busy) delay(1) }
     unknownReset.cardReset.waitForTap()
     val countdownToken = unknownReset.state.value.cardReset!!.tapToken
-    // Simulate disconnect right on reset APDU -> outcome == RESULT_UNKNOWN, preserved across Tier A exit.
+    // A lost reset response stays on the same read-only recovery page after background.
     val countdownChannel = object : CardChannel {
         var calls = 0
         override fun transmit(apdu: ByteArray): ByteArray {
@@ -652,8 +668,11 @@ private fun sessionLifecycleChecks() = runBlocking {
     withTimeout(5000) { while (unknownReset.state.value.busy) delay(1) }
     check(unknownReset.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
     unknownReset.background()
+    check(unknownExits == 0 && unknownReset.state.value.page == HostPage.CARD_RESET)
+    check(unknownReset.state.value.cardReset?.stage == CardResetStage.VERIFY)
+    check(unknownReset.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
+    unknownReset.endSession()
     withTimeout(5000) { while (unknownExits == 0) delay(1) }
-    check(unknownReset.state.value.page == HostPage.ENDED && unknownReset.lastResetOutcomeUnknown)
 
     // S10 mid-flight resetTap interruption (while UI cache is still NOT_SENT) reads outcome() after cancel/drain before close().
     suspend fun checkMidFlightTeardownOutcome(finalOutcome: CardResetOutcome, expectUnknown: Boolean) {
@@ -737,7 +756,7 @@ private fun sessionLifecycleChecks() = runBlocking {
         }
         // UI cache must still be NOT_SENT while resetTap is blocked in-flight.
         check(midSession.state.value.busy && midSession.state.value.cardReset?.outcome == CardResetOutcome.NOT_SENT)
-        midSession.background()
+        midSession.endSession()
         withTimeout(5000) { while (reportedAtClose == null) delay(1) }
         check(reportedAtClose == expectUnknown) { "expected lastResetOutcomeUnknown=$expectUnknown for $finalOutcome" }
         check(events.indexOf("cancel") >= 0 && events.indexOf("outcome") > events.indexOf("cancel") &&

@@ -31,5 +31,16 @@
     "banner-with-focus"
   ],
   "empty_entry": "loss and return allowed; no secret input without permission and foreground eligibility",
-  "shutdown": "irreversible, late results discarded, repeated events idempotent; drain before process exit"
+  "shutdown": "irreversible, late results discarded, repeated events idempotent; drain before process exit",
+  "card_setup_background": {
+    "seed_before_dispatch": "end and clear; restart only the seed step",
+    "seed_dispatch_possible": "end and clear; same card and expected account readback with a fresh PIN",
+    "keycard_identity_dispatch_possible": "end and clear; verify the original public certificate and a fresh handshake",
+    "keycard_credentials_before_dispatch": "clear PIN and PUK; stay on empty setup PIN",
+    "keycard_credentials_dispatch_possible": "clear PIN and PUK; read status; require fresh PIN for optional verification",
+    "keycard_credentials_verify_dispatch_possible": "clear PIN and PUK; do not re-arm verification",
+    "reset_before_dispatch": "retain page; start with new recognition and confirmation",
+    "reset_dispatch_possible": "retain page; only read back the same target",
+    "reset_verified": "retain verified result"
+  }
 }

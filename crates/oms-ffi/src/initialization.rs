@@ -85,6 +85,79 @@ pub struct CardInitAccount {
     pub child_0_0_public_key: Vec<u8>,
 }
 
+/// A stopped write can be checked with a fresh PIN, using only public expectations.
+#[uniffi::export]
+pub fn verify_interrupted_card_write(
+    channel: Arc<CardChannelAdapter>,
+    pin: Arc<PendingCardPin>,
+    model: CardModel,
+    identity: Vec<u8>,
+    account: CardInitAccount,
+) -> Result<bool, CardInitError> {
+    let result = (|| {
+        let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
+        let identity: [u8; 33] = identity
+            .try_into()
+            .map_err(|_| CardInitError::InvalidCardIdentity)?;
+        let path = bip84_account_path(account.network.into(), account.account)
+            .map_err(|_| CardInitError::InvalidAccount)?;
+        if path.to_string() != account.path {
+            return Err(CardInitError::InvalidAccount);
+        }
+        let account_xpub = ExpectedInitializationAccount::decode_account_xpub(
+            &account.account_xpub,
+            account.network == AppNetwork::Bitcoin,
+        )
+        .map_err(|_| CardInitError::InvalidAccount)?;
+        let child_0_0_public_key = account
+            .child_0_0_public_key
+            .try_into()
+            .map_err(|_| CardInitError::InvalidAccount)?;
+        if model == CardModel::Keycard4 {
+            use oms_signer_keycard::{
+                CardPin, CardTrust, ExpectedWalletAccount, TrustAnchors, verify_wallet,
+            };
+            let pin = CardPin::new(pin.one_use_copy().as_slice())
+                .map_err(crate::keycard_wallet::map_error)?;
+            let anchors = TrustAnchors::default();
+            let trusted = [identity];
+            let expected = ExpectedWalletAccount {
+                identity_public_key: identity,
+                path,
+                master_fingerprint: account
+                    .master_fingerprint
+                    .try_into()
+                    .map_err(|_| CardInitError::InvalidAccount)?,
+                account_xpub,
+                child_0_0_public_key,
+            };
+            Ok(verify_wallet(
+                channel.clone(),
+                &CardTrust::new(&anchors, &trusted),
+                &pin,
+                &expected,
+            )
+            .map_err(crate::keycard_wallet::map_error)?
+            .has_wallet)
+        } else {
+            let expected = ExpectedCardAccount {
+                path,
+                account_xpub,
+                child_0_0_public_key,
+            };
+            Ok(InitializationSession::verify_interrupted_write(
+                channel.clone(),
+                satochip_pin(&pin)?,
+                expected,
+                backend_profile(model).map_err(|_| CardInitError::CardUnsupportedVersion)?,
+                identity,
+            )?)
+        }
+    })();
+    SignerCardChannel::close(channel.as_ref());
+    result
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum CardInitError {
     InvalidState,
@@ -897,6 +970,10 @@ impl CardSetupSession {
 
     pub fn has_session_pin(&self) -> bool {
         self.card.has_session_pin()
+    }
+
+    pub fn clear_completed_setup_pin(&self) -> Result<(), CardInitError> {
+        Ok(self.card.clear_completed_setup_pin()?)
     }
 
     /// End the previous generation round before accepting a fresh contribution.

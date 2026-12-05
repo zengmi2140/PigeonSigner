@@ -3,6 +3,57 @@ use super::*;
 use crate::initialization::parse_initialization_status;
 
 #[test]
+fn interrupted_write_never_imports_and_requires_identity_and_account() {
+    let identity =
+        crate::signer::parse_authentikey_response(&bytes(&json("readback")["import_response"]))
+            .unwrap()
+            .serialize();
+    for case in ["blank", "match", "account-mismatch", "wrong-card"] {
+        let mut steps = prefix(if case == "blank" {
+            "setup_unseeded"
+        } else {
+            "setup_seeded"
+        });
+        if case == "wrong-card" {
+            steps.last_mut().unwrap().response.as_mut().unwrap()[35] ^= 1;
+        } else {
+            steps.push(Step::empty(0x42));
+            if case == "match" {
+                steps.extend(readback_steps());
+            } else if case == "account-mismatch" {
+                steps.extend(readback_steps().into_iter().take(2));
+            }
+        }
+        let card = Arc::new(ScriptCard::new(steps));
+        let mut account = expected();
+        if case == "account-mismatch" {
+            account.account_xpub[5] ^= 1;
+        }
+        let result = InitializationSession::verify_interrupted_write_with_random(
+            card.clone(),
+            SecretPin::new(b"1234".to_vec()).unwrap(),
+            account,
+            crate::CardProfile::V0_12,
+            identity,
+            &mut FixtureRandom,
+        );
+        match case {
+            "blank" => assert_eq!(result, Ok(false)),
+            "match" => assert_eq!(result, Ok(true)),
+            "account-mismatch" => assert_eq!(result, Err(InitializationError::ReadbackMismatch)),
+            _ => assert!(result.is_err()),
+        }
+        assert!(
+            !card
+                .commands()
+                .iter()
+                .any(|command| command[1] == 0x6C || case == "wrong-card" && command[1] == 0x42)
+        );
+        card.assert_finished();
+    }
+}
+
+#[test]
 fn initialization_status_replays_m7_vectors() {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../test-vectors/satochip/m7-init-vectors.json"

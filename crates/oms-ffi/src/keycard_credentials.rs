@@ -170,14 +170,12 @@ impl KeycardCredentialSetup {
         let anchors = TrustAnchors::default();
         let trust = CardTrust::new(&anchors, &trusted);
         let result = credentials.write_if(channel.clone(), &trust, || {
-            let active = {
-                let inner = self.lock();
-                inner.phase == Phase::InFlight
-                    && inner
-                        .in_flight
-                        .as_ref()
-                        .is_some_and(|active| Arc::ptr_eq(active, &channel))
-            };
+            let inner = self.lock();
+            let active = inner.phase == Phase::InFlight
+                && inner
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &channel));
             if active {
                 self.attempted.store(true, Ordering::SeqCst);
             }
@@ -230,7 +228,7 @@ impl KeycardCredentialSetup {
         channel.close();
         let status = result.map_err(map_error)?;
         let mut inner = self.lock();
-        if inner.phase == Phase::Attempted {
+        if matches!(inner.phase, Phase::Attempted | Phase::Done) {
             inner.status = Some(status);
             if !status.initialized {
                 inner.credentials = None;
@@ -240,35 +238,63 @@ impl KeycardCredentialSetup {
         Ok(status.into())
     }
 
-    /// Sends the retained PIN once, only after a status check reported a PIN. Never retries.
+    /// Arms verification with a fresh PIN after cancellation and a new read-only check.
+    pub fn reenter_pin(&self, pin: Vec<u8>) -> Result<(), SessionError> {
+        let mut pin = pin;
+        let validated = CardPin::new(&pin).map_err(map_error);
+        pin.zeroize();
+        let pin = validated?;
+        let mut inner = self.lock();
+        if inner.phase != Phase::Done
+            || !self.attempted.load(Ordering::SeqCst)
+            || self.verify_attempted.load(Ordering::SeqCst)
+            || !inner.status.is_some_and(|status| status.initialized)
+            || inner.pin.is_some()
+        {
+            return Err(SessionError::InvalidState);
+        }
+        inner.pin = Some(pin);
+        Ok(())
+    }
+
+    /// Sends the PIN once, only after a status check reported a PIN. Never retries.
     pub fn verify_pin(&self, channel: Arc<CardChannelAdapter>) -> Result<(), SessionError> {
         if self.verify_attempted.swap(true, Ordering::SeqCst) {
             channel.close();
             return Err(SessionError::InvalidState);
         }
-        let (credentials, trusted) = {
+        let (credentials, reentered, trusted) = {
             let mut inner = self.lock();
-            if inner.phase != Phase::Attempted
+            if !matches!(inner.phase, Phase::Attempted | Phase::Done)
                 || !inner.status.is_some_and(|status| status.initialized)
             {
                 drop(inner);
                 channel.close();
                 return Err(SessionError::InvalidState);
             }
-            let Some(credentials) = inner.credentials.take() else {
+            let credentials = inner.credentials.take();
+            let reentered = inner.pin.take();
+            if credentials.is_none() && reentered.is_none() {
                 inner.phase = Phase::Done;
                 drop(inner);
                 channel.close();
                 return Err(SessionError::InvalidState);
-            };
+            }
             let trusted = inner.trusted.clone();
             inner.phase = Phase::Verifying;
             inner.in_flight = Some(channel.clone());
-            (credentials, trusted)
+            (credentials, reentered, trusted)
         };
         let anchors = TrustAnchors::default();
         let trust = CardTrust::new(&anchors, &trusted);
-        let result = verify_pin_once(channel.clone(), &trust, credentials.pin()).map_err(map_error);
+        let pin = credentials
+            .as_ref()
+            .map(PendingCredentials::pin)
+            .or(reentered.as_ref());
+        let result = match pin {
+            Some(pin) => verify_pin_once(channel.clone(), &trust, pin).map_err(map_error),
+            None => Err(SessionError::InvalidState),
+        };
         channel.close();
         let active = {
             let mut inner = self.lock();
@@ -279,8 +305,12 @@ impl KeycardCredentialSetup {
                     .is_some_and(|active| Arc::ptr_eq(active, &channel));
             if active {
                 inner.in_flight = None;
-                if settle_verification(&mut inner, credentials, &result) {
-                    self.verify_attempted.store(false, Ordering::SeqCst);
+                if let Some(credentials) = credentials {
+                    if settle_verification(&mut inner, credentials, &result) {
+                        self.verify_attempted.store(false, Ordering::SeqCst);
+                    }
+                } else {
+                    inner.phase = Phase::Done;
                 }
             }
             active
@@ -520,6 +550,30 @@ mod tests {
             assert!(inner.credentials.is_none());
             assert!(matches!(inner.phase, Phase::Done));
         }
+    }
+
+    #[test]
+    fn recovery_can_accept_a_new_pin_only_after_status_and_before_any_verification() {
+        let setup = setup_for_verification(vec![2; 33]);
+        let status = setup.inner.lock().unwrap().status;
+        setup.cancel();
+        assert!(setup.puk_len().is_err());
+        assert_eq!(
+            setup.reenter_pin(b"135790".to_vec()),
+            Err(SessionError::InvalidState)
+        );
+        // The next authenticated status check restores only the public status.
+        setup.inner.lock().unwrap().status = status;
+        assert_eq!(setup.reenter_pin(b"135790".to_vec()), Ok(()));
+        assert!(setup.inner.lock().unwrap().credentials.is_none());
+        setup.cancel();
+        assert!(setup.inner.lock().unwrap().pin.is_none());
+        setup.inner.lock().unwrap().status = status;
+        setup.verify_attempted.store(true, Ordering::SeqCst);
+        assert_eq!(
+            setup.reenter_pin(b"135790".to_vec()),
+            Err(SessionError::InvalidState)
+        );
     }
 
     #[test]

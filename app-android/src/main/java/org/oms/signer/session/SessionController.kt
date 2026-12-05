@@ -718,7 +718,6 @@ class SessionController(
         if (closing || current.page == HostPage.ENDED) return LifecycleTier.TIER_C_PUBLIC
         val subflowTiers = activeSubflows().map { it.lifecycleTier(current.page) }
         if (fingerprint != null ||
-            current.page == HostPage.CARD_RESET ||
             LifecycleTier.TIER_A_SEED in subflowTiers
         ) {
             return LifecycleTier.TIER_A_SEED
@@ -866,7 +865,11 @@ class SessionController(
         }
     }
 
-    fun background() {
+    internal var cardSetupRecovery: CardSetupRecovery? = null
+        private set
+    private var resolveCardSetupRecovery: (() -> CardSetupRecovery?)? = null
+
+    fun background(allowSetupRecovery: Boolean = true) {
         checkOwner()
         initializationReturnRequested = false
         if (closing) {
@@ -879,6 +882,16 @@ class SessionController(
             return
         }
         val tier = currentLifecycleTier()
+        if (allowSetupRecovery && tier == LifecycleTier.TIER_A_SEED && state.value.connectivity.offline) {
+            val current = state.value
+            resolveCardSetupRecovery = when (current.page) {
+                HostPage.CARD_INIT -> activeCardInit?.recoveryAfterTeardown()
+                HostPage.KEYCARD_SETUP -> {
+                    { CardSetupRecovery(CardSetupRecoveryStep.KEYCARD_IDENTITY, CardModel.KEYCARD4, current.homeNetwork) }
+                }
+                else -> null
+            }
+        }
         visibilityGeneration++
         update {
             it.copy(
@@ -1002,6 +1015,11 @@ class SessionController(
                             if (runCatching(work).isFailure) resourcesCleaned = false
                         }
                         for (drain in drains) attempt { drain.get() }
+                        attempt {
+                            if (!timedOut && !externalConnection && !internalError) {
+                                cardSetupRecovery = resolveCardSetupRecovery?.invoke()
+                            }
+                        }
                         for (teardown in subflowTeardowns) {
                             if (!teardown.close()) resourcesCleaned = false
                         }
@@ -1025,6 +1043,7 @@ class SessionController(
                     completedOpenProfileId = openProfileId
                 }
                 update { it.copy(busy = false) }
+                if (!cleaned) cardSetupRecovery = null
                 try { onSessionClosed(cleaned, if (returnReady) resolvedCardModel() else null, returnReady && initializationFinished) }
                 finally { try { exitProcess() } finally { scope.cancel() } }
             }

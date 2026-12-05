@@ -194,6 +194,7 @@ private class CredentialTestPort(
     var writes = 0
     var checks = 0
     var verifies = 0
+    var freshPin = false
     var didAttempt = false
     var cancelled = false
     var closed = false
@@ -216,6 +217,10 @@ private class CredentialTestPort(
     override fun verifyStatus(channel: CardChannel): KeycardCredentialStatus {
         checks++
         return KeycardCredentialStatus(statusInitialized, 3u, 5u, false)
+    }
+    override fun reenterPin(pin: ByteArray) {
+        check(cancelled && pin.contentEquals("135790".toByteArray()))
+        freshPin = true
     }
     override fun verifyPin(channel: CardChannel) {
         verifies++
@@ -667,6 +672,31 @@ private fun checkCredentialFlow() {
     check(port.cancelled && port.closed && !flow.hasSecretMaterial())
     flow.close()
 
+    val resumedPort = CredentialTestPort(loseWriteResponse = true)
+    val (resumed, resumedHost) = newCredentialFlow(resumedPort)
+    resumed.start()
+    resumed.confirmRisk()
+    resumed.submitPin("123456".toByteArray())
+    resumed.submitPin("123456".toByteArray())
+    resumed.acknowledgePuk()
+    resumed.onChannel(CredentialTestChannel(), resumedHost.view.tapToken)
+    val staleToken = resumedHost.view.tapToken
+    resumed.onTierBBackground(HostPage.KEYCARD_CREDENTIALS)
+    resumed.onTierBBackground(HostPage.KEYCARD_CREDENTIALS)
+    resumed.onChannel(CredentialTestChannel(), staleToken)
+    check(resumedPort.cancelled && resumedPort.writes == 1 && resumedPort.checks == 0)
+    check(resumedHost.view.stage == KeycardCredentialStage.WAIT_CHECK && !resumedHost.view.pukAvailable)
+    resumed.retryTap()
+    resumed.onChannel(CredentialTestChannel(), resumedHost.view.tapToken)
+    resumed.startVerification()
+    check(resumedHost.view.stage == KeycardCredentialStage.VERIFY_PIN && resumedPort.verifies == 0)
+    val freshPin = "135790".toByteArray()
+    resumed.submitPin(freshPin)
+    check(freshPin.all { it == 0.toByte() } && resumedPort.freshPin)
+    resumed.onChannel(CredentialTestChannel(), resumedHost.view.tapToken)
+    check(resumedPort.verifies == 1 && resumedPort.writes == 1 && resumedHost.view.pinVerified)
+    resumed.close()
+
     val mismatchPort = CredentialTestPort()
     val (mismatch, mismatchHost) = newCredentialFlow(mismatchPort)
     mismatch.start()
@@ -1077,7 +1107,9 @@ fun main() = runBlocking {
         credentialLifecycle.keycardCredentials.submitPin("123456".toByteArray())
         check(credentialLifecycle.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN_CONFIRM)
         credentialLifecycle.background()
-        withTimeout(5000) { while (!credentialExited) delay(1) }
+        check(!credentialExited && credentialLifecycle.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN) {
+            "Background must clear the first PIN and keep the credential flow"
+        }
         for (verified in listOf(true, false)) {
             var result: Pair<Boolean, CardModel?>? = null
             var finished = false

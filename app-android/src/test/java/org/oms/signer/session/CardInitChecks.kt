@@ -247,6 +247,7 @@ private class FakeSetup : Handle(), CardSetupPort {
     var discards = 0
     var generator: () -> CardInitGenerationPort = { error("no generator") }
     override fun hasSessionPin() = pin
+    override fun clearCompletedSetupPin() { check(step == CardInitStep.COMPLETED); pin = false }
     override fun generateMnemonic() = generator()
     override fun discardGeneration() { discards++ }
     override fun fetchCardRandom(channel: CardChannel): CardInitStep { fetches++; return randomResult(channel) }
@@ -1605,8 +1606,50 @@ private fun regenerationWarnsAboutTheOldBackup(words: List<String>) {
     keycard.close().forEach(CardInitFlow::dispose)
 }
 
+private fun interruptedSeedRecovery(words: List<String>) {
+    val idle = Rig(words)
+    val setup = idle.ports.setups.single()
+    check(idle.view.stage == CardInitStage.SOURCE && setup.pin)
+    check(idle.flow.lifecycleTier(HostPage.CARD_INIT) == LifecycleTier.TIER_B_CARD_PIN)
+    idle.flow.onTierBBackground(HostPage.CARD_INIT)
+    check(!setup.pin && idle.view.setupComplete && idle.view.stage == CardInitStage.SOURCE)
+    idle.flow.close().forEach(CardInitFlow::dispose)
+
+    for (model in CardModel.entries) {
+        val host = FakeHost()
+        val delegate = FakePorts()
+        var readbacks = 0
+        val ports = object : CardInitPorts by delegate {
+            override fun verifyInterruptedWrite(channel: CardChannel, pin: PendingCardPin, recovery: CardSetupRecovery): Boolean {
+                check(recovery.model == model)
+                readbacks++
+                return true
+            }
+        }
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, model)
+        val account = FakeMaterial(AppNetwork.SIGNET).account()
+        flow.restore(words, CardSetupRecovery(CardSetupRecoveryStep.CHECK_SEED, model, AppNetwork.SIGNET,
+            ByteArray(33) { 2 }, account))
+        val input = if (model == CardModel.KEYCARD4) "123456" else "1234"
+        flow.submitPin(input.toByteArray())
+        check(flow.current.stage == CardInitStage.VERIFY && !flow.current.waitingForTap)
+        flow.waitForTap()
+        val stale = flow.current.tapToken
+        flow.onTierBBackground(HostPage.CARD_INIT)
+        flow.onChannel(FakeChannel(), stale)
+        check(flow.current.stage == CardInitStage.PIN && readbacks == 0 && flow.firstPin == null)
+        flow.submitPin(input.toByteArray())
+        flow.waitForTap()
+        flow.onChannel(FakeChannel(), flow.current.tapToken)
+        host.drain()
+        check(flow.current.stage == CardInitStage.RESULT && readbacks == 1 && flow.firstPin == null)
+        flow.close().forEach(CardInitFlow::dispose)
+    }
+}
+
 fun main() {
     startupUseChecks()
+    interruptedSeedRecovery(File("src/main/assets/bip39-english.txt").readLines())
     val modelPorts = FakePorts()
     val modelHost = FakeHost()
     val modelFlow = CardInitFlow(modelPorts, modelHost, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)

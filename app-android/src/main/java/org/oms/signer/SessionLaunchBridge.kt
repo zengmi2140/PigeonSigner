@@ -7,10 +7,12 @@ import android.os.IBinder
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.CardSetupRecovery
 import org.oms.signer.session.ExpectedCardTarget
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.restoreCardSetup
 
 private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.CARD_SIGN,
@@ -37,6 +39,7 @@ private val CARD_TOOLS_ACTIONS = setOf(
     SessionAction.KEYCARD_OTHER,
     SessionAction.KEYCARD_SETUP,
     SessionAction.KEYCARD_RESET,
+    SessionAction.CARD_SETUP_RECOVERY,
 )
 
 internal fun isCardToolsAction(action: SessionAction): Boolean = action in CARD_TOOLS_ACTIONS
@@ -65,12 +68,14 @@ internal class PendingSessionLaunch(
     private var enrollmentPolicy: String?,
     private var selectedProfile: WalletEnrollmentResult?,
     private var selectedCardTarget: ExpectedCardTarget? = null,
+    private var cardSetupRecovery: CardSetupRecovery? = null,
 ) {
     val hasPendingAction: Boolean get() = pendingAction != null
 
     fun startOn(session: SessionController, wordList: List<String>) {
         val action = pendingAction ?: return
         val cardTarget = selectedCardTarget
+        val recovery = cardSetupRecovery
         session.selectHomeNetwork(network)
         session.selectStrictFeeVerification(strictUtxo)
         try {
@@ -86,6 +91,7 @@ internal class PendingSessionLaunch(
             enrollmentPolicy = null
             selectedProfile = null
             selectedCardTarget = null
+            cardSetupRecovery = null
         }
         val explicitModel = model
         if (action !in setOf(
@@ -125,6 +131,7 @@ internal class PendingSessionLaunch(
             SessionAction.KEYCARD_SIGN -> session.beginKeycardSign()
             SessionAction.KEYCARD_RESET -> if (cardTarget != null) session.beginTargetedReset(cardTarget)
             else session.beginKeycardReset()
+            SessionAction.CARD_SETUP_RECOVERY -> session.restoreCardSetup(requireNotNull(recovery), wordList)
         }
         pendingAction = null
         if (!session.state.value.busy && session.state.value.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)) {
@@ -214,6 +221,14 @@ internal fun registerSessionHandoff(
             return null
         }
     } else null
+    val recovery = if (action == SessionAction.CARD_SETUP_RECOVERY) {
+        try {
+            readCardSetupRecovery(parent).also { check(it.model == model && it.network == network) }
+        } catch (_: Exception) {
+            runCatching { parent.unlinkToDeath(death, 0) }
+            return null
+        }
+    } else null
     intent.replaceExtras(Bundle())
     return PendingSessionLaunch(
         parentHandoff = parent,
@@ -227,5 +242,6 @@ internal fun registerSessionHandoff(
         enrollmentPolicy = enrollmentPolicy,
         selectedProfile = selectedProfile,
         selectedCardTarget = selectedCardTarget,
+        cardSetupRecovery = recovery,
     )
 }

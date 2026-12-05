@@ -24,9 +24,14 @@ import org.oms.signer.session.SessionController
     val flow = session.keycardCredentials
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     when (view.stage) {
-        KeycardCredentialStage.PIN, KeycardCredentialStage.PIN_CONFIRM -> key(view.pinRevision) {
+        KeycardCredentialStage.PIN, KeycardCredentialStage.PIN_CONFIRM, KeycardCredentialStage.VERIFY_PIN -> key(view.pinRevision) {
             val first = view.stage == KeycardCredentialStage.PIN
-            val pinTitle = if (first) "设置 6 位卡片 PIN" else "再次输入 6 位 PIN"
+            val verifying = view.stage == KeycardCredentialStage.VERIFY_PIN
+            val pinTitle = when {
+                first -> "设置 6 位卡片 PIN"
+                verifying -> "重新输入 6 位 PIN 验证"
+                else -> "再次输入 6 位 PIN"
+            }
             CardPinKeyboard(
                 model = CardModel.KEYCARD4,
                 registerCleanup = session::registerSecretCleanup,
@@ -35,7 +40,7 @@ import org.oms.signer.session.SessionController
                 onDisposeCancel = {},
                 submitEnabled = enabled,
                 title = pinTitle,
-                submitLabel = if (first) "继续" else "查看 12 位 PUK",
+                submitLabel = if (first || verifying) "继续" else "查看 12 位 PUK",
                 notice = {
                     KeycardSetupStepHint(2)
                     view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
@@ -43,8 +48,11 @@ import org.oms.signer.session.SessionController
                 inputPrompt = {
                     CardActionTitle(pinTitle, center = true)
                     Sub(
-                        if (first) "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK，请备好纸笔。"
-                        else "再次输入刚才的 6 位 PIN；连续错 3 次锁卡后需用 PUK 解锁。",
+                        when {
+                            first -> "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK，请备好纸笔。"
+                            verifying -> "手机已清掉上次输入的 PIN。请重新输入，再贴回刚才的卡验证一次。"
+                            else -> "再次输入刚才的 6 位 PIN；连续错 3 次锁卡后需用 PUK 解锁。"
+                        },
                         center = true,
                     )
                 },
