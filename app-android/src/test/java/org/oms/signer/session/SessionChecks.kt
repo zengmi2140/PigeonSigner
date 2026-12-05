@@ -38,9 +38,14 @@ fun main() = runBlocking {
     check(controller.state.value.endConfirmation)
     controller.keepSession()
     check(!controller.state.value.endConfirmation)
+    controller.cardReset.waitForTap()
+    check(controller.state.value.cardReset?.waitingForTap == true)
     val pendingCamera = java.util.concurrent.CompletableFuture<Unit>()
     check(controller.trackCameraDrain(pendingCamera))
     controller.pauseDisplay()
+    check(controller.state.value.page == HostPage.CARD_RESET && !controller.state.value.foreground)
+    check(controller.state.value.cardReset?.waitingForTap == false)
+    controller.endSession()
     check(controller.state.value.page == HostPage.ENDED && !controller.state.value.foreground)
     controller.foreground(); controller.background(); controller.foreground()
     delay(50)
@@ -219,7 +224,11 @@ fun main() = runBlocking {
         var finished = 0
         val partial = SessionController(dispatcher, { finished++ }, keycardRegistry = registry)
         partial.updateCameraPermission(true)
-        partial.beginCardReset()
+        partial.startKeycardWallet(ByteArray(33), List(2048) { "word" })
+        partial.cardInit.chooseBackup()
+        withTimeout(5000) {
+            while (partial.state.value.cardInit?.stage != CardInitStage.BACKUP_WORDS) delay(1)
+        }
         val pinBuffer = byteArrayOf(1, 2)
         val unregister = partial.registerSecretCleanup { pinBuffer.fill(0) }
         when (event) {
