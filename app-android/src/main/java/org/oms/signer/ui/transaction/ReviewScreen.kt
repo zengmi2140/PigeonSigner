@@ -286,8 +286,8 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
             SubtleCard {
                 ReviewNotice(
                     "有限验证：尚未导入多签配置，本机无法确认哪笔是找零。所有输出均按对外付款展示，请逐一核对。",
-                    "为什么无法自动识别找零？",
-                    "多签地址需要全部共同签名者的公钥。在钱包详情导入完整配置后，才能核对输入和找零。",
+                    "关于未导入多签配置",
+                    "多签地址需要全部共同签名者的公钥才能派生，本机当前只有本卡的公开账户。\n\n在多签钱包详情页导入多签配置后，即可自动识别找零并核验输入。如现在继续签名，请在观察钱包上确认哪笔是找零，并与独立可信的信息核对。",
                 )
             }
         } else if (review.multisigThreshold != null) {
@@ -425,7 +425,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 headline = "手续费未核验 · 请勿重复签名",
                 message = warning,
                 question = "关于未核验手续费",
-                detail = "交易缺少完整前序交易，本机只能显示观察钱包申报的矿工费。请核对费用，勿对同一笔交易重复签名。如需每次核验，可在「设置」开启「严格手续费核验」。",
+                detail = "部分观察钱包为缩小二维码体积，在多输入隔离见证交易中未附带前序交易原文。\n\n缺少它时，本机只能显示观察钱包申报的矿工费，无法独立重算。请核对收款地址与手续费；若观察钱包要求对同一笔交易再次签名，请拒绝。\n\n如需每次强制核验，可在「设置」开启「严格手续费核验」，或改用 Taproot 账户。",
             )
         }
     }

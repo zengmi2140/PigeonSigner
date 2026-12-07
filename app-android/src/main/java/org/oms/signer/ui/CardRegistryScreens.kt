@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -134,7 +135,7 @@ import org.oms.signer.session.normalizeCardLabel
             }
         } else {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val faceHeight = 188.dp + 64.dp * (scale - 1f)
+            val faceHeight = walletFaceHeight(LocalConfiguration.current.screenWidthDp.dp - 40.dp, scale)
             val visibleStrip = 56.dp + 39.dp * (scale - 1f)
             Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
                 records.forEachIndexed { index, record ->
@@ -185,6 +186,7 @@ import org.oms.signer.session.normalizeCardLabel
     Page(spacing = 12.dp) {
         HardwareCardFace(
             record = record,
+            modifier = Modifier.height(walletFaceHeight(LocalConfiguration.current.screenWidthDp.dp - 40.dp, LocalDensity.current.fontScale)),
             subtitle = cardSessionLabel(record.model),
             sourceBadge = record.sourceListLabel(),
         )
@@ -269,8 +271,8 @@ import org.oms.signer.session.normalizeCardLabel
             }
             if (identityExpanded) {
                 Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StackedMonoValue("卡片身份信息（与 8 位钱包指纹不同）", record.keyHex)
-                    Text("保存来源：${record.sourceLabel()}", style = AppText.Secondary, color = TextSecondary)
+                    StackedMonoValue("卡片身份信息", record.keyHex)
+                    Text("保存来源：${record.sourceLabel()}（用于贴卡时核对同卡身份）", style = AppText.Secondary, color = TextSecondary)
                     when {
                         record.model == CardModel.KEYCARD4 && record.source == CardIdentityRecordSource.NFC_SETUP ->
                             Text(

@@ -32,6 +32,35 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.seek("安全与偏好")
     ui.seek("简体中文")
     UiSnapshots.capture(test, "settings-root")
+    ui.click("界面语言")
+    UiSnapshots.capture(test, "settings-language-open")
+    test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
+        flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+    }
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    check(activity.hasWindowFocus() && host.state.value.foreground) { "language menu must not hide the settings page" }
+    val menu = checkNotNull(test.uiAutomation.windows.firstOrNull { ui.find(it.root, "English") != null }?.root)
+    val english = checkNotNull(ui.find(menu, "English"))
+    check(!english.isEnabled || english.parent?.isEnabled == false) { "English must remain unavailable" }
+    var selected = ui.find(menu, "简体中文")
+    while (selected != null && !selected.isClickable) selected = selected.parent
+    check(selected?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
+    ui.seek("安全与偏好")
+    ui.click("界面语言")
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
+    ui.seek("安全与偏好")
+    ui.click("界面语言")
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    val downTime = android.os.SystemClock.uptimeMillis()
+    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+        val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, 8f, 300f, 0)
+        try { check(test.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+    }
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
+    ui.seek("安全与偏好")
     ui.click("Signet")
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.SIGNET }
     ui.seek("Signet 测试网")

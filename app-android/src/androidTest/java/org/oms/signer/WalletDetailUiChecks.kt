@@ -34,6 +34,11 @@ import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.ui.CameraPermission
+import org.oms.signer.ui.HardwareCardFace
+import org.oms.signer.ui.WalletProfileCardFace
+import org.oms.signer.ui.walletFaceHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import org.oms.signer.ui.LocalPageScroll
 import org.oms.signer.ui.MultisigPolicyReviewContent
 import org.oms.signer.ui.Page
@@ -123,7 +128,43 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
     ui.click("取消")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "移除「日常钱包」？") == null }
     check(deleted == null)
-    if (actionsOnly) return "PASS: wallet list swipe actions open rename and remove confirmations"
+    if (actionsOnly) {
+        test.runOnMainSync {
+            activity.setContent {
+                CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
+                    Page {
+                        BoxWithConstraints {
+                            HardwareCardFace(
+                                record = CardIdentityRecord(cardKey, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4, "Keycard #1"),
+                                modifier = Modifier.height(walletFaceHeight(maxWidth, LocalDensity.current.fontScale)),
+                                sourceBadge = "本机 NFC 写入",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        ui.seek("Keycard #1")
+        UiSnapshots.capture(test, "hardware-card-face")
+        test.runOnMainSync {
+            activity.setContent {
+                CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
+                    Page {
+                        BoxWithConstraints {
+                            WalletProfileCardFace(
+                                profile = single.copy(name = "主力冷储蓄", signerBinding = WalletSignerBinding(cardKeyHex, CardModel.KEYCARD4)),
+                                signerLabel = "Keycard #1",
+                                modifier = Modifier.height(walletFaceHeight(maxWidth, LocalDensity.current.fontScale)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        ui.seek("主力冷储蓄")
+        UiSnapshots.capture(test, "wallet-card-face")
+        return "PASS: wallet list swipe actions and hardware card face"
+    }
     dragWallet(test, ui, multi.name, single.name, holdMillis = 340)
     ui.await { ui.onScreen(multi.name).top < ui.onScreen(single.name).top }
     ui.click("卡片视图")

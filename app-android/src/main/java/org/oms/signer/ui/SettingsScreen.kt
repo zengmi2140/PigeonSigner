@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
 import java.util.Locale
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.WalletProfileStage
@@ -84,7 +86,7 @@ internal enum class SettingsPage(val title: String) {
                 SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     val passwordProtected = walletProfileState?.passwordProtectionEnabled == true
                     PreferenceRow(
-                        icon = IconKind.LOCK,
+                        icon = IconKind.SETTINGS_LOCK,
                         title = "密码保护",
                         subtitle = "启动或从后台返回时验证锁屏",
                     ) {
@@ -135,14 +137,14 @@ internal enum class SettingsPage(val title: String) {
                 GroupLabel("帮助与关于")
                 SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     PreferenceRow(
-                        icon = IconKind.LIST,
+                        icon = IconKind.SETTINGS_LIST,
                         title = "使用指南",
                         subtitle = "四步完成离线准备、扫码核对与签名",
                         onClick = { open(SettingsPage.USAGE) },
                     )
                     Hairline(46.dp)
                     PreferenceRow(
-                        icon = IconKind.ALERT_CIRCLE,
+                        icon = IconKind.SETTINGS_WARNING,
                         title = "安全说明",
                         subtitle = "设备要求、备份保管与风险责任",
                         onClick = { open(SettingsPage.SAFETY) },
@@ -275,7 +277,7 @@ internal enum class SettingsPage(val title: String) {
                 .background(if (brand) Color.Black else IconWellBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, if (brand) Color.White else DeepInk, size = if (brand) 34.dp else 18.dp)
+            Icon(icon, if (brand) Color.White else DeepInk, size = if (brand) 34.dp else 15.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = AppText.BodyStrong, color = DeepInk)
@@ -287,8 +289,9 @@ internal enum class SettingsPage(val title: String) {
 
 @Composable private fun LanguagePreferenceRow() {
     var open by remember { mutableStateOf(false) }
-    Box {
-        PreferenceRow(icon = IconKind.GLOBE, title = "界面语言", onClick = { open = !open }) {
+    BackHandler(enabled = open) { open = false }
+    PreferenceRow(icon = IconKind.GLOBE, title = "界面语言", onClick = { open = !open }) {
+        Box {
             Box(
                 Modifier.clip(AppShape.Control)
                     .background(IconWellBg)
@@ -302,31 +305,34 @@ internal enum class SettingsPage(val title: String) {
                     }
                 }
             }
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            modifier = Modifier.background(SurfaceWhite),
-        ) {
-            DropdownMenuItem(
-                text = { Text("简体中文", style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = BrandBlue) },
-                trailingIcon = { Icon(IconKind.CHECK, BrandBlue, size = 16.dp) },
-                modifier = Modifier.background(InfoBg),
-                onClick = { open = false },
-            )
-            DropdownMenuItem(
-                text = { Text("English", style = AppText.Body, color = TextTertiary) },
-                trailingIcon = {
-                    Text(
-                        "即将支持",
-                        Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
-                        style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
-                        color = TextTertiary,
-                    )
-                },
-                onClick = {},
-                enabled = false,
-            )
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = false),
+                modifier = Modifier.width(196.dp),
+                shape = RoundedCornerShape(16.dp),
+                containerColor = SurfaceWhite,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("简体中文", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue) },
+                    trailingIcon = { Icon(IconKind.CHECK, BrandBlue, size = 16.dp) },
+                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp)).background(InfoBg),
+                    onClick = { open = false },
+                )
+                DropdownMenuItem(
+                    text = { Text("English", fontSize = 13.sp, color = TextTertiary) },
+                    trailingIcon = {
+                        Text(
+                            "即将支持",
+                            Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextTertiary,
+                        )
+                    },
+                    onClick = {},
+                    enabled = false,
+                )
+            }
         }
     }
 }
@@ -498,7 +504,7 @@ internal val safetyTopics = listOf(
         paragraphs = listOf(
             "本应用目前不验证卡片的出厂证书或来源。成功读取卡片、显示指纹或核对本次使用内身份一致，都不代表已经认证卡片为正品。",
             "首次发送 PIN 时，存在被近距离主动攻击者截获的风险；当前卡片通道响应也缺少完整性认证。请使用来源可信、型号及版本受支持的卡片，并在可信环境中操作。",
-            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若本机「我的卡片」已保存的 Keycard 发生 PIN 锁定且你保留了 12 位 PUK，可前往「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
+            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若本机「我的卡片」已保存的 Keycard 发生 PIN 锁定且你保留了 12 位 PUK 解锁码，可前往「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
             "初始化与重置卡片：初始化会修改卡片状态；重置卡片会清除卡片中的钱包和相关设置。请在执行前确认目标卡片，并确保已有可用备份。",
             "重置卡片不能找回资金。如果清除了唯一可用的密钥且没有完整备份，对应资金可能永久无法使用。",
             "写卡或重置过程中发生中断时，操作可能已经生效。取消流程、退出应用或移开卡片，不能撤销卡片上已经执行的命令。结果未知时，请保留备份并按应用提示核实状态，不要盲目重复写入或清除。",

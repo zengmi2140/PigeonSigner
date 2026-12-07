@@ -49,7 +49,7 @@ import org.oms.signer.session.SessionController
                     CardActionTitle(pinTitle, center = true)
                     Sub(
                         when {
-                            first -> "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK，请备好纸笔。"
+                            first -> "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK 解锁码，请备好纸笔。"
                             verifying -> "手机已清掉上次输入的 PIN。请重新输入，再贴回刚才的卡验证一次。"
                             else -> "再次输入刚才的 6 位 PIN；连续错 3 次锁卡后需用 PUK 解锁。"
                         },

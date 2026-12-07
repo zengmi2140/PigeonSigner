@@ -98,12 +98,15 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                     fingerprint.chunked(4).joinToString(" "),
                     Modifier
                         .clip(AppShape.Pill)
-                        .background(if (finish.light) Color.White.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.10f))
-                        .border(1.dp, finish.edge, AppShape.Pill)
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .background(finish.badgeBackground)
+                        .border(1.dp, finish.badgeBorder, AppShape.Pill)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                         .semantics { contentDescription = fingerprint },
                     color = finish.foreground,
-                    style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, letterSpacing = 1.sp),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -116,15 +119,19 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         walletProfileAddressType(profile),
-                        style = AppText.Secondary,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Medium,
                         color = finish.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         profile.account.derivationPath,
-                        style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
-                        color = finish.secondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = finish.secondary.copy(alpha = finish.secondary.alpha * 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -133,16 +140,19 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                     Modifier
                         .weight(0.62f, fill = false)
                         .clip(AppShape.Pill)
-                        .background(if (finish.light) Color.White.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.10f))
-                        .border(1.dp, finish.edge, AppShape.Pill)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .background(finish.badgeBackground)
+                        .border(1.dp, finish.badgeBorder, AppShape.Pill)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(IconKind.CARD, finish.foreground, size = 12.dp)
+                    Icon(IconKind.HOME_CARD, finish.foreground, size = 16.dp)
                     Text(
                         signerLabel,
-                        style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = finish.foreground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

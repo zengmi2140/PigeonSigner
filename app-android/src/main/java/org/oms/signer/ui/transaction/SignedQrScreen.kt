@@ -57,20 +57,15 @@ internal fun signedQrSummaryText(review: ReviewSnapshot?, progress: SignProgress
         val met = review.thresholdMetAfterSigning
         val totalInputs = review.inputCount
         return if (met >= totalInputs && totalInputs > 0u) {
-            "本笔交易已凑齐所需的 $threshold 个签名，用观察钱包扫码即可广播。"
+            "用观察钱包扫描后即可广播交易。"
         } else {
-            val pendingInputs = totalInputs - met
-            "本机已签署完成。仍有 $pendingInputs 笔输入还需其他共同签名者补签（每笔需 $threshold 个签名），请用观察钱包扫码合并。"
+            "本卡已签名。请用观察钱包扫码，再交由其他共同签名者继续签名。"
         }
     }
     if (review != null && progress != null && progress.total < review.inputCount) {
         return "本机已完成 ${progress.total} 笔输入的签名。请在观察钱包核对其余输入的签名状态。"
     }
-    return if (progress != null && progress.total > 1u) {
-        "全部 ${progress.total} 笔输入已签名，用观察钱包扫码即可广播。"
-    } else {
-        "用电脑或手机上的观察钱包扫码后，即可广播交易。"
-    }
+    return "用观察钱包扫描后即可广播交易。"
 }
 
 internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =

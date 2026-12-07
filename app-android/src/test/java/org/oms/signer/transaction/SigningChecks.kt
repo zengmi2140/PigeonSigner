@@ -179,7 +179,7 @@ fun main() = runBlocking {
     val singleOneText = org.oms.signer.ui.transaction.signedQrSummaryText(null, singleOneProgress)
     check(!singleOneText.contains("1 / 1") && !singleOneText.contains("1/1")) { "single-sig must hide redundant (1/1): $singleOneText" }
     val singleThreeProgress = SignProgress(1u, 1u, 3u, 3u)
-    check(org.oms.signer.ui.transaction.signedQrSummaryText(null, singleThreeProgress).contains("3 笔输入"))
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(null, singleThreeProgress) == "用观察钱包扫描后即可广播交易。")
     val sampleReview = ReviewSnapshot(
         sessionId = 1u, transactionId = 1u, network = AppNetwork.BITCOIN,
         inputCount = 2u, outputCount = 1u, lockTime = 0u,
@@ -191,8 +191,8 @@ fun main() = runBlocking {
         multisigThreshold = 2u, thresholdMetAfterSigning = 0u,
         payments = emptyList(), change = emptyList(), warnings = emptyList(),
     )
-    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
-    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null) == "本卡已签名。请用观察钱包扫码，再交由其他共同签名者继续签名。")
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null) == "用观察钱包扫描后即可广播交易。")
 
     check(signingProgressText(3u, 12u) == "已完成 3 / 12 条签名")
     check(multisigThresholdText(sampleReview.copy(thresholdMetAfterSigning = 1u), false) ==

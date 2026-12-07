@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -153,8 +154,10 @@ import org.oms.signer.session.cardSessionLabel
 }
 
 internal data class CardFinish(val top: Color, val bottom: Color, val light: Boolean = false) {
-    val foreground = if (light) DeepInk else SurfaceWhite
-    val secondary = if (light) TextSecondary else Color(0xffe2e8f0)
+    val foreground = if (light) DeepInk else Color(0xfff8fafc)
+    val secondary = if (light) Color(0xff334155).copy(alpha = 0.76f) else Color(0xffe2e8f0).copy(alpha = 0.74f)
+    val badgeBackground = if (light) DeepInk.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.10f)
+    val badgeBorder = if (light) DeepInk.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.10f)
     val edge = if (light) DeepInk.copy(alpha = 0.095f) else Color.White.copy(alpha = 0.11f)
     val rim = Color.White.copy(alpha = if (light) 1f else 0.20f)
 }
@@ -227,15 +230,36 @@ private fun cardBrand(model: CardModel): Int =
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Image(
-            painterResource(cardBrand(model)),
-            contentDescription = null,
-            modifier = Modifier.size(32.dp).clip(AppShape.Small).background(SurfaceWhite)
-                .border(1.dp, Hair, AppShape.Small).padding(4.dp),
-        )
-        Column {
-            Text(title, style = AppText.H2, color = finish.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = AppText.Caption, color = finish.secondary)
+        Box(
+            Modifier.size(32.dp)
+                .dropShadow(
+                    AppShape.Small,
+                    Shadow(
+                        radius = if (finish.light) 2.dp else 5.dp,
+                        color = DeepInk.copy(alpha = if (finish.light) 0.04f else 0.18f),
+                        offset = DpOffset(0.dp, if (finish.light) 1.dp else 2.dp),
+                    ),
+                )
+                .clip(AppShape.Small)
+                .background(if (finish.light) Color.White else Color.White.copy(alpha = 0.95f))
+                .border(1.dp, if (finish.light) Hair else Color.White.copy(alpha = 0.24f), AppShape.Small),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(cardBrand(model)),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(4.dp),
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.15).sp, color = finish.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle, fontSize = 11.sp, lineHeight = 14.sp, color = finish.secondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -250,7 +274,7 @@ private fun cardBrand(model: CardModel): Int =
     val finish = HardwareCardFinishes[record.colorSlot]
     CardFace(finish, record.model, modifier.fillMaxWidth(), overlapsCardBehind = overlapsCardBehind) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 188.dp).padding(horizontal = 15.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -266,11 +290,13 @@ private fun cardBrand(model: CardModel): Int =
                         sourceBadge,
                         Modifier
                             .clip(AppShape.Pill)
-                            .background(if (finish.light) Color.White.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.10f))
-                            .border(1.dp, finish.edge, AppShape.Pill)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .background(finish.badgeBackground)
+                            .border(1.dp, finish.badgeBorder, AppShape.Pill)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         color = finish.foreground,
-                        style = AppText.Caption,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -281,8 +307,8 @@ private fun cardBrand(model: CardModel): Int =
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
             ) {
-                EmvChip(29.dp)
-                Icon(IconKind.CONTACTLESS, finish.secondary, size = 21.dp)
+                EmvChip(32.dp)
+                Icon(IconKind.CONTACTLESS, finish.foreground.copy(alpha = if (finish.light) 0.68f else 0.76f), size = 22.dp)
             }
         }
     }

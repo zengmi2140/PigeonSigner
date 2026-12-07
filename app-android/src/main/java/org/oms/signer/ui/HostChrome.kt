@@ -381,7 +381,7 @@ private fun connectionSummary(connectivity: Connectivity): String = listOfNotNul
     Page(spacing = 10.dp, centerBody = true) {
         HeroBadge(IconKind.SPLIT_WINDOW, HintKind.INFO)
         Title("请在前台单窗口使用", center = true)
-        Sub("请退出分屏，或关闭、最大化悬浮小窗后继续。", center = true)
+        Sub("为防止屏幕内容被遮挡或其他应用窥视，请退出分屏模式，或关闭、最大化悬浮小窗，全屏使用本应用。", center = true)
     }
 }
 

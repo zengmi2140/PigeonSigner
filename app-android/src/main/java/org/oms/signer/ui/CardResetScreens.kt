@@ -166,7 +166,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = when (view?.sta
                         }
                         else -> {
                             val totalText = if (view.totalSteps > 1) view.totalSteps else 5
-                            "已完成第 ${view.rounds} 次（共 $totalText 次）。请先让卡片离开背面感应区，再继续下一次贴卡。"
+                            "已完成第 ${view.rounds} 次。该型号须通过「拿开再贴回」完成 $totalText 次独立确认以防误触；请先让卡片离开背面感应区。"
                         }
                     }
                     Sub(removalCopy, center = true)

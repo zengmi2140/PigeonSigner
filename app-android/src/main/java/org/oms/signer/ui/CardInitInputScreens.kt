@@ -260,20 +260,7 @@ internal class WordEntryControls(
     key(keys.inputRevision) {
         Column(Modifier.fillMaxWidth().height(100.dp), verticalArrangement = Arrangement.Center) {
             when (keys.prefixLength) {
-                0 -> Text(
-                    "输入单词前 2 个字母，点选上方匹配词",
-                    Modifier.fillMaxWidth(),
-                    style = AppText.Secondary,
-                    color = TextTertiary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                1 -> Text(
-                    "再输入 1 个字母显示候选词…",
-                    Modifier.fillMaxWidth(),
-                    style = AppText.Secondary,
-                    color = TextTertiary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+                0, 1 -> Unit
                 else -> {
                     val candidates = words.filter { keys.matches(it) }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

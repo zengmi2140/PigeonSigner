@@ -24,7 +24,7 @@ enum class IconKind {
     SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, WIFI_OFF, BLUETOOTH, LOCK, CARD, SEED, RESET,
     CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, ALERT_CIRCLE, FORBIDDEN, PAUSE,
     EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, HOME_LIST, HOME_CARD, PIGEON,
-    SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, CLOCK, SPLIT_WINDOW, KEY,
+    SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, SETTINGS_LOCK, SETTINGS_LIST, SETTINGS_WARNING, CLOCK, SPLIT_WINDOW, KEY,
 }
 
 @Composable internal fun Icon(kind: IconKind, color: Color = TextPrimary, size: Dp = 20.dp) {
@@ -95,17 +95,66 @@ enum class IconKind {
                 }
             }
             IconKind.GLOBE -> {
-                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
-                drawArc(color, 0f, 360f, false, Offset(6.2f * u, 2.5f * u), Size(7.6f * u, 15f * u), style = stroke)
-                drawLine(color, Offset(2.5f * u, 10 * u), Offset(17.5f * u, 10 * u), 1.7f * u)
+                val s = this.size.width / 24f
+                val line = Stroke(1.9f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawCircle(color, 10 * s, Offset(12 * s, 12 * s), style = line)
+                val meridians = Path().apply {
+                    moveTo(12 * s, 2 * s)
+                    cubicTo(6.5f * s, 7.7f * s, 6.5f * s, 16.3f * s, 12 * s, 22 * s)
+                    cubicTo(17.5f * s, 16.3f * s, 17.5f * s, 7.7f * s, 12 * s, 2 * s)
+                }
+                drawPath(meridians, color, style = line)
+                drawLine(color, Offset(2 * s, 12 * s), Offset(22 * s, 12 * s), 1.9f * s, StrokeCap.Round)
+            }
+            IconKind.SETTINGS_LOCK -> {
+                val s = this.size.width / 24f
+                val line = Stroke(2 * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawRoundRect(color, Offset(3 * s, 11 * s), Size(18 * s, 11 * s), CornerRadius(2 * s), style = line)
+                val shackle = Path().apply {
+                    moveTo(7 * s, 11 * s); lineTo(7 * s, 7 * s)
+                    cubicTo(7 * s, 0.33f * s, 17 * s, 0.33f * s, 17 * s, 7 * s)
+                    lineTo(17 * s, 11 * s)
+                }
+                drawPath(shackle, color, style = line)
+            }
+            IconKind.SETTINGS_LIST -> {
+                val s = this.size.width / 24f
+                for (y in listOf(6f, 12f, 18f)) {
+                    drawLine(color, Offset(8 * s, y * s), Offset(21 * s, y * s), 2 * s, StrokeCap.Round)
+                    drawCircle(color, s, Offset(3 * s, y * s))
+                }
+            }
+            IconKind.SETTINGS_WARNING -> {
+                val s = this.size.width / 24f
+                val triangle = Path().apply {
+                    moveTo(10.25f * s, 4 * s)
+                    cubicTo(11.02f * s, 2.67f * s, 12.98f * s, 2.67f * s, 13.75f * s, 4 * s)
+                    lineTo(21.73f * s, 18 * s)
+                    cubicTo(22.5f * s, 19.33f * s, 21.54f * s, 21 * s, 20 * s, 21 * s)
+                    lineTo(4 * s, 21 * s)
+                    cubicTo(2.46f * s, 21 * s, 1.5f * s, 19.33f * s, 2.25f * s, 18 * s)
+                    close()
+                }
+                drawPath(triangle, color, style = Stroke(2 * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawLine(color, Offset(12 * s, 9 * s), Offset(12 * s, 13 * s), 2 * s, StrokeCap.Round)
+                drawCircle(color, s, Offset(12 * s, 17 * s))
             }
             IconKind.NETWORK -> {
-                drawCircle(color, 7.6f * u, Offset(10 * u, 10 * u), style = stroke)
-                drawLine(color, Offset(10 * u, 5.6f * u), Offset(10 * u, 14.4f * u), 1.5f * u, StrokeCap.Round)
-                drawArc(color, 270f, 180f, false, Offset(9.8f * u, 6.2f * u), Size(3.2f * u, 3.4f * u), style = Stroke(1.4f * u))
-                drawArc(color, 270f, 180f, false, Offset(9.8f * u, 10.2f * u), Size(3.2f * u, 3.4f * u), style = Stroke(1.4f * u))
-                for (y in listOf(4.6f, 13.6f)) {
-                    drawLine(color, Offset(9.1f * u, y * u), Offset(10.7f * u, y * u), 1.2f * u, StrokeCap.Round)
+                val s = this.size.width / 24f
+                val networkStroke = Stroke(1.9f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawCircle(color, 9 * s, Offset(12 * s, 12 * s), style = networkStroke)
+                val symbol = Path().apply {
+                    moveTo(9.5f * s, 8.5f * s); lineTo(13.3f * s, 8.5f * s)
+                    cubicTo(15.63f * s, 8.5f * s, 15.63f * s, 12 * s, 13.3f * s, 12 * s)
+                    lineTo(9.5f * s, 12 * s); close()
+                    moveTo(9.5f * s, 12 * s); lineTo(13.7f * s, 12 * s)
+                    cubicTo(16.03f * s, 12 * s, 16.03f * s, 15.5f * s, 13.7f * s, 15.5f * s)
+                    lineTo(9.5f * s, 15.5f * s); close()
+                }
+                drawPath(symbol, color, style = networkStroke)
+                for (x in listOf(10.8f, 13f)) {
+                    drawLine(color, Offset(x * s, 6.8f * s), Offset(x * s, 8.5f * s), 1.9f * s, StrokeCap.Round)
+                    drawLine(color, Offset(x * s, 15.5f * s), Offset(x * s, 17.2f * s), 1.9f * s, StrokeCap.Round)
                 }
             }
             IconKind.CLOCK -> {
