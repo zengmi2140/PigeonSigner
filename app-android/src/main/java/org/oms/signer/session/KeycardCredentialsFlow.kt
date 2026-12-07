@@ -243,7 +243,7 @@ class KeycardCredentialsFlow internal constructor(
             when (stage) {
                 KeycardCredentialStage.WAIT_WRITE -> result.onSuccess {
                     publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
-                        notice = "PIN 和 PUK 已发送。请再次贴卡，用新通道只读核对卡片状态。"))
+                        notice = "PIN 和 PUK 已发送。请贴回同一张卡，只读检查设置结果。"))
                     wait(KeycardCredentialStage.WAIT_CHECK)
                 }.onFailure { failure ->
                     if (current.attempted()) {

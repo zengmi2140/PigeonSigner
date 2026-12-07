@@ -117,7 +117,7 @@ import org.oms.signer.session.SessionController
                 when (view.stage) {
                     KeycardCredentialStage.WARNING -> {
                         Title("设置卡片 PIN / PUK", center = true)
-                        Sub("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK，本机不会保存。", center = true)
+                        Sub("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。", center = true)
                         Disclosure(
                             "关于 PIN / PUK 传输",
                             listOf(

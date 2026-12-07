@@ -72,7 +72,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         original.copy(connectivity = Connectivity(true, false, false), error = HostError.CARD_CHANNEL_FAILED),
         "u2-error-page",
     ) {
-        ui.seek("卡片连接中断")
+        ui.seek("卡片连接已中断")
         ui.seek("确认卡片后重新贴卡")
         ui.seek("返回首页")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "查看技术标识") == null) {

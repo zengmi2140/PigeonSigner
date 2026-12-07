@@ -506,7 +506,7 @@ private fun checkGeneratedRoute(
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.notice != null }
     } finally { PublicUiGeneration.allowWrong = false }
     ui.seek("助记词核对未通过")
-    ui.seek("输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。")
+    ui.seek("输入的助记词与本次生成的不一致。本轮输入已清空。请对照纸质备份查看原词，或重新输入。")
     ui.seek("查看完整助记词")
     ui.seek("重新输入")
     UiSnapshots.capture(test, "14c-backup-mismatch-public")

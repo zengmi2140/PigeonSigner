@@ -57,6 +57,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var refinementSuite = false
     private var handoffSuite = false
     private var walletDetailSuite = false
+    private var walletActionsOnly = false
     private var walletPersistenceArgs: Bundle? = null
     private var authFixtureSuite = false
     private var focusedUiScenario: String? = null
@@ -80,6 +81,7 @@ class BindingInstrumentation : HostInstrumentation() {
         refinementSuite = settingsSuite || arguments?.getString("suite") == "uirefinement"
         handoffSuite = arguments?.getString("suite") == "handoffbinder"
         walletDetailSuite = arguments?.getString("suite") == "walletdetailui"
+        walletActionsOnly = arguments?.getString("wallet_actions_only") == "true"
         if (arguments?.getString("suite") == "walletpersistenceu3") walletPersistenceArgs = arguments
         authFixtureSuite = arguments?.getString("suite") == "authfixture160"
         if (arguments?.getString("suite") == "focused160") {
@@ -389,7 +391,7 @@ class BindingInstrumentation : HostInstrumentation() {
             }
             if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
-            if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this)); finish(Activity.RESULT_OK, result); return }
+            if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this, walletActionsOnly)); finish(Activity.RESULT_OK, result); return }
             walletPersistenceArgs?.let { args ->
                 result.putString("result", checkWalletPersistenceU3(this, args))
                 finish(Activity.RESULT_OK, result)

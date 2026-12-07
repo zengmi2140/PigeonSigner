@@ -1,10 +1,14 @@
 package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -87,6 +98,8 @@ internal fun WalletDetail(
     onCompletePolicy: (java.util.UUID, String) -> Unit = { _, _ -> },
     onReusePolicy: (java.util.UUID, String) -> Unit = { _, _ -> },
     onClearProfileEditError: () -> Unit = {},
+    openingCardBounds: Rect? = null,
+    onCardOpened: () -> Unit = {},
 ) {
     val wallet = remember(profile.account) { runCatching { PublicWallet.restore(profile.account) }.getOrNull() }
     DisposableEffect(wallet) { onDispose { wallet?.close() } }
@@ -225,10 +238,48 @@ internal fun WalletDetail(
                         if (profile.pendingMultisig) showUnconfiguredMultisigRisk = true else onSign(profile)
                     }
                 }) {
-                    WalletProfileCardFace(profile, signerLabel, Modifier.fillMaxWidth())
+                    BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f)) {
+                        var target by remember { mutableStateOf<Rect?>(null) }
+                        val progress = remember(openingCardBounds) { Animatable(0f) }
+                        LaunchedEffect(openingCardBounds, target) {
+                            if (openingCardBounds != null && target != null) {
+                                progress.animateTo(1f, tween(360))
+                                onCardOpened()
+                            }
+                        }
+                        WalletProfileCardFace(
+                            profile,
+                            signerLabel,
+                            Modifier.fillMaxWidth()
+                                .height(walletFaceHeight(maxWidth, LocalDensity.current.fontScale))
+                                .onGloballyPositioned { coordinates ->
+                                    val origin = coordinates.positionInRoot()
+                                    val bounds = Rect(
+                                        origin.x, origin.y,
+                                        origin.x + coordinates.size.width, origin.y + coordinates.size.height,
+                                    )
+                                    if (target == null) target = bounds
+                                }
+                                .graphicsLayer {
+                                    if (openingCardBounds != null) {
+                                        val destination = target
+                                        if (destination == null) {
+                                            alpha = 0f
+                                        } else {
+                                            val remaining = 1f - progress.value
+                                            transformOrigin = TransformOrigin(0f, 0f)
+                                            translationX = (openingCardBounds.left - destination.left) * remaining
+                                            translationY = (openingCardBounds.top - destination.top) * remaining
+                                            scaleX = 1f + (openingCardBounds.width / destination.width - 1f) * remaining
+                                            scaleY = 1f + (openingCardBounds.height / destination.height - 1f) * remaining
+                                        }
+                                    }
+                                },
+                        )
+                    }
                     editError?.let { HintCard(it, kind = HintKind.DANGER) }
                     if (wallet == null) HintCard("无法加载钱包，请返回后重试。", kind = HintKind.DANGER)
-                    SubtleCard {
+                    SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                         if (profile.pendingMultisig) {
                             ListRow(
                                 IconKind.QR,
@@ -237,7 +288,7 @@ internal fun WalletDetail(
                                 enabled = export != null,
                             ) { page = DetailPage.ACCOUNT_QR }
                             Hairline(46.dp)
-                            WalletDetailActionRow(
+                            ListRow(
                                 icon = IconKind.SETTINGS,
                                 title = "导入多签配置",
                                 subtitle = "扫描观察钱包导出的 BSMS / 描述符",
@@ -246,7 +297,7 @@ internal fun WalletDetail(
                                 onClick = { startPolicyScan(PolicyScanPurpose.COMPLETE, DetailPage.OVERVIEW) },
                             )
                             Hairline(46.dp)
-                            WalletDetailActionRow(
+                            ListRow(
                                 icon = IconKind.LIST,
                                 title = "收款地址",
                                 subtitle = "导入多签配置后可查看与核验",
@@ -265,8 +316,9 @@ internal fun WalletDetail(
                             Hairline(46.dp)
                             ListRow(
                                 IconKind.QR,
-                                "导出账户",
-                                "出示二维码连接观察钱包",
+                                if (profile.kind == WalletProfileKind.MultiSig) "导出多签公钥" else "导出账户",
+                                if (profile.kind == WalletProfileKind.MultiSig)
+                                    "出示纯公钥二维码，或再建独立多签钱包" else "出示二维码连接观察钱包",
                                 enabled = export != null,
                             ) { page = DetailPage.ACCOUNT_QR }
                             if (profile.kind == WalletProfileKind.MultiSig) {
@@ -572,45 +624,6 @@ internal fun WalletDetail(
                     onDismiss = { managementProfile = null },
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun WalletDetailActionRow(
-    icon: IconKind,
-    title: String,
-    subtitle: String,
-    trailingText: String? = null,
-    trailingBadge: String? = null,
-    dimmed: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(IconWellBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, if (!dimmed && enabled) DeepInk else TextTertiary, size = 18.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = AppText.BodyStrong, color = if (!dimmed && enabled) DeepInk else TextSecondary)
-            Text(subtitle, style = AppText.Secondary, color = TextSecondary)
-        }
-        when {
-            trailingBadge != null -> StatusBadge(
-                trailingBadge,
-                color = SignetOchre,
-                backgroundColor = SignetBg,
-                borderColor = WarningBorder,
-            )
-            trailingText != null -> Text(trailingText, style = AppText.Secondary, color = TextSecondary)
         }
     }
 }

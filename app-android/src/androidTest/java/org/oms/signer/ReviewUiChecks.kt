@@ -41,7 +41,7 @@ fun checkReviewUi(test: Instrumentation) {
                     ui.seek("对外付款合计（不含手续费）")
                     ui.seek("申报矿工费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB")
                     ui.click("关于未核验手续费")
-                    ui.seek("交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。")
+                    ui.seek("交易缺少完整前序交易，本机只能显示观察钱包申报的矿工费。请核对费用，勿对同一笔交易重复签名。如需每次核验，可在「设置」开启「严格手续费核验」。")
                     ui.click("关于未核验手续费")
                 }
                 if (review.lockTime != 0u) ui.seek("时间锁 (nLockTime)：${review.lockTime}")
@@ -79,7 +79,7 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.onScreen(destination.address)
                             check(confirmationEnabled() == beforeDetail) { "address panel changed the confirmation gate" }
                         }
-                        is PaymentDestination.Data -> ui.seek("附加数据（OP_RETURN 十六进制）")
+                        is PaymentDestination.Data -> ui.seek("附加数据（OP_RETURN）")
                     }
                 }
                 for (change in review.change) {

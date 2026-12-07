@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,7 +62,10 @@ import org.oms.signer.session.validWalletName
 internal fun fullNetworkName(network: AppNetwork): String =
     if (network == AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网"
 
-/** Shared P07/P08 wallet face. Keep its default height and visible fields identical in both views. */
+internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Float): androidx.compose.ui.unit.Dp =
+    maxOf(width / 1.72f, 148.dp + 64.dp * (fontScale - 1f).coerceAtLeast(0f))
+
+/** Shared P07/P08 wallet face. Keep its visible fields identical in both views. */
 @Composable internal fun WalletProfileCardFace(
     profile: WalletProfile,
     signerLabel: String,
@@ -75,11 +79,11 @@ internal fun fullNetworkName(network: AppNetwork): String =
     CardFace(
         finish = finish,
         model = profile.signerBinding.cardModel,
-        modifier = modifier.heightIn(min = 188.dp).then(clickModifier),
+        modifier = modifier.then(clickModifier),
         overlapsCardBehind = overlapsCardBehind,
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 188.dp).padding(horizontal = 15.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -261,9 +265,11 @@ private fun walletProfileAddressType(profile: WalletProfile): String = when (pro
 ) {
     val chainNum = if (chain == AddressChain.RECEIVE) 0 else 1
     Sheet(onDismiss = onDismiss) {
-        Title("${if (chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 $index", center = true)
+        val isChange = chain == AddressChain.CHANGE
+        Title("${if (isChange) "找零" else "收款"}地址 · 索引 $index", center = true)
         if (visible) {
-            QrFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            val frame = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            QrFrame(if (isChange) frame.border(2.dp, WarningBorder, AppShape.Inset) else frame) {
                 QrPlayer(
                     "address", null, address, 30, false, onFrame = {}, onFailure = {},
                     description = "地址二维码", height = minOf(220.dp, qrSize()),
@@ -325,7 +331,11 @@ internal fun classifyAddressResult(
             val found = match ?: return
             HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
             Title("地址属于本钱包", center = true)
-            Sub("这是本钱包的收款地址，可以放心用于收款。", center = true)
+            Sub(
+                if (found.chain == AddressChain.CHANGE) "这是本钱包的找零地址。"
+                else "这是本钱包的收款地址。",
+                center = true,
+            )
             Spacer(Modifier.height(6.dp))
             AddressMatchCard(
                 match = found,
@@ -337,7 +347,10 @@ internal fun classifyAddressResult(
             if (detectedNetworkHint != null && detectedNetworkHint != expectedNetwork) {
                 HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
                 Title("地址所属网络与当前不符", center = true)
-                Sub("该地址属于${fullNetworkName(detectedNetworkHint)}，与当前钱包的${networkLabel}不一致。", center = true)
+                Sub(
+                    "扫描到的是「${fullNetworkName(detectedNetworkHint)}」地址，而当前钱包处于「$networkLabel」。请检查观察钱包的网络，或在首页「设置」中切换网络后重新扫描。",
+                    center = true,
+                )
                 Spacer(Modifier.height(6.dp))
                 SubtleCard(spacing = 0.dp) {
                     KeyValue("当前网络", networkLabel, mono = false)
@@ -562,7 +575,7 @@ internal fun isLocalCosigner(
     }
 }
 
-private enum class WalletManagementStage { MENU, RENAME, REMOVE }
+internal enum class WalletManagementStage { MENU, RENAME, REMOVE }
 
 /** Shared S03 menu and its rename/remove confirmations for the wallet list and P08. */
 @Composable internal fun WalletManagementSheets(
@@ -572,16 +585,17 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
     onRename: (java.util.UUID, String) -> Unit,
     onRemove: (java.util.UUID) -> Unit,
     onDismiss: () -> Unit,
+    initialStage: WalletManagementStage = WalletManagementStage.MENU,
 ) {
-    var stage by remember(profile.profileId) { mutableStateOf(WalletManagementStage.MENU) }
+    var stage by remember(profile.profileId, initialStage) { mutableStateOf(initialStage) }
     var renameInput by remember(profile.profileId) { mutableStateOf(profile.name) }
     when (stage) {
         WalletManagementStage.MENU -> Sheet(onDismiss = onDismiss) {
             Title(profile.name, center = true)
             val fingerprint = profile.account.masterFingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")
             Sub("$fingerprint · $signerLabel", center = true)
-            SubtleCard(spacing = 0.dp) {
-                WalletManagementActionRow(
+            SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                ListRow(
                     icon = IconKind.EDIT,
                     title = "重命名",
                     subtitle = "修改本机上的钱包名称",
@@ -591,7 +605,7 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
                     stage = WalletManagementStage.RENAME
                 }
                 Hairline(46.dp)
-                WalletManagementActionRow(
+                ListRow(
                     icon = IconKind.TRASH,
                     title = "移除",
                     subtitle = "仅从本机移除钱包记录，不影响卡内密钥",
@@ -633,36 +647,6 @@ private enum class WalletManagementStage { MENU, RENAME, REMOVE }
             }
             Quiet("取消", onClick = onDismiss)
         }
-    }
-}
-
-@Composable
-private fun WalletManagementActionRow(
-    icon: IconKind,
-    title: String,
-    subtitle: String,
-    danger: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val foreground = if (danger) DangerFg else DeepInk
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(35.dp).clip(AppShape.Small).background(if (danger) DangerBg else IconWellBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, if (danger) DangerFg else DeepInk, size = 18.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = AppText.BodyStrong, color = if (enabled) foreground else TextSecondary)
-            Text(subtitle, style = AppText.Secondary, color = TextSecondary)
-        }
-        Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
     }
 }
 
@@ -738,6 +722,7 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
 }
 
 @Composable internal fun AccountExportContent(data: AccountExportView, visible: Boolean) {
+    val isMultisig = data.accountType.isMultisig
     var mode by remember(data) {
         mutableStateOf(defaultAccountExportMode(data.accountType))
     }
@@ -745,7 +730,6 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     var interval by remember(data) { mutableStateOf(200L) }
     var paused by remember(data) { mutableStateOf(false) }
     var failed by remember(data) { mutableStateOf(false) }
-    var showQrControls by remember(data) { mutableStateOf(false) }
     var showFallbackControls by remember(data) { mutableStateOf(false) }
     var frameCurrent by remember(data, mode, density) { mutableIntStateOf(1) }
     var frameTotal by remember(data, mode, density) { mutableIntStateOf(1) }
@@ -759,7 +743,13 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val height = minOf(204.dp, qrSize(280.dp * LocalDensity.current.fontScale))
         Sub(
-            if (data.accountType.isMultisig) "请用观察钱包扫描二维码加入多签" else "请用观察钱包扫描二维码导入账户",
+            when (mode) {
+                AccountExportMode.TEXT -> "单张静态文本二维码，适合对焦较慢的摄像头"
+                AccountExportMode.UR_HDKEY -> if (isMultisig) "请用观察钱包扫描二维码，添加共同签名者"
+                    else "仅含扩展公钥，适用于纯公钥导入场景"
+                AccountExportMode.UR_ACCOUNT -> if (isMultisig) "完整账户格式，备用于部分兼容观察钱包"
+                    else "请用观察钱包扫描二维码导入账户"
+            },
             center = true,
         )
         if (failed) {
@@ -825,45 +815,35 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
             }
             if (showFallbackControls) {
                 Text("导出格式", style = AppText.Caption, color = TextTertiary)
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Chip("Crypto-Account", selected = mode == AccountExportMode.UR_ACCOUNT) {
+                    Chip(if (isMultisig) "Crypto-Account" else "Crypto-Account（默认）", selected = mode == AccountExportMode.UR_ACCOUNT) {
                         mode = AccountExportMode.UR_ACCOUNT
                         paused = false
                         failed = false
                     }
-                    Chip("Crypto-HDKey", selected = mode == AccountExportMode.UR_HDKEY) {
+                    Chip(if (isMultisig) "Crypto-HDKey（默认）" else "纯公钥 HDKey", selected = mode == AccountExportMode.UR_HDKEY) {
                         mode = AccountExportMode.UR_HDKEY
                         paused = false
                         failed = false
                     }
-                    Chip("静态文本码", selected = mode == AccountExportMode.TEXT) {
+                    Chip("单张文本码", selected = mode == AccountExportMode.TEXT) {
                         mode = AccountExportMode.TEXT
                         paused = false
                         failed = false
                     }
                 }
                 if (mode != AccountExportMode.TEXT) {
-                    TextButton(onClick = { showQrControls = !showQrControls }) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                if (showQrControls) "收起二维码调节" else "调节二维码密度与速度",
-                                style = AppText.Secondary,
-                                color = TextSecondary,
-                            )
-                            DisclosureChevron(showQrControls)
-                        }
-                    }
-                    if (showQrControls) {
-                        QrControls(
-                            density, paused, interval,
-                            onDensity = { density = it; failed = false },
-                            onPause = { paused = !paused },
-                            onInterval = { interval = if (interval == 200L) 500L else 200L },
-                        )
-                    }
+                    Text("动态码密度与速度", style = AppText.Caption, color = TextTertiary)
+                    QrControls(
+                        density, paused, interval,
+                        onDensity = { density = it; failed = false },
+                        onPause = { paused = !paused },
+                        onInterval = { interval = if (interval == 200L) 500L else 200L },
+                    )
                 }
             }
         }

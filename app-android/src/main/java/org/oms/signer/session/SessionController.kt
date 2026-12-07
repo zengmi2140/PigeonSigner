@@ -507,7 +507,7 @@ class SessionController(
     fun scanCameraRunning(running: Boolean) = scanCameraRunningImpl(running)
     fun scanFailed(message: String) = scanFailedImpl(message)
     fun publicScanResult(result: org.oms.signer.camera.PublicScanResult) = publicScanResultImpl(result)
-    fun showTransactionAddress(address: String) = showTransactionAddressImpl(address)
+    fun showTransactionAddress(address: String, isChange: Boolean = false) = showTransactionAddressImpl(address, isChange)
     fun returnToReview() = returnToReviewImpl()
     fun discardTransaction() = discardTransactionImpl()
 

@@ -9,35 +9,6 @@ import org.oms.signer.card.NfcAvailability
  * Copy baseline for Satochip v0.16 zero-PIN probe vs v0.12 fallback.
  */
 
-private val FIRST_TAP_DETAILS_012 = listOf(
-    "本会话首次贴卡时，该型号卡片需要先验证 PIN 才能读取卡片身份信息，因此首次 PIN 会在尚未确认对端身份的通道中发送。",
-    "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN。",
-    "PIN 验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
-    "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片身份信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
-)
-
-private val FIRST_TAP_DETAILS_016 = listOf(
-    "第 1 步已在不发送 PIN 的情况下核对了卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN。",
-    "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），当前也不验证出厂 CA 证书；请结合本机保存记录或钱包指纹核对卡片，每次签名均由手机独立验签把关。",
-)
-
-private const val FIRST_TAP_SUMMARY_012 = "首次输入 PIN 前卡片身份信息尚未验证，请在安全私密环境中操作。"
-private const val FIRST_TAP_SUMMARY_016 = "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
-
-private val LOCKED_TAP_DETAILS = listOf(
-    "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN。",
-    "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包指纹与账户信息。",
-)
-
-private const val SWITCH_ACCOUNT_DETAIL = "切换账户会清空上一笔未完成的交易缓存；重新贴卡确认新账户无误后才会切换。"
-
-private const val SIGNING_DETAIL =
-    "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。"
-
-private const val LOCKED_TAP_SUMMARY = "贴卡时会自动核对是否为本次使用的同一张卡"
-
 private const val SESSION_LABEL_012 = "Satochip 0.12"
 
 private const val SESSION_LABEL_016 = "Satochip 0.16"
@@ -65,23 +36,6 @@ fun main() {
         }
         check(!supportsPinFirstTap(model, info.copy(pinBeforeIdentity = false))) {
             "Identity-first rules must not enter the PIN-first flow"
-        }
-        val expectedDetails = if (model == CardModel.SATOCHIP_V0_12) FIRST_TAP_DETAILS_012 else FIRST_TAP_DETAILS_016
-        val expectedSummary = if (model == CardModel.SATOCHIP_V0_12) FIRST_TAP_SUMMARY_012 else FIRST_TAP_SUMMARY_016
-        check(cardFirstTapDetails(model) == expectedDetails) { "$model first-tap details" }
-        check(cardFirstTapSummary(model) == expectedSummary) { "$model first-tap summary" }
-        check(cardLockedTapDetails(model, accountChange = false, signing = false) == LOCKED_TAP_DETAILS) {
-            "$model locked-tap details"
-        }
-        check(cardLockedTapDetails(model, accountChange = true, signing = true) == LOCKED_TAP_DETAILS + SWITCH_ACCOUNT_DETAIL) {
-            "$model account-switch detail"
-        }
-        check(cardLockedTapDetails(model, accountChange = false, signing = true) == LOCKED_TAP_DETAILS + SIGNING_DETAIL) {
-            "$model signing detail"
-        }
-        check(cardLockedTapSummary(model) == LOCKED_TAP_SUMMARY) { "$model locked-tap summary" }
-        check(cardTrustDisclosure(model) == if (model == CardModel.SATOCHIP_V0_12) FIRST_TAP_DETAILS_012.subList(3, 5) else FIRST_TAP_DETAILS_016.subList(1, 3)) {
-            "$model trust disclosure"
         }
         check(cardSessionLabel(model) == if (model == CardModel.SATOCHIP_V0_12) SESSION_LABEL_012 else SESSION_LABEL_016) {
             "$model session label"
@@ -138,7 +92,7 @@ fun main() {
     check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("我的卡片"))
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("卡片身份信息"))
     check(satochipIdentityMessage(SatochipIdentityStatus.MISMATCH).contains("卡片身份信息"))
-    check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点击输错的单词即可直接修改"))
+    check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点按单词即可修改"))
 
     val forbiddenTerms = listOf(
         "PIN 码", "常用钱包", "结束会话", "您", "Authentikey", "识别指纹", "返回卡片操作", "签名介质",
@@ -154,10 +108,6 @@ fun main() {
             }
         }
         for (model in CardModel.entries) {
-            addAll(cardFirstTapDetails(model))
-            add(cardFirstTapSummary(model))
-            addAll(cardLockedTapDetails(model, accountChange = true, signing = true))
-            add(cardLockedTapSummary(model))
             addAll(cardTrustDisclosure(model))
             add(cardAppletUnavailableMessage(model))
             add(cardModeUnavailableMessage(model))

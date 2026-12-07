@@ -87,7 +87,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         ui.click("继续")
         ui.await { host.state.value.cardInit?.notice != null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
-        ui.seek("助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。")
+        ui.seek("助记词校验未通过。请对照纸质备份检查词和顺序，点按单词即可修改。")
         ui.click("第 12 词，已输入，点按修改")
         ui.await { host.state.value.cardInit?.editingPosition == 11 }
         for (letter in "abou") ui.click("字母 $letter")

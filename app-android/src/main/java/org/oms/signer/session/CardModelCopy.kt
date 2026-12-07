@@ -18,46 +18,6 @@ internal fun satochipIdentityMessage(status: SatochipIdentityStatus): String = w
     SatochipIdentityStatus.MISMATCH -> "卡片身份信息与本机保存或预期记录不符，未发送 PIN。"
 }
 
-internal fun cardFirstTapDetails(model: CardModel): List<String> = when (model) {
-    CardModel.SATOCHIP_V0_12 -> listOf(
-        "本会话首次贴卡时，该型号卡片需要先验证 PIN 才能读取卡片身份信息，因此首次 PIN 会在尚未确认对端身份的通道中发送。",
-        "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN。",
-        "PIN 验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
-    ) + cardTrustDisclosure(model)
-    CardModel.SATOCHIP_V0_16 -> listOf(
-        "第 1 步已在不发送 PIN 的情况下核对了卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN。",
-    ) + cardTrustDisclosure(model)
-    CardModel.KEYCARD4 -> listOf(
-        "第 1 步已核验卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，确认无误后才发送 PIN。",
-        "卡片保管私钥，手机负责展示交易明细并在签名前后独立核验。",
-    )
-}
-
-internal fun cardFirstTapSummary(model: CardModel): String = when (model) {
-    CardModel.SATOCHIP_V0_12 ->
-        "首次输入 PIN 前卡片身份信息尚未验证，请在安全私密环境中操作。"
-    CardModel.SATOCHIP_V0_16 -> "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
-    CardModel.KEYCARD4 -> "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
-}
-
-internal fun cardLockedTapDetails(model: CardModel, accountChange: Boolean, signing: Boolean): List<String> = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> listOfNotNull(
-        "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN。",
-        "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包指纹与账户信息。",
-        if (accountChange) "切换账户会清空上一笔未完成的交易缓存；重新贴卡确认新账户无误后才会切换。"
-        else if (signing) "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。" else null,
-    )
-    CardModel.KEYCARD4 -> listOf(
-        "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张 Keycard；若换卡或核验失败，绝不发送 PIN。",
-        "卡片身份信息与钱包指纹会分别核对，确保实体卡与钱包账户都一致。",
-    )
-}
-
-internal fun cardLockedTapSummary(model: CardModel): String = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> "贴卡时会自动核对是否为本次使用的同一张卡"
-    CardModel.KEYCARD4 -> "贴卡时会自动核对是否为本次使用的同一张 Keycard"
-}
-
 internal fun cardTrustDisclosure(model: CardModel): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12 -> listOf(
         "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",

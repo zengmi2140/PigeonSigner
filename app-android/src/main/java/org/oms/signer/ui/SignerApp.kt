@@ -491,7 +491,7 @@ internal fun SignerApp(
                                         ReviewScreen(state, session)
                                     }
                                     if (state.page == HostPage.ADDRESS_DETAIL) state.transaction.detailAddress?.let {
-                                        AddressDetailScreen(it, session::returnToReview)
+                                        AddressDetailScreen(it, state.transaction.detailAddressIsChange, session::returnToReview)
                                     }
                                 }
                                 HostPage.SIGNING, HostPage.INTERRUPTED -> SigningScreen(state, session)

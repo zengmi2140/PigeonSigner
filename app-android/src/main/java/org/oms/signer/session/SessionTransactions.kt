@@ -145,6 +145,7 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
                     rejection = result.rejection,
                     reviewConfirmed = false,
                     detailAddress = null,
+                    detailAddressIsChange = false,
                     signProgress = null,
                     signReason = null,
                     signedPsbt = null,
@@ -157,19 +158,21 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
     }
 }
 
-internal fun SessionController.showTransactionAddressImpl(address: String) {
+internal fun SessionController.showTransactionAddressImpl(address: String, isChange: Boolean) {
     checkOwner()
     val review = state.value.transaction.review ?: return
     if (!available() || state.value.page != HostPage.REVIEW) return
-    val permitted = review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address == address } ||
-        review.change.any { it.address == address }
-    if (permitted) updateTransaction(page = HostPage.ADDRESS_DETAIL) { it.copy(detailAddress = address) }
+    val permitted = if (isChange) review.change.any { it.address == address }
+    else review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address == address }
+    if (permitted) updateTransaction(page = HostPage.ADDRESS_DETAIL) {
+        it.copy(detailAddress = address, detailAddressIsChange = isChange)
+    }
 }
 
 internal fun SessionController.returnToReviewImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.ADDRESS_DETAIL) {
-        updateTransaction(page = HostPage.REVIEW) { it.copy(detailAddress = null) }
+        updateTransaction(page = HostPage.REVIEW) { it.copy(detailAddress = null, detailAddressIsChange = false) }
     }
 }
 

@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -335,14 +337,13 @@ private fun Modifier.describe(description: String?): Modifier =
     if (description == null) this else semantics { contentDescription = description }
 
 @Composable internal fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(AppShape.Pill).background(Soft).padding(horizontal = 4.dp)) {
+    Row(Modifier.fillMaxWidth().clip(AppShape.Control).background(Soft)) {
         for ((index, option) in options.withIndex()) {
             val on = index == selected
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clip(AppShape.Pill)
                     .background(if (on) SurfaceWhite else Color.Transparent)
                     .semantics { this.selected = on }
                     .clickable(enabled = enabled && !on, role = Role.Tab) { onSelect(index) },
@@ -553,24 +554,54 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
-@Composable internal fun ListRow(icon: IconKind, title: String, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+@Composable internal fun ListRow(
+    icon: IconKind,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    trailingText: String? = null,
+    trailingBadge: String? = null,
+    dimmed: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val compact = LocalDensity.current.fontScale <= 1.15f
+    val foreground = when {
+        !enabled || dimmed -> TextSecondary
+        danger -> DangerFg
+        else -> DeepInk
+    }
+    val lineCount = if (compact) 1 else Int.MAX_VALUE
+    val rowHeight = if (subtitle == null) 52.dp else 62.dp
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = title }.padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().heightIn(min = rowHeight)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = title }
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(if (enabled) IconWellBg else NeutralBg),
+            Modifier.size(34.dp).clip(AppShape.Small).background(
+                if (danger) DangerBg else if (enabled && !dimmed) IconWellBg else NeutralBg,
+            ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, if (enabled) DeepInk else TextTertiary, size = if (icon == IconKind.PIGEON) 34.dp else 18.dp)
+            Icon(icon, foreground, size = if (icon == IconKind.PIGEON) 34.dp else 18.dp)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
-            subtitle?.let { Text(it, style = AppText.Secondary, color = TextSecondary) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = AppText.BodyStrong, color = foreground, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+            subtitle?.let {
+                Text(it, style = AppText.Caption, color = TextSecondary, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Icon(IconKind.CHEVRON, TextTertiary, size = 18.dp)
+        when {
+            trailingBadge != null -> StatusBadge(
+                trailingBadge, color = SignetOchre, backgroundColor = SignetBg, borderColor = WarningBorder,
+            )
+            trailingText != null -> Text(trailingText, style = AppText.Caption, color = TextSecondary)
+            else -> Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
+        }
     }
 }
 
@@ -735,6 +766,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
     title: String? = null,
     details: List<String> = emptyList(),
     kind: HintKind = HintKind.INFO,
+    detailsLabel: String = "了解详情",
     content: (@Composable () -> Unit)? = null,
 ) {
     val (fg, bg, border) = kind.tone()
@@ -751,7 +783,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
         if (details.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (expanded) "收起详情" else "了解详情", style = AppText.Quiet, color = Color(0xff334155))
+                    Text(if (expanded) "收起详情" else detailsLabel, style = AppText.Quiet, color = Color(0xff334155))
                     DisclosureChevron(expanded)
                 }
             }
@@ -830,7 +862,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                 Title("需要相机权限", center = true)
                 Sub(
                     if (permissionBlocked) "请在应用设置中开启相机权限。"
-                    else "相机只扫描公开二维码，画面不会保存。",
+                    else "相机仅用于扫描观察钱包出示的公开二维码，画面不会保存。",
                     center = true,
                 )
             }

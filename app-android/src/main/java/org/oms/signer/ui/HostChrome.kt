@@ -196,7 +196,7 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
             }
             if (home) {
                 viewToggle?.let {
-                    ChromeButton(if (it.showList) IconKind.LIST else IconKind.DECK,
+                    ChromeButton(if (it.showList) IconKind.HOME_LIST else IconKind.HOME_CARD,
                         if (it.showList) "列表视图" else "卡片视图", !busy, it.onClick)
                 }
                 ChromeButton(IconKind.SETTINGS, "设置", !busy, onInfo)
@@ -223,7 +223,15 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
             Modifier.size(34.dp).background(SurfaceWhite, AppShape.Pill).border(1.dp, Hair, AppShape.Pill),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, if (enabled) DeepInk else DisabledText, size = 19.dp)
+            Icon(
+                icon,
+                if (enabled) DeepInk else DisabledText,
+                size = when (icon) {
+                    IconKind.HOME_LIST -> 15.dp
+                    IconKind.HOME_CARD -> 16.dp
+                    else -> 19.dp
+                },
+            )
         }
     }
 }
@@ -373,7 +381,7 @@ private fun connectionSummary(connectivity: Connectivity): String = listOfNotNul
     Page(spacing = 10.dp, centerBody = true) {
         HeroBadge(IconKind.SPLIT_WINDOW, HintKind.INFO)
         Title("请在前台单窗口使用", center = true)
-        Sub("为防止屏幕内容被遮挡或其他应用窥视，请退出分屏或悬浮小窗，全屏使用本应用。", center = true)
+        Sub("请退出分屏，或关闭、最大化悬浮小窗后继续。", center = true)
     }
 }
 

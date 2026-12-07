@@ -2,6 +2,8 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +44,7 @@ import java.io.DataInputStream
 import java.util.UUID
 
 /** Public fixture only; the actual encrypted registry is covered separately. */
-internal fun checkWalletDetailUi(test: Instrumentation): String {
+internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = false): String {
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui = UiActions(test)
@@ -83,6 +85,10 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
                     profiles.value = profiles.value.map { if (it.profileId == id) it.copy(name = name) else it }
                 },
                 onDeleteProfile = { id -> deleted = id; profiles.value = profiles.value.filterNot { it.profileId == id } },
+                onReorderProfiles = { network, ids ->
+                    check(network == AppNetwork.SIGNET)
+                    profiles.value = ids.map { id -> profiles.value.single { it.profileId == id } }
+                },
                 captureReady = true,
             )
         }
@@ -90,7 +96,40 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.seek("我的钱包")
     if (HomeViewPreference(activity).mode == HomeViewMode.List) ui.click("卡片视图")
     ui.seek("列表视图")
-    check(ui.onScreen("日常钱包").top < ui.onScreen("家庭金库").top)
+    UiSnapshots.capture(test, "home-toggle-deck")
+    ui.click("列表视图")
+    ui.seek("卡片视图")
+    UiSnapshots.capture(test, "home-toggle-list")
+    ui.seek("管理钱包 日常钱包")
+    val menuAtRest = ui.onScreen("管理钱包 日常钱包")
+    val singleHeight = walletRowBounds(ui, single.name).height()
+    val multiHeight = walletRowBounds(ui, multi.name).height()
+    check(kotlin.math.abs(singleHeight - multiHeight) <= 1) { "List row heights: $singleHeight px, $multiHeight px" }
+    swipeWalletLeft(test, ui, single.name)
+    ui.seek("移除")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "修改本机上的钱包名称") == null)
+    UiSnapshots.capture(test, "wallet-list-swipe-actions")
+    ui.click("重命名")
+    ui.seek("重命名钱包")
+    ui.click("取消")
+    ui.await {
+        val root = test.uiAutomation.rootInActiveWindow
+        ui.find(root, "重命名钱包") == null && ui.find(root, "管理钱包 日常钱包") != null &&
+            ui.onScreen("管理钱包 日常钱包") == menuAtRest
+    }
+    swipeWalletLeft(test, ui, single.name)
+    ui.click("移除")
+    ui.seek("移除「日常钱包」？")
+    ui.click("取消")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "移除「日常钱包」？") == null }
+    check(deleted == null)
+    if (actionsOnly) return "PASS: wallet list swipe actions open rename and remove confirmations"
+    dragWallet(test, ui, multi.name, single.name, holdMillis = 340)
+    ui.await { ui.onScreen(multi.name).top < ui.onScreen(single.name).top }
+    ui.click("卡片视图")
+    ui.seek("列表视图")
+    dragWallet(test, ui, single.name, multi.name, holdMillis = 340)
+    ui.await { ui.onScreen(single.name).top < ui.onScreen(multi.name).top }
     UiSnapshots.capture(test, "u1-wallet-deck")
     ui.click("日常钱包")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "钱包详情") != null }
@@ -135,9 +174,9 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-Account 动态码") }
     ui.seek("切换导出格式与速度")
     ui.click("切换导出格式与速度")
-    ui.click("Crypto-HDKey")
+    ui.click("纯公钥 HDKey")
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-HDKey 动态码") }
-    ui.click("静态文本码")
+    ui.click("单张文本码")
     ui.seek("静态文本码")
     UiSnapshots.capture(test, "186-single-account-export")
     ui.click("完成")
@@ -159,6 +198,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     check(HomeViewPreference(activity).mode == HomeViewMode.List)
     ui.click("管理钱包 日常钱包")
     ui.seek("重命名")
+    check(kotlin.math.abs(walletRowBounds(ui, "重命名").height() - walletRowBounds(ui, "移除").height()) <= 1)
     UiSnapshots.capture(test, "u1-wallet-sheet")
     test.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "重命名") == null }
@@ -187,7 +227,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫描并替换多签配置") == null)
     UiSnapshots.capture(test, "186-multisig-policy")
     ui.click("返回")
-    ui.click("导出账户")
+    ui.click("导出多签公钥")
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-HDKey 动态码") }
     ui.seek("再用此公钥新建多签钱包")
     ui.click("再用此公钥新建多签钱包")
@@ -199,7 +239,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.seek("我的钱包")
     checkCosignerReviewFixture(test, activity, 2)
     checkCosignerReviewFixture(test, activity, 5)
-    return "PASS: P08 wallet detail, S03 management, address QR/pagination, P16 export defaults, read-only policy and 2/5 signer review scroll"
+    return "PASS: P08 wallet detail, P07 deck and list reordering, S03 inline actions and management menu, address QR/pagination, P16 export defaults, read-only policy and 2/5 signer review scroll"
 }
 
 /** UI-only display fixture: checks all signer rows and the scroll confirmation gate, not policy parsing. */
@@ -257,4 +297,30 @@ private fun checkCosignerReviewFixture(test: Instrumentation, activity: MainActi
     val finalXpub = "tpub-ui-display-fixture-$signerCount-${"A".repeat(96)}"
     ui.seek(finalXpub)
     check(confirmButton().isEnabled)
+}
+
+private fun walletRowBounds(ui: UiActions, name: String): android.graphics.Rect {
+    var node = ui.seek(name)
+    while (!node.isClickable) node = checkNotNull(node.parent)
+    val bounds = android.graphics.Rect()
+    node.getBoundsInScreen(bounds)
+    return bounds
+}
+
+private fun swipeWalletLeft(test: Instrumentation, ui: UiActions, name: String) {
+    val row = walletRowBounds(ui, name)
+    val y = row.centerY().toFloat()
+    val screenWidth = test.targetContext.resources.displayMetrics.widthPixels
+    val downTime = SystemClock.uptimeMillis()
+    fun send(action: Int, x: Float) {
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+        try { check(test.uiAutomation.injectInputEvent(event, true)) }
+        finally { event.recycle() }
+    }
+    send(MotionEvent.ACTION_DOWN, screenWidth * 0.76f)
+    for (step in 1..6) {
+        SystemClock.sleep(25)
+        send(MotionEvent.ACTION_MOVE, screenWidth * (0.76f - 0.075f * step))
+    }
+    send(MotionEvent.ACTION_UP, screenWidth * 0.31f)
 }

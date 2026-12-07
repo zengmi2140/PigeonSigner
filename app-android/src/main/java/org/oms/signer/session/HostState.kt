@@ -118,6 +118,7 @@ data class CardWalletReference(
     val xpub: String,
     val firstReceiveAddress: String?,
     val unknownIdentity: Boolean = true,
+    val accountType: AccountType? = null,
 )
 
 data class AddressBookUiState(
@@ -134,6 +135,7 @@ data class TransactionUiState(
     val rejection: RejectionView? = null,
     val reviewConfirmed: Boolean = false,
     val detailAddress: String? = null,
+    val detailAddressIsChange: Boolean = false,
     val signProgress: SignProgress? = null,
     val confirmSigningAbandon: Boolean = false,
     val signReason: String? = null,

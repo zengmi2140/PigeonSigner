@@ -1493,7 +1493,7 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
         val notice = checkNotNull(flow.current.notice)
         check(notice.problem == CardInitProblem.BACKUP_MISMATCH)
         val message = cardInitNoticeMessage(notice)
-        check(message.contains("与生成的助记词不一致")) { message }
+        check(message.contains("不一致") && message.contains("本轮输入已清空")) { message }
         check(!message.contains("第 ${count}") && !message.contains("第 4")) { "the notice must not name the word: $message" }
         flow.startDisplay(); host.drain()
         check(flow.current.stage == CardInitStage.SHOW_WORD && flow.current.reviewing &&

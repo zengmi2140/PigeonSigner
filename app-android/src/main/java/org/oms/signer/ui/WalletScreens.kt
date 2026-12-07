@@ -78,10 +78,7 @@ private fun accountTypeHint(kind: AccountType, network: AppNetwork): String = wh
     AccountType.P2TR -> "${if (network == AppNetwork.BITCOIN) "bc1p" else "tb1p"} 开头，新一代格式，多输入核验更强"
     AccountType.P2SH_P2WPKH -> "${if (network == AppNetwork.BITCOIN) "3" else "2"} 开头，兼容早期观察钱包"
     AccountType.P2PKH -> "${if (network == AppNetwork.BITCOIN) "1" else "m/n"} 开头，仅在旧钱包要求时使用"
-    AccountType.P2WSH -> {
-        val coinType = if (network == AppNetwork.BITCOIN) 0 else 1
-        "${if (network == AppNetwork.BITCOIN) "bc1q" else "tb1q"} 开头，主流多签格式（m/48h/${coinType}h）"
-    }
+    AccountType.P2WSH -> "${if (network == AppNetwork.BITCOIN) "bc1q" else "tb1q"} 开头，主流多签格式"
     AccountType.P2SH_P2WSH -> "${if (network == AppNetwork.BITCOIN) "3" else "2"} 开头，兼容嵌套隔离见证多签"
     AccountType.P2SH_MULTISIG -> "早期传统多签格式（m/45h）"
 }
@@ -295,7 +292,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 ListRow(
                     IconKind.CARD,
                     "保存到我的钱包",
-                    if (policyRequired) "先保存待配置钱包，下次免贴卡继续导入配置" else "保存后，下次无需贴卡即可审核交易",
+                    if (policyRequired) "先保存待配置钱包，下次免贴卡继续" else "保存后，下次无需贴卡即可审核交易",
                     enabled = !state.busy,
                     onClick = session::saveTemporaryCardToMyWallets,
                 )
@@ -327,7 +324,9 @@ private fun spacedFingerprint(value: String): String =
 @Composable internal fun AccountScreen(state: HostState, onApply: (UInt, AccountType) -> Unit) {
     val wallet = state.wallet
     val firstSelection = state.accountSelection != null
-    val types = state.accountSelection?.types ?: wallet?.accountTypes ?: return
+    val supportedTypes = state.accountSelection?.types ?: wallet?.accountTypes ?: return
+    val types = if (firstSelection) supportedTypes.filter { !it.isMultisig || it == AccountType.P2WSH }
+    else supportedTypes
     val network = wallet?.network ?: state.homeNetwork
     val fixed = state.accountSelection?.fixedAccount
     val initialAccount = fixed ?: wallet?.account ?: 0u

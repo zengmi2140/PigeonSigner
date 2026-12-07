@@ -228,7 +228,7 @@ private fun CardFamilyChoice(
                 ) { session.waitForCardIdentify() }
             }
             if (view.notice != null) {
-                Quiet("手动选择卡型 / 版本", enabled = !state.busy) { session.showCardVersionFallback() }
+                Quiet("手动选择卡片型号", enabled = !state.busy) { session.showCardVersionFallback() }
             }
             Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
         } else {
@@ -280,7 +280,7 @@ private fun CardFamilyChoice(
         }
     }) {
         SubtleCard(spacing = 0.dp) {
-            CardToolRow(
+            ListRow(
                 title = "我的卡片",
                 subtitle = "查看、改名、修改 PIN / PUK 解锁或移除卡片",
                 icon = IconKind.CARD,
@@ -288,7 +288,7 @@ private fun CardFamilyChoice(
                 onClick = session::showKeycardRegistry,
             )
             Hairline(46.dp)
-            CardToolRow(
+            ListRow(
                 title = "初始化新卡",
                 subtitle = "贴卡识别，设置身份、PIN 并写入钱包",
                 icon = IconKind.SEED,
@@ -303,7 +303,7 @@ private fun CardFamilyChoice(
             )
         }
         SubtleCard(spacing = 0.dp) {
-            CardToolRow(
+            ListRow(
                 title = "重置卡片",
                 subtitle = "清空卡内钱包与 PIN，恢复未设置状态",
                 icon = IconKind.RESET,
@@ -321,38 +321,6 @@ private fun CardFamilyChoice(
     }
     nfcGuide?.let { availability ->
         NfcGuideSheet(availability, openNfcSettings) { nfcGuide = null }
-    }
-}
-
-@Composable private fun CardToolRow(
-    title: String,
-    subtitle: String,
-    icon: IconKind,
-    enabled: Boolean,
-    danger: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 66.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "$title，$subtitle" }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(if (danger) DangerBg else IconWellBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, if (danger) DangerFg else if (enabled) DeepInk else TextSecondary, size = 18.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = AppText.BodyStrong, color = if (danger) DangerFg else if (enabled) DeepInk else TextSecondary)
-            Text(subtitle, style = AppText.Secondary, color = TextSecondary)
-        }
-        Icon(IconKind.CHEVRON, TextSecondary, size = 16.dp)
     }
 }
 

@@ -147,7 +147,7 @@ internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boo
             Sheet(onDismiss = session::keepSigning) {
                 Title("放弃这笔未签完的交易？", center = true)
                 Sub(
-                    if (interrupted) "将丢弃当前交易审核与已生成的部分签名。"
+                    if (interrupted) "将丢弃当前交易审核与已生成的部分签名，不会改变卡片内的钱包。"
                     else "将结束本次会话，清除当前交易审核与已生成的部分签名。",
                     center = true,
                 )

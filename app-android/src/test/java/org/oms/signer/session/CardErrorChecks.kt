@@ -67,7 +67,7 @@ fun main() {
     check(cardSigningPrompt(resume = false, sessionPin = false).contains("输入 PIN"))
     check(!cardSigningPrompt(resume = true, sessionPin = false).contains("无需"))
 
-    check(hostErrorTitle(HostError.CARD_CHANNEL_FAILED) == "卡片连接中断")
+    check(hostErrorTitle(HostError.CARD_CHANNEL_FAILED) == "卡片连接已中断")
     check(hostErrorTitle(HostError.CARD_PIN_REJECTED) == "PIN 不正确")
     check(hostErrorTitle(HostError.CARD_UNINITIALIZED) == "卡片尚未初始化")
     check(hostErrorTitle(HostError.CARD_WALLET_MISMATCH) == "卡片与当前钱包不符")

@@ -285,9 +285,9 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
         if (state.transaction.unverifiedMultisigScan) {
             SubtleCard {
                 ReviewNotice(
-                    "有限验证：尚未导入多签配置。所有输出均按对外付款展示，请逐一核对。",
+                    "有限验证：尚未导入多签配置，本机无法确认哪笔是找零。所有输出均按对外付款展示，请逐一核对。",
                     "为什么无法自动识别找零？",
-                    "导入观察钱包的完整多签配置后，才能按本钱包的描述符核对找零。",
+                    "多签地址需要全部共同签名者的公钥。在钱包详情导入完整配置后，才能核对输入和找零。",
                 )
             }
         } else if (review.multisigThreshold != null) {
@@ -329,8 +329,8 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                         ) { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
-                        Tiny("附加数据（OP_RETURN 十六进制）")
-                        Tiny("金额为 0 sats。数据上链后公开且无法撤回。")
+                        Tiny("附加数据（OP_RETURN）")
+                        Tiny("金额为 0，不会转走比特币。数据上链后公开且无法撤回。若普通转账出现附加数据，请核对来源。")
                         Text(
                             destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
                             fontFamily = FontFamily.Monospace,
@@ -366,7 +366,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 CheckLink(
                     description = "逐字符核对找零输出 ${change.output}",
                     color = OfflineGreen,
-                ) { session.showTransactionAddress(change.address) }
+                ) { session.showTransactionAddress(change.address, isChange = true) }
             }
         }
     }
@@ -425,7 +425,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 headline = "手续费未核验 · 请勿重复签名",
                 message = warning,
                 question = "关于未核验手续费",
-                detail = "交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。",
+                detail = "交易缺少完整前序交易，本机只能显示观察钱包申报的矿工费。请核对费用，勿对同一笔交易重复签名。如需每次核验，可在「设置」开启「严格手续费核验」。",
             )
         }
     }
@@ -641,12 +641,11 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     }
 }
 
-@Composable fun AddressDetailScreen(address: String, onBack: () -> Unit) {
+@Composable fun AddressDetailScreen(address: String, isChange: Boolean, onBack: () -> Unit) {
     var expanded by remember(address) { mutableStateOf(false) }
     Sheet(onDismiss = onBack) {
-        Title("核对完整地址", center = true)
+        Title(if (isChange) "核对找零完整地址" else "核对完整地址", center = true)
         GroupedAddress(address, size = 16.sp, center = true)
-        Sub("依次与观察钱包核对全部字符。", center = true)
         TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "收起逐字符视图" else "展开逐字符视图", style = AppText.Secondary, color = DeepInk)
         }

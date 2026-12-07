@@ -130,7 +130,7 @@ import org.oms.signer.session.normalizeCardLabel
                     HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
                 }
                 Title("还没有记住任何卡片", center = true)
-                Sub("在「添加钱包」保存钱包或「初始化新卡」完成后，实体卡记录会自动保存在这里。", center = true)
+                Sub("在初始化新卡或保存钱包时会自动记录卡片身份。", center = true)
             }
         } else {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -323,7 +323,7 @@ import org.oms.signer.session.normalizeCardLabel
                 renaming = false
             }
         } else if (deleting) {
-            HintCard("移除只影响这台手机，不会修改卡片。", kind = HintKind.WARNING)
+            HintCard("移除仅删除本机卡片记录，不会修改硬件卡内的数据。", kind = HintKind.WARNING)
             DangerPrimary("从本机移除", enabled = !state.busy) {
                 deleting = false
                 session.deleteKeycardRecord()
@@ -331,7 +331,7 @@ import org.oms.signer.session.normalizeCardLabel
             Quiet("取消移除") { deleting = false }
         } else {
             SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                RegistryActionRow(
+                ListRow(
                     title = "修改卡片名称",
                     icon = IconKind.EDIT,
                     enabled = !state.busy,
@@ -341,7 +341,7 @@ import org.oms.signer.session.normalizeCardLabel
                     },
                 )
                 Hairline(46.dp)
-                RegistryActionRow(
+                ListRow(
                     title = "修改 PIN / PUK 解锁",
                     icon = IconKind.KEY,
                     enabled = !state.busy,
@@ -359,7 +359,7 @@ import org.oms.signer.session.normalizeCardLabel
                     },
                 )
                 Hairline(46.dp)
-                RegistryActionRow(
+                ListRow(
                     title = "从本机移除",
                     icon = IconKind.TRASH,
                     enabled = !state.busy,
@@ -372,7 +372,7 @@ import org.oms.signer.session.normalizeCardLabel
                 )
             }
             SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                RegistryActionRow(
+                ListRow(
                     title = "重置卡片",
                     icon = IconKind.RESET,
                     danger = true,
@@ -447,39 +447,6 @@ import org.oms.signer.session.normalizeCardLabel
                 backgroundColor = if (wallet.network == AppNetwork.SIGNET) SignetBg else NeutralBg,
             )
         }
-        Icon(IconKind.CHEVRON, TextSecondary, size = 16.dp)
-    }
-}
-
-@Composable private fun RegistryActionRow(
-    title: String,
-    icon: IconKind,
-    enabled: Boolean,
-    danger: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = title }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(if (danger) DangerBg else IconWellBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, if (danger) DangerFg else if (enabled) DeepInk else TextSecondary, size = 18.dp)
-        }
-        Text(
-            title,
-            Modifier.weight(1f),
-            style = AppText.BodyStrong,
-            color = if (danger) DangerFg else if (enabled) DeepInk else TextSecondary,
-        )
         Icon(IconKind.CHEVRON, TextSecondary, size = 16.dp)
     }
 }

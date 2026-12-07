@@ -32,7 +32,8 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     val types = java.util.Arrays.asList(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
     val wallet = WalletSnapshot(AccountType.P2WPKH, types, byteArrayOf(1, 2, 3, 4),
         AppNetwork.SIGNET, 0u, "m/84h/1h/0h", "")
-    val state = HostState(page = HostPage.ACCOUNT, accountSelection = AccountSelection(HostPage.CARD_ACTIONS, types))
+    val selectionTypes = types + listOf(AccountType.P2SH_P2WSH, AccountType.P2SH_MULTISIG)
+    val state = HostState(page = HostPage.ACCOUNT, accountSelection = AccountSelection(HostPage.CARD_ACTIONS, selectionTypes))
     UiSnapshots.state(test, activity, state, "card-first-account-product-shell")
     var applied: Pair<UInt, AccountType>? = null
     test.runOnMainSync {
@@ -62,6 +63,9 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     check(applied == (0u to AccountType.P2PKH))
     UiSnapshots.capture(test, "card-first-account-selection")
     ui.click("多签")
+    ui.seek("原生隔离见证 P2WSH")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "嵌套多签 P2SH-P2WSH") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "传统多签 P2SH") == null)
     UiSnapshots.capture(test, "card-multisig-default")
     ui.click("继续")
     check(applied == (0u to AccountType.P2WSH))
@@ -116,20 +120,23 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     }
     renderFingerprint(fingerprintBase)
     ui.seek("收款地址 0")
-    ui.seek("钱包归属尚未核验；请与观察钱包或备份记录对照。")
+    ui.seek("钱包归属尚未核验。请与观察钱包或备份核对。")
+    check(ui.onScreen("73C5 DA0A").top < ui.onScreen("账户 xpub").top)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "请核对下方钱包指纹、派生路径、账户 xpub 与收款地址 0。") == null)
     UiSnapshots.capture(test, "card-first-enrollment-fingerprint-unregistered")
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(matchedRecord = record)))
-    ui.seek("账户已读取，现在可以移开卡片。")
+    ui.seek("账户 xpub")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "a registered card must not show the first receive address on the enrollment review"
     }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包归属尚未核验") == null) {
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包归属尚未核验。请与观察钱包或备份核对。") == null) {
         "a registered card must keep neutral account confirmation copy"
     }
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(
-        walletReference = reference.copy(firstReceiveAddress = null),
+        walletReference = reference.copy(firstReceiveAddress = null, accountType = AccountType.P2WSH),
     )))
-    ui.seek("请核对观察钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
+    ui.seek("原生隔离见证 P2WSH")
+    ui.seek("保存钱包并继续")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "multisig account confirmation must not show a single-signature receive address"
     }

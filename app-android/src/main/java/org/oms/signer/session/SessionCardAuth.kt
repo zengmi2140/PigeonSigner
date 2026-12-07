@@ -128,6 +128,7 @@ internal fun SessionController.readCardTap(
                     candidate.address(AddressChain.RECEIVE, 0u)
                 } else null,
                 unknownIdentity = unknownKeycard,
+                accountType = snapshot.accountType,
             )
             return CardTapResult(candidate, snapshot, identity, identityKey,
                 fingerprintHex(snapshot.fingerprint), null, reference)

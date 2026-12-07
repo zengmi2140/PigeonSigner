@@ -47,7 +47,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     }
     layout.onScreen("账户二维码")
     click("切换导出格式与速度")
-    click("调节二维码密度与速度")
+    layout.seek("动态码密度与速度")
     layout.seek("暂停播放")
     layout.onScreen("低");layout.onScreen("高")
     layout.onScreen("暂停播放");layout.seek("快 · 200 ms")
@@ -78,15 +78,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")
     click("低");click("高");click("中");click("快 · 200 ms");click("慢 · 500 ms")
-    click("静态文本码")
+    click("单张文本码")
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click("Crypto-HDKey")
-    click("Crypto-Account")
+    click("纯公钥 HDKey")
+    click("Crypto-Account（默认）")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
@@ -121,6 +121,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressBook.lookup!=null}
     val found=checkNotNull(state().addressBook.lookup?.match)
     check(found.chain==AddressChain.CHANGE && found.index==2u && found.address==expected.change[2])
+    layout.seek("这是本钱包的找零地址。")
+    check(layout.find(test.uiAutomation.rootInActiveWindow, "这是本钱包的收款地址。") == null)
+    click("返回地址列表")
+    await {state().page==HostPage.ADDRESS}
+    click("扫码核验地址")
+    await {state().page==HostPage.ADDRESS_SCAN}
+    test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address(expected.receive[0]))}
+    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressBook.lookup?.match?.chain == AddressChain.RECEIVE}
+    layout.seek("这是本钱包的收款地址。")
     click("返回地址列表")
     await {state().page==HostPage.ADDRESS}
     click("扫码核验地址")

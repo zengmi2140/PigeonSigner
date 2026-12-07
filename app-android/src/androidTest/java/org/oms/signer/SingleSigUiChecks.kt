@@ -55,7 +55,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     })
     UiSnapshots.capture(test,"issue69-$name-account-ur")
     ui.click("切换导出格式与速度")
-    ui.click("静态文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
+    ui.click("单张文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}

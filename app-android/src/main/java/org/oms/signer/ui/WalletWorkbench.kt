@@ -14,8 +14,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +36,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,11 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -62,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +93,8 @@ import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.validWalletName
 
 private enum class WorkbenchPage { HOME, WALLET }
+
+private data class WalletManagementRequest(val profile: WalletProfile, val stage: WalletManagementStage)
 
 internal fun walletNetworkLabel(network: AppNetwork): String =
     if (network == AppNetwork.BITCOIN) "主网" else "Signet"
@@ -329,13 +335,15 @@ internal fun WalletWorkbench(
     val landing = WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
     var selected by remember { mutableStateOf<UUID?>(null) }
-    var managementProfile by remember { mutableStateOf<WalletProfile?>(null) }
+    var management by remember { mutableStateOf<WalletManagementRequest?>(null) }
+    var openingCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val homeScroll = rememberScrollState()
     var detailChrome by remember { mutableStateOf(WorkbenchChrome("钱包详情", showBack = true)) }
     var nfcGuideTarget by remember { mutableStateOf<NfcAvailability?>(null) }
 
     LaunchedEffect(homeNetwork) {
         selected = null
-        managementProfile = null
+        management = null
         if (page == WorkbenchPage.WALLET) {
             page = landing
         }
@@ -345,6 +353,7 @@ internal fun WalletWorkbench(
         val savedId = lastSavedProfileId ?: return@LaunchedEffect
         if (profiles.any { it.profileId == savedId }) {
             selected = savedId
+            openingCardBounds = null
             page = WorkbenchPage.WALLET
             onConsumeLastSavedProfile()
         }
@@ -354,6 +363,7 @@ internal fun WalletWorkbench(
         val profileId = openProfileId ?: return@LaunchedEffect
         if (profiles.any { it.profileId == profileId && it.account.network == homeNetwork }) {
             selected = profileId
+            openingCardBounds = null
             page = WorkbenchPage.WALLET
             onConsumeOpenProfile()
         }
@@ -384,7 +394,7 @@ internal fun WalletWorkbench(
 
     val back: () -> Unit = {
         when {
-            managementProfile != null -> managementProfile = null
+            management != null -> management = null
             page != landing -> page = landing
         }
     }
@@ -418,12 +428,12 @@ internal fun WalletWorkbench(
     }
     BackHandler(
         visible && !inWalletDetail && (page != WorkbenchPage.HOME ||
-            managementProfile != null),
+            management != null),
         onBack = currentBack,
     )
 
     Box(Modifier.fillMaxSize()) {
-        val pageScroll = androidx.compose.runtime.key(page) { rememberScrollState() }
+        val pageScroll = if (inWalletDetail) rememberScrollState() else homeScroll
         CompositionLocalProvider(LocalPageScroll provides pageScroll) {
             when (page) {
                 WorkbenchPage.HOME -> Page {
@@ -465,7 +475,8 @@ internal fun WalletWorkbench(
                                 enabled = !profileEditBusy,
                                 reorderEnabled = visible && !profileEditBusy,
                                 controller = reorderController,
-                                onOpen = { profile ->
+                                onOpen = { profile, bounds ->
+                                    openingCardBounds = bounds
                                     selected = profile.profileId
                                     page = WorkbenchPage.WALLET
                                 },
@@ -479,11 +490,12 @@ internal fun WalletWorkbench(
                                 reorderEnabled = visible && !profileEditBusy,
                                 controller = reorderController,
                                 onOpen = { profile ->
+                                    openingCardBounds = null
                                     selected = profile.profileId
                                     page = WorkbenchPage.WALLET
                                 },
-                                onManage = { profile ->
-                                    managementProfile = profile
+                                onManage = { profile, stage ->
+                                    management = WalletManagementRequest(profile, stage)
                                 },
                                 onReorder = { orderedIds -> onReorder(homeNetwork, orderedIds) },
                             )
@@ -506,6 +518,8 @@ internal fun WalletWorkbench(
                     } else WalletDetail(
                         profile = profile,
                         signerLabel = profile.signerBinding.label(records),
+                        openingCardBounds = openingCardBounds,
+                        onCardOpened = { openingCardBounds = null },
                         visible = visible,
                         permission = permission,
                         session = session,
@@ -525,14 +539,15 @@ internal fun WalletWorkbench(
                 }
             }
         }
-        managementProfile?.let { profile ->
+        management?.let { request ->
             WalletManagementSheets(
-                profile = profile,
-                signerLabel = profile.signerBinding.label(records),
+                profile = request.profile,
+                signerLabel = request.profile.signerBinding.label(records),
+                initialStage = request.stage,
                 busy = profileEditBusy,
                 onRename = onRenameProfile,
                 onRemove = onDeleteProfile,
-                onDismiss = { managementProfile = null },
+                onDismiss = { management = null },
             )
         }
         nfcGuideTarget?.let { availability ->
@@ -613,11 +628,11 @@ private fun WalletDeck(
     enabled: Boolean,
     reorderEnabled: Boolean,
     controller: WalletReorderController,
-    onOpen: (WalletProfile) -> Unit,
+    onOpen: (WalletProfile, Rect?) -> Unit,
     onReorder: (List<UUID>) -> Unit,
-) {
+) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val faceHeight = 188.dp + 64.dp * (scale - 1f)
+    val faceHeight = walletFaceHeight(maxWidth, scale)
     val visibleStrip = 56.dp + 39.dp * (scale - 1f)
     val density = LocalDensity.current
     val fallbackCenters = profiles.indices.map { index ->
@@ -625,6 +640,7 @@ private fun WalletDeck(
     }
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberAppHaptics()
     WalletReorderGestureScope {
         Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
             profiles.forEachIndexed { index, profile ->
@@ -648,6 +664,7 @@ private fun WalletDeck(
                     )
                     val dragOffset = if (isDragging) controller.deltaY else neighborOffset
                     val slot = controller.previewSlot(index)
+                    var cardBounds by remember { mutableStateOf<Rect?>(null) }
                     WalletProfileCardFace(
                         profile = profile,
                         signerLabel = profile.signerBinding.label(records),
@@ -659,6 +676,17 @@ private fun WalletDeck(
                                 controller.updateCenter(profile.profileId, center)
                             }
                             .offset { IntOffset(0, dragOffset.roundToInt()) }
+                            .onGloballyPositioned { coordinates ->
+                                val origin = coordinates.positionInRoot()
+                                val width = coordinates.size.width.toFloat()
+                                val height = coordinates.size.height.toFloat()
+                                val insetX = width * (1f - itemScale) / 2f
+                                val insetY = height * (1f - itemScale) / 2f
+                                cardBounds = Rect(
+                                    origin.x + insetX, origin.y + insetY,
+                                    origin.x + width - insetX, origin.y + height - insetY,
+                                )
+                            }
                             .zIndex(if (isDragging) 100f else slot.toFloat())
                             .graphicsLayer {
                                 scaleX = itemScale
@@ -668,6 +696,7 @@ private fun WalletDeck(
                             .walletReorderGesture(
                                 enabled = reorderEnabled && profiles.size > 1,
                                 onStart = {
+                                    haptics.confirm()
                                     controller.suppressClick(profile.profileId)
                                     controller.begin(profile.profileId, fallbackCenters)
                                 },
@@ -688,11 +717,11 @@ private fun WalletDeck(
                                 },
                             ),
                         overlapsCardBehind = slot > 0,
-                        onClick = {
+                        onClick = if (enabled) ({
                             if (!controller.consumeSuppressedClick(profile.profileId)) {
-                                onOpen(profile)
+                                onOpen(profile, if (reducedMotion) null else cardBounds)
                             }
-                        },
+                        }) else null,
                     )
                 }
             }
@@ -708,13 +737,16 @@ private fun WalletProfileList(
     reorderEnabled: Boolean,
     controller: WalletReorderController,
     onOpen: (WalletProfile) -> Unit,
-    onManage: (WalletProfile) -> Unit,
+    onManage: (WalletProfile, WalletManagementStage) -> Unit,
     onReorder: (List<UUID>) -> Unit,
 ) {
     val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
+    val rowHeight = 66.dp + 36.dp * (fontScale - 1f)
     val fallbackCenters = profiles.indices.map { index ->
-        with(density) { (74.dp * index + 37.dp).toPx() }
+        with(density) { ((rowHeight + 9.dp) * index + rowHeight / 2).toPx() }
     }
+    var revealedProfileId by remember { mutableStateOf<UUID?>(null) }
     val reducedMotion = LocalReducedMotion.current
     WalletReorderGestureScope {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -737,8 +769,17 @@ private fun WalletProfileList(
                             reorderZIndex = if (isDragging) 100f else slot.toFloat(),
                             fallbackCenters = fallbackCenters,
                             controller = controller,
+                            rowHeight = rowHeight,
+                            revealed = revealedProfileId == profile.profileId,
+                            onReveal = { reveal ->
+                                if (reveal) revealedProfileId = profile.profileId
+                                else if (revealedProfileId == profile.profileId) revealedProfileId = null
+                            },
                             onOpen = { onOpen(profile) },
-                            onManage = { onManage(profile) },
+                            onManage = { stage ->
+                                revealedProfileId = null
+                                onManage(profile, stage)
+                            },
                             onReorder = onReorder,
                         )
                 }
@@ -757,18 +798,32 @@ private fun HomeWalletCard(
     reorderZIndex: Float,
     fallbackCenters: List<Float>,
     controller: WalletReorderController,
+    rowHeight: androidx.compose.ui.unit.Dp,
+    revealed: Boolean,
+    onReveal: (Boolean) -> Unit,
     onOpen: () -> Unit,
-    onManage: () -> Unit,
+    onManage: (WalletManagementStage) -> Unit,
     onReorder: (List<UUID>) -> Unit,
 ) {
-    val revealWidthPx = with(LocalDensity.current) { 152.dp.toPx() }
+    val actionWidth = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val revealWidthPx = with(LocalDensity.current) { (actionWidth * 2).toPx() }
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
-    val offsetX = remember(profile.profileId) { Animatable(0f) }
+    val haptics = rememberAppHaptics()
+    var swipeOffset by remember(profile.profileId) { mutableFloatStateOf(0f) }
+    var swiping by remember(profile.profileId) { mutableStateOf(false) }
+    val restingOffset = remember(profile.profileId) { Animatable(0f) }
+    LaunchedEffect(revealed, swiping, revealWidthPx) {
+        if (!swiping) {
+            restingOffset.snapTo(swipeOffset)
+            val anchor = if (revealed) -revealWidthPx else 0f
+            if (reducedMotion) restingOffset.snapTo(anchor)
+            else restingOffset.animateTo(anchor, tween(200))
+            swipeOffset = anchor
+        }
+    }
     val dragState = rememberDraggableState { delta ->
-        if (!enabled) return@rememberDraggableState
-        val next = (offsetX.value + delta).coerceIn(-revealWidthPx, 0f)
-        scope.launch { offsetX.snapTo(next) }
+        swipeOffset = (swipeOffset + delta).coerceIn(-revealWidthPx, 0f)
     }
     val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
     val subtitle = listOf(profile.workbenchModeLabel(), profile.shortAddressType(), signerLabel).joinToString(" · ")
@@ -782,7 +837,7 @@ private fun HomeWalletCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
+            .height(rowHeight)
             .onGloballyPositioned { coordinates ->
                 val center = coordinates.positionInParent().y + coordinates.size.height / 2f
                 controller.updateCenter(profile.profileId, center)
@@ -796,10 +851,32 @@ private fun HomeWalletCard(
             .shadow(if (isReorderDragging) 14.dp else 0.dp, AppShape.Large, clip = false)
             .clip(AppShape.Large),
     ) {
+        if (swiping || revealed || restingOffset.value < 0f) {
+            Row(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for ((stage, title) in listOf(WalletManagementStage.RENAME to "重命名", WalletManagementStage.REMOVE to "移除")) {
+                    val remove = stage == WalletManagementStage.REMOVE
+                    Box(
+                        Modifier.width(actionWidth).fillMaxHeight()
+                            .then(
+                                if (enabled && revealed && !swiping) Modifier
+                                    .clickable(role = Role.Button) { onManage(stage) }
+                                    .semantics { contentDescription = title }
+                                else Modifier.clearAndSetSemantics {},
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(if (remove) IconKind.TRASH else IconKind.EDIT, if (remove) DangerFg else TextSecondary, size = 22.dp)
+                    }
+                }
+            }
+        }
         Row(
             Modifier
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .fillMaxWidth()
+                .offset { IntOffset((if (swiping) swipeOffset else restingOffset.value).roundToInt(), 0) }
+                .fillMaxSize()
                 .clip(AppShape.Large)
                 .background(SurfaceWhite)
                 .border(1.dp, Hair, AppShape.Large)
@@ -807,16 +884,17 @@ private fun HomeWalletCard(
                     state = dragState,
                     orientation = Orientation.Horizontal,
                     enabled = enabled && controller.draggedProfileId == null,
+                    onDragStarted = {
+                        swipeOffset = restingOffset.value
+                        swiping = true
+                    },
                     onDragStopped = { velocity ->
-                        val manage = offsetX.value < -revealWidthPx * 0.45f || velocity < -600f
-                        scope.launch {
-                            if (reducedMotion) offsetX.snapTo(0f)
-                            else offsetX.animateTo(0f, animationSpec = tween(durationMillis = 200))
-                            if (manage) {
-                                controller.cancel()
-                                onManage()
-                            }
-                        }
+                        onReveal(when {
+                            velocity < -600f -> true
+                            velocity > 600f -> false
+                            else -> swipeOffset < -revealWidthPx / 2f
+                        })
+                        swiping = false
                     },
                 ),
             verticalAlignment = Alignment.CenterVertically,
@@ -825,8 +903,9 @@ private fun HomeWalletCard(
                 Modifier
                     .weight(1f)
                     .walletReorderGesture(
-                        enabled = reorderEnabled && offsetX.value == 0f,
+                        enabled = reorderEnabled && !revealed && !swiping,
                         onStart = {
+                            haptics.confirm()
                             controller.suppressClick(profile.profileId)
                             controller.begin(profile.profileId, fallbackCenters)
                         },
@@ -847,10 +926,12 @@ private fun HomeWalletCard(
                         },
                     )
                     .clickable(enabled = enabled, role = Role.Button, onClick = {
-                        if (!controller.consumeSuppressedClick(profile.profileId)) onOpen()
+                        if (!controller.consumeSuppressedClick(profile.profileId)) {
+                            if (revealed) onReveal(false) else onOpen()
+                        }
                     })
                     .semantics { contentDescription = "${profile.name}，$subtitle" }
-                    .padding(start = 14.dp, top = 16.dp, bottom = 16.dp),
+                    .fillMaxHeight().padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -879,6 +960,8 @@ private fun HomeWalletCard(
                             Modifier.weight(1f, fill = false),
                             style = AppText.BodyStrong,
                             color = if (enabled) DeepInk else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Box(
                             Modifier
@@ -897,7 +980,7 @@ private fun HomeWalletCard(
                             )
                         }
                     }
-                    Text(subtitle, style = AppText.Secondary, color = TextSecondary)
+                    Text(subtitle, style = AppText.Caption, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Box(
@@ -905,7 +988,7 @@ private fun HomeWalletCard(
                     .size(48.dp)
                     .padding(end = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onManage)
+                    .clickable(enabled = enabled, role = Role.Button) { onManage(WalletManagementStage.MENU) }
                     .semantics { contentDescription = "管理钱包 ${profile.name}" },
                 contentAlignment = Alignment.Center,
             ) {

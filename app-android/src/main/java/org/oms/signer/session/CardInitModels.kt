@@ -110,8 +110,8 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 
 internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
     CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请退出后重试。"
-    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。"
-    CardInitProblem.INVALID_CHECKSUM -> "助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。"
+    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与本次生成的不一致。本轮输入已清空。请对照纸质备份查看原词，或重新输入。"
+    CardInitProblem.INVALID_CHECKSUM -> "助记词校验未通过。请对照纸质备份检查词和顺序，点按单词即可修改。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     CardInitProblem.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"

@@ -120,7 +120,7 @@ private fun checkWalletSortU3(
     return "PASS: deck/list reorder, short drag ignored, and same order reflected across modes"
 }
 
-private fun dragWallet(test: Instrumentation, ui: UiActions, from: String, to: String, holdMillis: Long) {
+internal fun dragWallet(test: Instrumentation, ui: UiActions, from: String, to: String, holdMillis: Long) {
     val start = ui.onScreen(from)
     val target = ui.onScreen(to)
     val downTime = SystemClock.uptimeMillis()

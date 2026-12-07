@@ -369,7 +369,7 @@ private fun startLifecycleSigning(
     val platform = isolateCardUiNfc(test, activity)
     openLifecycleSigningPin(ui, host, review)
     for (digit in intArrayOf(1, 2, 3, 4)) ui.click("数字键 $digit")
-    ui.click("确认并贴卡")
+    ui.click("贴卡签名")
     ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.waitingForTap }
     val channel = InterruptibleExportCardChannel(endpoint) {
         // Process the observer's queued main-thread update before the next card command.

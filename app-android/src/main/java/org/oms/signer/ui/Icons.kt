@@ -23,7 +23,7 @@ import org.oms.signer.R
 enum class IconKind {
     SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, WIFI_OFF, BLUETOOTH, LOCK, CARD, SEED, RESET,
     CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, ALERT_CIRCLE, FORBIDDEN, PAUSE,
-    EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, PIGEON,
+    EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, HOME_LIST, HOME_CARD, PIGEON,
     SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, CLOCK, SPLIT_WINDOW, KEY,
 }
 
@@ -194,6 +194,19 @@ enum class IconKind {
                     val r = radius * u
                     drawArc(color, -42f, 84f, false, Offset(5 * u - r, 10 * u - r), Size(r * 2, r * 2), style = stroke)
                 }
+            }
+            IconKind.HOME_LIST -> {
+                for (y in listOf(5f, 10f, 15f)) {
+                    drawLine(color, Offset(6.67f * u, y * u), Offset(17.5f * u, y * u), 1.67f * u, cap = StrokeCap.Round)
+                    drawCircle(color, radius = 0.84f * u, center = Offset(2.5f * u, y * u))
+                }
+            }
+            IconKind.HOME_CARD -> {
+                drawRoundRect(
+                    color, Offset(1.67f * u, 4.17f * u), Size(16.67f * u, 11.67f * u),
+                    CornerRadius(1.67f * u), style = Stroke(width = 1.58f * u),
+                )
+                drawLine(color, Offset(1.67f * u, 8.33f * u), Offset(18.33f * u, 8.33f * u), 1.58f * u)
             }
             IconKind.DECK -> {
                 drawRoundRect(color, Offset(4 * u, 3 * u), Size(12 * u, 6 * u), CornerRadius(2 * u), style = stroke)
