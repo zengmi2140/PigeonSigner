@@ -17,7 +17,7 @@ internal interface CardPinManagePort : AutoCloseable {
     fun step(): CardCredentialStep
     fun progress(): CardCredentialProgress
     fun hasStagedCredentials(): Boolean
-    fun probeCard(channel: CardChannel): CardCredentialProbe
+    fun probeCard(channel: CardChannel, model: CardModel?): CardCredentialProbe
     fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep
     fun stageOldPin(oldPin: ByteArray)
     fun stagePuk(puk: ByteArray)
@@ -42,8 +42,10 @@ internal class FfiCardPinManagePort(
     override fun progress(): CardCredentialProgress = session.progress()
     override fun hasStagedCredentials(): Boolean = session.hasStagedCredentials()
 
-    override fun probeCard(channel: CardChannel): CardCredentialProbe =
-        CardChannelAdapter(channel).use { session.probeCard(it) }
+    override fun probeCard(channel: CardChannel, model: CardModel?): CardCredentialProbe =
+        CardChannelAdapter(channel).use { adapter ->
+            if (model == null) session.probeCard(adapter) else session.probeCardForModel(adapter, model)
+        }
 
     override fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep =
         session.confirmFirstUseRisk(accepted)
@@ -556,7 +558,7 @@ class CardPinManageFlow internal constructor(
                 try {
                     when (stageAtTap) {
                         CardPinManageStage.TAP_IDENTIFY -> {
-                            TapOutcome.Probe(current.probeCard(channel))
+                            TapOutcome.Probe(current.probeCard(channel, expectedTarget?.model))
                         }
                         CardPinManageStage.TAP_SUBMIT -> {
                             TapOutcome.Submit(current.submitOnCard(channel))
@@ -695,7 +697,7 @@ class CardPinManageFlow internal constructor(
                     view.copy(
                         stage = CardPinManageStage.TAP_IDENTIFY,
                         waitingForTap = false,
-                        notice = pinManageError(failure, null),
+                        notice = pinManageError(failure, expectedTarget?.model),
                     ),
                 )
                 return@onFailure
@@ -946,8 +948,12 @@ internal fun pinManageError(failure: Throwable, model: CardModel?): String = whe
     }
     is SessionException.InvalidCardIdentity ->
         "当前贴上的卡片未在本机有效登记，或与前一步核对过的卡不一致。已停止通信，未发送任何凭据。"
-    is SessionException.CardAppletUnavailable ->
-        "没有检测到兼容的 Satochip 或 Keycard 芯片应用，连接已关闭。"
+    is SessionException.CardAppletUnavailable -> when (model) {
+        CardModel.KEYCARD4 -> "没有检测到兼容的 Keycard 芯片应用，连接已关闭。"
+        CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 ->
+            "没有检测到兼容的 Satochip 芯片应用，连接已关闭。"
+        null -> "没有检测到兼容的 Satochip 或 Keycard 芯片应用，连接已关闭。"
+    }
     is SessionException -> hostErrorMessage(
         hostErrorFor(failure, cardContext = true),
         model ?: CardModel.SATOCHIP_V0_12,

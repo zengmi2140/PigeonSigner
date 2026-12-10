@@ -176,6 +176,23 @@ impl CardCredentialSession {
         &self,
         channel: Arc<CardChannelAdapter>,
     ) -> Result<CardCredentialProbe, SessionError> {
+        self.probe_card_impl(channel, None)
+    }
+
+    /// First-tap probe restricted to the applet family of the selected model.
+    pub fn probe_card_for_model(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+        model: CardModel,
+    ) -> Result<CardCredentialProbe, SessionError> {
+        self.probe_card_impl(channel, Some(model))
+    }
+
+    fn probe_card_impl(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+        model: Option<CardModel>,
+    ) -> Result<CardCredentialProbe, SessionError> {
         let op_seq = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::WaitingForCard || inner.in_flight.is_some() {
@@ -190,7 +207,7 @@ impl CardCredentialSession {
             inner.operation_seq
         };
 
-        let result = self.probe_on_channel(&channel);
+        let result = self.probe_on_channel(&channel, model);
         let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         let (probe, locked_identity) = result?;
@@ -755,10 +772,14 @@ impl CardCredentialSession {
     fn probe_on_channel(
         &self,
         channel: &Arc<CardChannelAdapter>,
+        model: Option<CardModel>,
     ) -> Result<(CardCredentialProbe, Option<[u8; 33]>), SessionError> {
+        if model == Some(CardModel::Keycard4) {
+            return self.probe_keycard_on_open_channel(channel);
+        }
         match probe_pin_status_open(channel.as_ref(), &self.registered_satochip) {
             Ok(status) => Ok(probe_from_satochip(status)),
-            Err(PinChangeError::Satochip(SatochipError::AppletUnavailable)) => {
+            Err(PinChangeError::Satochip(SatochipError::AppletUnavailable)) if model.is_none() => {
                 self.probe_keycard_on_open_channel(channel)
             }
             Err(error) => Err(map_satochip_pin_error(error)),

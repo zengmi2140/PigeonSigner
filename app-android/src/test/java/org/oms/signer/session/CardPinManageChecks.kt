@@ -45,6 +45,7 @@ private class ScriptPinManagePort(
     var submitCount = 0
     var verifyCount = 0
     var failPrepareWith: SessionException? = null
+    var probedModel: CardModel? = null
     private var currentProbe: CardCredentialProbe? = null
     private var completed: CardCredentialResult? = null
     private var stagedOldPin: ByteArray? = null
@@ -60,7 +61,8 @@ private class ScriptPinManagePort(
         stagedOldPin != null || stagedPuk != null || stagedNewPin != null || stagedVerifyPin != null ||
             currentStep == CardCredentialStep.READY_TO_SUBMIT
 
-    override fun probeCard(channel: CardChannel): CardCredentialProbe {
+    override fun probeCard(channel: CardChannel, model: CardModel?): CardCredentialProbe {
+        probedModel = model
         val probe = onProbe()
         currentProbe = probe
         currentStep = if (probe.initialized && !probe.pinBlocked && probe.requiresFirstUseRiskConfirmation) {
@@ -482,7 +484,7 @@ fun main() {
     run {
         val expectedKey = ByteArray(33) { 2 }
         val wrongKey = ByteArray(33) { 3 }
-        var portCreations = 0
+        val probePorts = mutableListOf<ScriptPinManagePort>()
         var probeKey = wrongKey
         val host = object : CardPinManageHost {
             var current = CardPinManageView()
@@ -497,7 +499,6 @@ fun main() {
             },
             host = host,
             create = { _, _ ->
-                portCreations++
                 ScriptPinManagePort(
                     onProbe = {
                         CardCredentialProbe(
@@ -507,7 +508,7 @@ fun main() {
                             pinBlocked = false,
                             pinTriesRemaining = 3u,
                             pukTriesRemaining = 5u,
-                            registered = probeKey.contentEquals(expectedKey),
+                            registered = true,
                             identityPublicKey = probeKey.copyOf(),
                             identityFingerprint = cardIdentityFingerprintHex(probeKey),
                             issuer = KeycardIssuer.PRODUCTION,
@@ -516,16 +517,16 @@ fun main() {
                             pinRules = keycardRules(),
                         )
                     },
-                )
+                ).also { probePorts.add(it) }
             },
             expectedTarget = ExpectedCardTarget(CardModel.KEYCARD4, expectedKey.copyOf(), "主力卡"),
         )
         flow.start()
         check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && flow.view.expectedCardLabel == "主力卡" && !flow.view.identityVerified)
 
-        // Tap wrong card -> refused, stays on TAP_IDENTIFY, session recreated.
+        // A registered probe with the wrong full key is refused and the session recreated.
         flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
-        check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && !flow.view.identityVerified && portCreations == 2)
+        check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && !flow.view.identityVerified && probePorts.size == 2)
         check(flow.view.notice?.contains("主力卡") == true)
 
         // Tap expected card after retry -> CARD_OVERVIEW with identityVerified = true.
@@ -533,6 +534,7 @@ fun main() {
         flow.retryIdentifyTap()
         flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
         check(flow.view.stage == CardPinManageStage.CARD_OVERVIEW && flow.view.identityVerified && flow.view.matchedCardLabel == "主力卡")
+        check(probePorts.all { it.probedModel == CardModel.KEYCARD4 })
         val targetFromExpected = checkNotNull(flow.resolvedResetTarget())
         check(targetFromExpected.model == CardModel.KEYCARD4 &&
             targetFromExpected.key.contentEquals(expectedKey) &&

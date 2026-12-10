@@ -802,6 +802,10 @@ external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_has_staged_cre
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card_for_model(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card_impl(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_progress(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_new_pin(
@@ -1266,6 +1270,10 @@ external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_new_pin(`ptr
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_has_staged_credentials(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Byte
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card_for_model(`ptr`: Long,`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card_impl(`ptr`: Long,`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1982,6 +1990,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card() != 51799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card_for_model() != 45510) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card_impl() != 3768) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_progress() != 60684) {
@@ -3352,6 +3366,13 @@ public interface CardCredentialSessionInterface {
      */
     fun `probeCard`(`channel`: CardChannelAdapter): CardCredentialProbe
 
+    /**
+     * First-tap probe restricted to the applet family of the selected model.
+     */
+    fun `probeCardForModel`(`channel`: CardChannelAdapter, `model`: CardModel): CardCredentialProbe
+
+    fun `probeCardImpl`(`channel`: CardChannelAdapter, `model`: CardModel?): CardCredentialProbe
+
     fun `progress`(): CardCredentialProgress
 
     /**
@@ -3608,6 +3629,37 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
     UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(
         it,
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * First-tap probe restricted to the applet family of the selected model.
+     */
+    @Throws(SessionException::class)override fun `probeCardForModel`(`channel`: CardChannelAdapter, `model`: CardModel): CardCredentialProbe {
+            return FfiConverterTypeCardCredentialProbe.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card_for_model(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypeCardModel.lower(`model`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `probeCardImpl`(`channel`: CardChannelAdapter, `model`: CardModel?): CardCredentialProbe {
+            return FfiConverterTypeCardCredentialProbe.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card_impl(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterOptionalTypeCardModel.lower(`model`),_status)
 }
     }
     )

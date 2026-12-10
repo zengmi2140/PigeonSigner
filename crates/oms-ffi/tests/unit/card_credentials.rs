@@ -11,25 +11,22 @@ struct Traffic {
     closes: u32,
 }
 
+type CardResponse = Result<Vec<u8>, CardChannelError>;
+type CardResponder = dyn Fn(&[u8], usize) -> CardResponse + Send + Sync;
+
 struct ScriptedChannel {
     traffic: Arc<Mutex<Traffic>>,
-    replies: Mutex<VecDeque<Result<Vec<u8>, CardChannelError>>>,
-    on_command: Box<dyn Fn(usize) + Send + Sync>,
+    reply: Box<CardResponder>,
 }
 
 impl CardChannel for ScriptedChannel {
     fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
         let count = {
             let mut traffic = self.traffic.lock().unwrap();
-            traffic.commands.push(apdu);
+            traffic.commands.push(apdu.clone());
             traffic.commands.len()
         };
-        (self.on_command)(count);
-        self.replies
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or(Err(CardChannelError::Timeout))
+        (self.reply)(&apdu, count)
     }
 
     fn is_connected(&self) -> bool {
@@ -55,12 +52,25 @@ fn channel_with_callback(
     replies: Vec<Result<Vec<u8>, CardChannelError>>,
     on_command: impl Fn(usize) + Send + Sync + 'static,
 ) -> (Arc<CardChannelAdapter>, Arc<Mutex<Traffic>>) {
+    let replies = Mutex::new(VecDeque::from(replies));
+    channel_with_responder(move |_, count| {
+        on_command(count);
+        replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Err(CardChannelError::Timeout))
+    })
+}
+
+fn channel_with_responder(
+    reply: impl Fn(&[u8], usize) -> CardResponse + Send + Sync + 'static,
+) -> (Arc<CardChannelAdapter>, Arc<Mutex<Traffic>>) {
     let traffic = Arc::new(Mutex::new(Traffic::default()));
     (
         CardChannelAdapter::new(Box::new(ScriptedChannel {
             traffic: traffic.clone(),
-            replies: Mutex::new(replies.into()),
-            on_command: Box::new(on_command),
+            reply: Box::new(reply),
         })),
         traffic,
     )
@@ -218,6 +228,102 @@ fn keycard_select_response(name: &str) -> Vec<u8> {
     ))
     .unwrap();
     unhex(values["responses"][name]["response"].as_str().unwrap())
+}
+
+#[test]
+fn saved_card_operations_select_only_the_target_applet_on_a_dual_applet_card() {
+    use crate::{CardResetError, CardResetSession, CardResetStep};
+
+    let satochip_select = unhex("00a40400085361746f43686970");
+    let keycard_select = unhex("00a4040009a0000008040001010100");
+    let ident_select = unhex("00a4040009a0000008040001040100");
+    let keycard_commands = [keycard_select.clone(), ident_select.clone()];
+    let open_card = |has_keycard| {
+        let (satochip_select, keycard_select, ident_select) = (
+            satochip_select.clone(),
+            keycard_select.clone(),
+            ident_select.clone(),
+        );
+        let keycard = keycard_select_response("uninitialized_applet_4_0_1");
+        channel_with_responder(move |apdu, _| {
+            if apdu == satochip_select {
+                with_sw(satochip_016_seeded_status(), 0x9000)
+            } else if apdu.starts_with(&[0xb0, 0x81, 0, 0]) {
+                with_sw(satochip_016_handshake().0, 0x9000)
+            } else if apdu == keycard_select {
+                if has_keycard {
+                    Ok(keycard.clone())
+                } else {
+                    with_sw(Vec::new(), 0x6a82)
+                }
+            } else if apdu == ident_select {
+                Ok(keycard_ident_response(&keycard))
+            } else {
+                Err(CardChannelError::Transport)
+            }
+        })
+    };
+
+    let key = unhex("02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5");
+    let session = CardCredentialSession::new(vec![], vec![key.clone()], false).unwrap();
+    let (card, traffic) = open_card(true);
+    let probe = session
+        .probe_card_for_model(card, CardModel::Keycard4)
+        .unwrap();
+    assert_eq!(probe.model, CardModel::Keycard4);
+    assert!(probe.registered);
+    assert_eq!(probe.identity_public_key.as_ref(), Some(&key));
+    assert_eq!(traffic.lock().unwrap().commands, keycard_commands);
+
+    let (card, traffic) = open_card(false);
+    let session = CardCredentialSession::new(vec![], vec![key.clone()], false).unwrap();
+    assert_eq!(
+        session.probe_card_for_model(card, CardModel::Keycard4),
+        Err(SessionError::CardAppletUnavailable)
+    );
+    assert_eq!(session.step(), CardCredentialStep::WaitingForCard);
+    assert_eq!(
+        traffic.lock().unwrap().commands,
+        std::slice::from_ref(&keycard_select)
+    );
+
+    let satochip_key = satochip_016_handshake().1;
+    let model = CardModel::SatochipV0_16;
+    let session = CardCredentialSession::new(
+        vec![SatochipRegistration {
+            model,
+            identity_public_key: satochip_key.clone(),
+        }],
+        vec![],
+        false,
+    )
+    .unwrap();
+    let (card, traffic) = open_card(true);
+    let probe = session.probe_card_for_model(card, model).unwrap();
+    assert_eq!(probe.model, model);
+    assert!(probe.registered);
+    assert_eq!(probe.identity_public_key.as_ref(), Some(&satochip_key));
+    let sent = traffic.lock().unwrap();
+    assert_eq!(sent.commands.len(), 2);
+    assert_eq!(sent.commands[0], satochip_select);
+    assert!(sent.commands[1].starts_with(&[0xb0, 0x81, 0, 0]));
+    drop(sent);
+
+    let (card, traffic) = open_card(true);
+    let reset = CardResetSession::new_for_keycard(key).unwrap();
+    assert_eq!(
+        reset.inspect(card, vec![1]).unwrap().step,
+        CardResetStep::AlreadyBlank
+    );
+    assert_eq!(traffic.lock().unwrap().commands, keycard_commands);
+
+    let (card, traffic) = open_card(true);
+    let reset = CardResetSession::new_for_keycard(satochip_key).unwrap();
+    assert_eq!(
+        reset.inspect(card, vec![1]),
+        Err(CardResetError::IdentityMismatch)
+    );
+    assert_eq!(traffic.lock().unwrap().commands, keycard_commands);
 }
 
 #[test]
