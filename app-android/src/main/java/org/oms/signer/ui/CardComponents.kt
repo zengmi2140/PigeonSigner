@@ -1,11 +1,7 @@
 package org.oms.signer.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +48,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import org.oms.signer.R
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardIdentityRecord
@@ -334,88 +328,66 @@ private fun cardBrand(model: CardModel): Int =
     }
 }
 
-internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
+internal enum class CardTapPlacement { APPROACH, ATTACHED, READY }
+
+private const val CardTapTravel = 67f
+private val CardTapEasing = CubicBezierEasing(0.34f, 0.08f, 0.20f, 1f)
 
 /** The diagram is visual guidance only; NFC callbacks remain the source of actual card state. */
 @Composable internal fun CardTapScene(
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
-    val target = when (placement) {
-        CardTapPlacement.APPROACH, CardTapPlacement.ATTACHED -> 0f
-        CardTapPlacement.READY -> 38f
-        CardTapPlacement.AWAY -> 62f
-    }
-    val movement = remember { Animatable(if (placement == CardTapPlacement.APPROACH) 38f else target) }
+    val ready = placement == CardTapPlacement.READY
+    val target = if (ready) CardTapTravel else 0f
     val reducedMotion = LocalReducedMotion.current || !animate
-    val listening = animate && placement in setOf(CardTapPlacement.APPROACH, CardTapPlacement.ATTACHED)
-    val pulseAlpha = if (listening && !reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "nfcPulse")
-        val alpha by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.85f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "nfcPulseAlpha",
-        )
-        alpha
-    } else if (listening) {
-        0.7f
-    } else {
-        0.18f
+    val movement = remember {
+        Animatable(if (placement == CardTapPlacement.APPROACH && !reducedMotion) CardTapTravel else target)
     }
-    LaunchedEffect(placement, reducedMotion) {
-        if (reducedMotion) {
+    LaunchedEffect(target, reducedMotion) {
+        if (ready || reducedMotion) {
             movement.snapTo(target)
-        } else if (placement == CardTapPlacement.APPROACH) {
-            movement.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
-            while (true) {
-                delay(1700)
-                movement.animateTo(4f, tween(340, easing = FastOutSlowInEasing))
-                movement.animateTo(0f, tween(440, easing = FastOutSlowInEasing))
-            }
-        } else {
-            movement.animateTo(target, tween(420, easing = FastOutSlowInEasing))
+        } else if (movement.value != target) {
+            movement.animateTo(target, tween(durationMillis = 640, delayMillis = 240, easing = CardTapEasing))
         }
     }
     val description = when (placement) {
         CardTapPlacement.APPROACH -> "贴卡示意：正在监听 NFC，请将卡片靠近手机背面"
         CardTapPlacement.ATTACHED -> "贴卡示意：保持卡片贴合"
-        CardTapPlacement.AWAY -> "贴卡示意：请移开卡片"
         CardTapPlacement.READY -> "贴卡示意：准备就绪，点击下方按钮开始贴卡"
     }
-    val passiveReady = placement == CardTapPlacement.READY && !animate
     Box(
-        Modifier.fillMaxWidth().height(152.dp).semantics(mergeDescendants = true) {
+        Modifier.fillMaxWidth().height(134.dp).semantics(mergeDescendants = true) {
             contentDescription = description
         },
         contentAlignment = Alignment.Center,
     ) {
+        val cardShape = RoundedCornerShape(7.dp)
         Box(
-            Modifier.size(width = 82.dp, height = 136.dp)
-                .background(SurfaceWhite, AppShape.Inset)
-                .border(
-                    width = if (listening) 2.5.dp else 1.5.dp,
-                    color = if (listening) BrandBlue.copy(alpha = pulseAlpha) else Line,
-                    shape = AppShape.Inset,
-                ),
-        )
-        Box(
-            Modifier.size(width = 88.dp, height = 56.dp)
+            Modifier.size(width = 78.dp, height = 49.dp)
                 .graphicsLayer {
-                    translationX = movement.value * density
-                    rotationZ = -12f
-                    alpha = if (passiveReady) 0.58f else 1f
+                    val slide = if (ready || reducedMotion) target else movement.value
+                    translationX = (10f + slide).dp.toPx()
                 }
-                .cardFinish(HardwareCardFinishes.first(), AppShape.Small)
-                .padding(7.dp),
+                .dropShadow(cardShape, Shadow(radius = 6.dp, color = DeepInk.copy(alpha = 0.18f), offset = DpOffset(0.dp, 3.dp)))
+                .background(
+                    Brush.linearGradient(listOf(Color(0xfffafbfd), Color(0xffe6ebf1), Color(0xffc5d0dc))),
+                    cardShape,
+                )
+                .border(1.dp, Color(0xffaeb8c5), cardShape)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            EmvChip(15.dp)
-            Box(Modifier.align(Alignment.BottomEnd)) {
-                Icon(IconKind.CONTACTLESS, SurfaceWhite, size = 14.dp)
-            }
+            EmvChip(16.dp)
+        }
+        val phoneShape = RoundedCornerShape(13.dp)
+        Box(
+            Modifier.size(width = 62.dp, height = 114.dp)
+                .background(Brush.linearGradient(listOf(Color.White, Color(0xffeef2f7))), phoneShape)
+                .border(2.dp, Color(0xff171c25), phoneShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(IconKind.CONTACTLESS, Color(0xff46566e), size = 22.dp)
         }
     }
 }

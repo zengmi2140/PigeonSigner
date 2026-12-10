@@ -74,7 +74,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     ), "keycard-unknown-wallet") {
         ui.seek("进入临时钱包")
         ui.seek("账户 xpub")
-        ui.seek("现在可以移开卡片。确认一致后点击下方按钮继续；若不一致，请取消。")
+        ui.seek("钱包归属尚未核验。请与观察钱包或备份核对。")
     }
     publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",
         "PASS: Keycard first tap, risk disclosure and independent wallet reference UI")
