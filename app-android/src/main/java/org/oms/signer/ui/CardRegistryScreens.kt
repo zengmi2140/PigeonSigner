@@ -24,14 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.oms.signer.SessionAction
 import org.oms.signer.bindings.AccountType
@@ -135,7 +136,7 @@ import org.oms.signer.session.normalizeCardLabel
             }
         } else {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val faceHeight = walletFaceHeight(LocalConfiguration.current.screenWidthDp.dp - 40.dp, scale)
+            val faceHeight = registryCardFaceHeight()
             val visibleStrip = 56.dp + 39.dp * (scale - 1f)
             Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
                 records.forEachIndexed { index, record ->
@@ -164,6 +165,11 @@ import org.oms.signer.session.normalizeCardLabel
     }
 }
 
+@Composable private fun registryCardFaceHeight(): Dp {
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { walletFaceHeight(windowWidth.toDp() - 40.dp, fontScale) }
+}
+
 @Composable internal fun CardRegistryDetailScreen(
     state: HostState,
     session: SessionController,
@@ -186,7 +192,7 @@ import org.oms.signer.session.normalizeCardLabel
     Page(spacing = 12.dp) {
         HardwareCardFace(
             record = record,
-            modifier = Modifier.height(walletFaceHeight(LocalConfiguration.current.screenWidthDp.dp - 40.dp, LocalDensity.current.fontScale)),
+            modifier = Modifier.height(registryCardFaceHeight()),
             subtitle = cardSessionLabel(record.model),
             sourceBadge = record.sourceListLabel(),
         )
