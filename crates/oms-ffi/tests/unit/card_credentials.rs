@@ -327,6 +327,48 @@ fn saved_card_operations_select_only_the_target_applet_on_a_dual_applet_card() {
 }
 
 #[test]
+fn initialized_keycard_probe_reselects_the_main_applet_before_handshake() {
+    let main_select = unhex("00a4040009a0000008040001010100");
+    let ident_select = unhex("00a4040009a0000008040001040100");
+    let select = keycard_select_response("initialized_applet_4_0");
+    let certificate = keycard_ident_response(&select);
+    let key = certificate[..33].to_vec();
+    for (reselected, expected) in [
+        (select.clone(), SessionError::CardChannelFailed),
+        (
+            keycard_select_response("synthetic_production_anchor_applet_4_0_1"),
+            SessionError::InvalidCardIdentity,
+        ),
+    ] {
+        let same_identity = reselected == select;
+        let session = CardCredentialSession::new(vec![], vec![key.clone()], false).unwrap();
+        let (card, traffic) = channel_with_responder({
+            let (main_select, ident_select) = (main_select.clone(), ident_select.clone());
+            let (select, certificate) = (select.clone(), certificate.clone());
+            move |apdu, count| match count {
+                1 if apdu == main_select => Ok(select.clone()),
+                2 if apdu == ident_select => Ok(certificate.clone()),
+                3 if apdu == main_select => Ok(reselected.clone()),
+                // Without reselecting, IdentApplet rejects OPEN SECURE CHANNEL.
+                3 if apdu.starts_with(&[0x80, 0x10]) => with_sw(Vec::new(), 0x6d00),
+                4 if same_identity && apdu.starts_with(&[0x80, 0x10]) => {
+                    Err(CardChannelError::Timeout)
+                }
+                _ => panic!("unexpected command in the zero-PIN probe"),
+            }
+        });
+        assert_eq!(
+            session.probe_card_for_model(card, CardModel::Keycard4),
+            Err(expected)
+        );
+        assert_eq!(session.step(), CardCredentialStep::WaitingForCard);
+        let sent = traffic.lock().unwrap();
+        assert_eq!(sent.commands.len(), if same_identity { 4 } else { 3 });
+        assert_eq!(sent.commands[2], main_select);
+    }
+}
+
+#[test]
 fn constructor_rejects_malformed_registry_keys_fail_closed() {
     assert_eq!(
         CardCredentialSession::new(

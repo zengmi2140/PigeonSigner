@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use oms_signer_api::CardChannel;
 use oms_signer_keycard::{
     CardIssuer, CardPin, CardPresence, CardPuk, CardTrust, CredentialMutationError, KeycardError,
-    SecureChannel, TrustAnchors, change_pin_once_if, identify_presence, unblock_pin_once_if,
-    verify_credential_setup_locked, verify_pin_locked_once,
+    SecureChannel, TrustAnchors, change_pin_once_if, identify, identify_presence,
+    unblock_pin_once_if, verify_credential_setup_locked, verify_pin_locked_once,
 };
 use oms_signer_satochip::{
     CardProfile, ConfirmedCardIdentity, InitializationCardState, PinCardStatus,
@@ -822,7 +822,13 @@ impl CardCredentialSession {
                 let mut seeded = identification.application().key_uid().is_some();
 
                 let (pin_tries, puk_tries, pin_blocked) = if initialized {
-                    let mut sc = SecureChannel::open(channel.clone(), &identification)
+                    // The certificate check leaves IdentApplet selected on this channel.
+                    let selected =
+                        identify(channel.as_ref(), &anchors).map_err(keycard::map_error)?;
+                    if selected.identity() != identification.identity() {
+                        return Err(keycard::map_error(KeycardError::IdentityMismatch));
+                    }
+                    let mut sc = SecureChannel::open(channel.clone(), &selected)
                         .map_err(keycard::map_error)?;
                     let status = sc.read_status().map_err(keycard::map_error)?;
                     seeded = seeded || status.keys_initialized();

@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -28,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +69,9 @@ import org.oms.signer.ui.transaction.SignedQrScreen
 import org.oms.signer.ui.transaction.SigningScreen
 
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
+
+@OptIn(ExperimentalMaterial3Api::class)
+private val keyboardRippleConfiguration = RippleConfiguration()
 
 private val entryPages = setOf(
     HostPage.HOME, HostPage.CARD_FAMILY,
@@ -107,6 +115,7 @@ private fun NfcTapEffect(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SignerApp(
     state: HostState,
@@ -350,9 +359,11 @@ internal fun SignerApp(
             secondary = TextSecondary, background = AppBg, surface = SurfaceWhite, onSurface = TextPrimary,
         ),
     ) {
+        val touchMode = LocalInputModeManager.current.inputMode == InputMode.Touch
         CompositionLocalProvider(
             LocalPageScroll provides pageScroll,
             LocalReducedMotion provides !ValueAnimator.areAnimatorsEnabled(),
+            LocalRippleConfiguration provides if (touchMode) null else keyboardRippleConfiguration,
         ) {
             val showStartupRisk = !state.startupRiskAcknowledged && !paused && !gated && state.error == null &&
                 state.page == HostPage.HOME

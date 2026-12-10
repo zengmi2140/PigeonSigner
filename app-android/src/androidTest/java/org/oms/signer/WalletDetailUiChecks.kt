@@ -197,7 +197,7 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
     ui.seek("地址二维码")
     UiSnapshots.capture(test, "154-single-address-qr")
     ui.click("关闭")
-    ui.click("找零地址")
+    tapWithoutPressOverlay(test, ui, "找零地址")
     ui.seek("显示地址 0 二维码")
     ui.seek("下一页")
     ui.click("下一页")
@@ -214,8 +214,8 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
     ui.click("导出账户")
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-Account 动态码") }
     ui.seek("切换导出格式与速度")
-    ui.click("切换导出格式与速度")
-    ui.click("纯公钥 HDKey")
+    tapWithoutPressOverlay(test, ui, "切换导出格式与速度")
+    tapWithoutPressOverlay(test, ui, "纯公钥 HDKey")
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-HDKey 动态码") }
     ui.click("单张文本码")
     ui.seek("静态文本码")
@@ -338,6 +338,42 @@ private fun checkCosignerReviewFixture(test: Instrumentation, activity: MainActi
     val finalXpub = "tpub-ui-display-fixture-$signerCount-${"A".repeat(96)}"
     ui.seek(finalXpub)
     check(confirmButton().isEnabled)
+}
+
+private fun tapWithoutPressOverlay(test: Instrumentation, ui: UiActions, label: String) {
+    ui.seek(label)
+    val bounds = ui.onScreen(label)
+    val x = bounds.centerX()
+    val y = bounds.centerY()
+    fun pixels(): IntArray {
+        val screen = checkNotNull(test.uiAutomation.takeScreenshot())
+        try {
+            return IntArray(81).also { screen.getPixels(it, 0, 9, x - 4, y - 4, 9, 9) }
+        } finally {
+            screen.recycle()
+        }
+    }
+    test.waitForIdleSync()
+    SystemClock.sleep(250)
+    val before = pixels()
+    val downTime = SystemClock.uptimeMillis()
+    fun send(action: Int) {
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
+        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        try { check(test.uiAutomation.injectInputEvent(event, true)) }
+        finally { event.recycle() }
+    }
+    send(MotionEvent.ACTION_DOWN)
+    try {
+        SystemClock.sleep(230)
+        val pressed = pixels()
+        check(before.contentEquals(pressed)) {
+            val changed = before.indices.first { before[it] != pressed[it] }
+            "press overlay on $label at ($x, $y): ${before[changed].toUInt().toString(16)} -> ${pressed[changed].toUInt().toString(16)}"
+        }
+    } finally {
+        send(MotionEvent.ACTION_UP)
+    }
 }
 
 private fun walletRowBounds(ui: UiActions, name: String): android.graphics.Rect {
