@@ -577,7 +577,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         Modifier.fillMaxWidth().heightIn(min = rowHeight)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = title }
-            .padding(vertical = 8.dp),
+            .padding(vertical = if (subtitle == null) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -590,9 +590,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             Icon(icon, foreground, size = if (icon == IconKind.PIGEON) 34.dp else 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AppText.BodyStrong, color = foreground, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+            Text(title, style = AppText.BodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp), color = foreground, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
             subtitle?.let {
-                Text(it, style = AppText.Caption, color = TextSecondary, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+                Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
             }
         }
         when {
@@ -803,7 +803,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
         Text(
             value,
             style = (if (mono) AppText.Secondary.copy(fontFamily = FontFamily.Monospace) else AppText.Secondary)
-                .copy(fontWeight = FontWeight.SemiBold),
+                .copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
             color = DeepInk,
             textAlign = TextAlign.End,
         )

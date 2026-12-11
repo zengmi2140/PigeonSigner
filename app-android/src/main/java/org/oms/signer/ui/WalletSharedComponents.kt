@@ -71,6 +71,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
     signerLabel: String,
     modifier: Modifier = Modifier,
     overlapsCardBehind: Boolean = false,
+    detailShadow: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val finish = WalletCardFinishes[profile.colorSlot]
@@ -81,6 +82,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
         model = profile.signerBinding.cardModel,
         modifier = modifier.then(clickModifier),
         overlapsCardBehind = overlapsCardBehind,
+        detailShadow = detailShadow,
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
@@ -105,7 +107,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                     color = finish.foreground,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
@@ -151,7 +153,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                         signerLabel,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        lineHeight = 14.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = finish.foreground,
                         maxLines = 1,

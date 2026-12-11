@@ -36,6 +36,8 @@ import org.oms.signer.bindings.PendingCardPin
 
 private val DEFAULT_HOME_NETWORK = AppNetwork.BITCOIN
 
+internal enum class SessionEndReason { NORMAL, INTERRUPTED, INTERNAL_ERROR }
+
 internal fun defaultHomeNetwork(): AppNetwork = DEFAULT_HOME_NETWORK
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -290,6 +292,8 @@ class SessionController(
     internal var initializationReturnRequested = false
     /** Set when the user finished a successful initialization and returned to the card actions. */
     internal var initializationFinished = false
+    internal var sessionEndReason = SessionEndReason.NORMAL
+        private set
     @Volatile var lastResetOutcomeUnknown = false
         internal set
     internal var resetReturnPending = false
@@ -329,7 +333,7 @@ class SessionController(
         restoreCardActionsImpl(model, identified)
 
     /**
-     * Card tools and completed card initialization return to [HostPage.CARD_ACTIONS]; signing or
+     * Card tools return to [HostPage.CARD_ACTIONS]; completed initialization returns to [HostPage.HOME]; signing or
      * seed sessions without a card-tools context return to [HostPage.HOME].
      */
     fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false, cardFlow: Boolean = false) =
@@ -337,7 +341,7 @@ class SessionController(
 
     fun endAtCardActions() = endAtCardActionsImpl()
 
-    fun finishCardInit(saveToWallets: Boolean = true) = finishCardInitImpl(saveToWallets)
+    fun finishCardInit() = finishCardInitImpl()
 
     fun dismissCardInitFinished() = dismissCardInitFinishedImpl()
 
@@ -962,6 +966,11 @@ class SessionController(
         checkOwner()
         if (closing) return
         closing = true
+        sessionEndReason = when {
+            internalError -> SessionEndReason.INTERNAL_ERROR
+            timedOut || externalConnection -> SessionEndReason.INTERRUPTED
+            else -> SessionEndReason.NORMAL
+        }
         val enrollment = confirmedEnrollment
         confirmedEnrollment = null
         val openProfileId = pendingOpenProfileId

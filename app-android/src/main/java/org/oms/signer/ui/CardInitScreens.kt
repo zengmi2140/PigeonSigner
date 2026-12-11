@@ -2,6 +2,8 @@ package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -29,7 +34,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.CardInitAccount
@@ -102,7 +110,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
         }
         CardInitStage.CARD_ENTROPY -> {
             val collecting = view.waitingForTap || view.writing
-            InitPage(center = collecting, foot = {
+            InitPage(center = true, foot = {
                 if (!collecting) {
                     Primary(
                         if (view.notice == null) "贴卡获取随机数" else "重新贴卡获取",
@@ -125,15 +133,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
                 } else {
                     Title("采集卡片随机数", center = true)
                     Sub("助记词将由手机系统与卡片安全芯片的随机数混合生成。即使其中一方存在缺陷，只要另一方正常，助记词依然具备充足随机性。", center = true)
-                    val hex = view.lockedIdentityHex ?: view.setupIdentityKeyHex
-                    CardIdentityStatusCard(
-                        org.oms.signer.session.cardSessionLabel(view.model),
-                        subtitle = if (view.setupComplete) "已识别 · 空白卡" else null,
-                        rows = buildList {
-                            hex?.let { add(Triple("卡片身份", it.take(12).chunked(4).joinToString(" ") + "…", null)) }
-                            add(Triple("随机来源", "手机系统 + 卡片芯片", null))
-                        },
-                    )
+                    CardEntropySources()
                     if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, kind = HintKind.WARNING) }
                 }
             }
@@ -466,23 +466,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
         } else TapStage(view, nfcState, flow, enabled, nfcReady, "核对写入结果",
             "写入中途连接中断。请留好纸质备份，贴回同一张卡只读确认状态（不会重复写入）。",
             animate = visible && state.foreground && !state.endConfirmation)
-        CardInitStage.RESULT -> InitPage(center = true, foot = {
-            Primary(
-                if (state.enrollingWallet) "为钱包命名" else "保存到我的钱包",
-                enabled = enabled,
-            ) { session.finishCardInit(saveToWallets = true) }
-            if (!state.enrollingWallet) {
-                Ghost("暂不保存，返回卡片工具", enabled = enabled) { session.finishCardInit(saveToWallets = false) }
-            }
-        }) {
-            HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
-            Title("钱包已写入卡片", center = true)
-            Sub(
-                if (state.enrollingWallet) "助记词已写入硬件卡并通过核对，下一步为钱包命名。"
-                else "助记词已写入硬件卡并通过账户读回核对。",
-                center = true,
-            )
-        }
+        CardInitStage.RESULT -> InitPage(center = true) { }
         CardInitStage.STOPPED -> InitPage {
             HeroBadge(IconKind.WARNING, if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) HintKind.DANGER else HintKind.WARNING)
             val isUnknownOutcome = view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP
@@ -500,6 +484,60 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             if (details.isNotEmpty()) {
                 Disclosure("查看详情", details)
             }
+        }
+    }
+}
+
+@Composable private fun CardEntropySources() {
+    Column(
+        Modifier.fillMaxWidth().clip(AppShape.Large).background(SurfaceWhite)
+            .border(1.dp, Hair, AppShape.Large).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable fun Source(label: String, description: String, background: Color, border: Color, foreground: Color, modifier: Modifier) {
+                Column(modifier.clip(AppShape.Inset).background(background).border(1.dp, border, AppShape.Inset)
+                    .padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, style = AppText.Caption, color = foreground, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text("256-bit", style = AppText.H2, color = DeepInk, fontWeight = FontWeight.Bold)
+                    Text(description, style = AppText.Caption, color = TextTertiary, textAlign = TextAlign.Center)
+                }
+            }
+            Source("手机系统", "系统随机数", InfoBg, InfoOutline, BrandBlue, Modifier.weight(1f))
+            Text("+", style = AppText.H1, color = BrandBlue)
+            Source("卡片芯片", "芯片随机数", SuccessBg, SuccessOutline, Color(0xff047857), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().clip(AppShape.Control).background(IconWellBg)
+            .padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("共同混合生成", style = AppText.Caption, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+            Text("24 个助记词", style = AppText.Caption, color = DeepInk, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable internal fun CardInitializationComplete(model: org.oms.signer.bindings.CardModel?, onHome: () -> Unit) {
+    Page(centerBody = true, head = {
+        if (model == org.oms.signer.bindings.CardModel.KEYCARD4) KeycardSetupStepHint(3)
+        else CardWorkflowProgress(3)
+    }, foot = { Primary("返回首页", onClick = onHome) }) {
+        Box(Modifier.size(54.dp).clip(CircleShape).background(SuccessBg).border(1.dp, SuccessOutline, CircleShape),
+            contentAlignment = Alignment.Center) { Icon(IconKind.CHECK, OfflineGreen, size = 24.dp) }
+        Title("写卡完成，秘密已清空", center = true)
+        Sub("助记词已写入卡片安全芯片并完成核对，手机不保存助记词。", center = true)
+        Column(Modifier.fillMaxWidth().clip(AppShape.Large).background(SurfaceWhite)
+            .border(1.dp, Hair, AppShape.Large).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            @Composable fun StatusRow(label: String, value: String, color: Color) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, style = AppText.Secondary, color = TextTertiary)
+                    Text(value, style = AppText.Secondary, color = color, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            StatusRow("临时助记词缓存", "已清除", OfflineGreen)
+            Hairline()
+            StatusRow("本次开卡流程", "已安全关闭", OfflineGreen)
+            Hairline()
+            StatusRow("手机留存秘密", "不保存助记词", DeepInk)
         }
     }
 }

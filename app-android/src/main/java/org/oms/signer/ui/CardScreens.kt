@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -133,9 +134,12 @@ import org.oms.signer.session.satochipIdentityMessage
                         repeat(count) { column ->
                             val dot = Offset(start + column * (2 * radius + gap), y)
                             if (index++ < length) drawCircle(DeepInk, radius, dot)
-                            else drawCircle(Line, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
+                            else drawCircle(DeepInk, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
                         }
                     }
+                }
+                if (LocalViewport.current > 650.dp) {
+                    Spacer(Modifier.height((LocalViewport.current - 650.dp).coerceAtMost(64.dp)))
                 }
             }
             val digitsEnabled = submitEnabled && length < input.lengths.last
@@ -147,19 +151,19 @@ import org.oms.signer.session.satochipIdentityMessage
                 for (first in 1..7 step 3) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (digit in first until first + 3) {
-                            KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
+                            KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled, pinStyle = true) {
                                 addDigit(digit)
                             }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true) {
+                    KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true, pinStyle = true) {
                         input.clear()
                         length = input.length
                     }
-                    KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) { addDigit(0) }
-                    KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true) {
+                    KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled, pinStyle = true) { addDigit(0) }
+                    KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true, pinStyle = true) {
                         input.backspace()
                         length = input.length
                     }
@@ -178,7 +182,7 @@ import org.oms.signer.session.satochipIdentityMessage
     ) {
         if (targetCard != null) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                StatusBadge("目标卡片：$targetCard", color = TextSecondary, backgroundColor = IconWellBg)
+                StatusBadge("目标卡片：$targetCard", color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
             }
             CardActionTitle(title, center = true)
             val lengths = input.lengths
@@ -200,7 +204,7 @@ import org.oms.signer.session.satochipIdentityMessage
                     repeat(count) { column ->
                         val dot = Offset(start + column * (2 * radius + gap), y)
                         if (index++ < length) drawCircle(DeepInk, radius, dot)
-                        else drawCircle(Line, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
+                        else drawCircle(DeepInk, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
                     }
                 }
             }
@@ -462,23 +466,23 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     subtitle: String? = null,
     leadingIcon: IconKind? = IconKind.CARD,
 ) {
-    SubtleCard(spacing = 8.dp) {
+    SubtleCard(spacing = 9.dp) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             leadingIcon?.let { icon ->
                 Box(
-                    Modifier.size(36.dp).clip(AppShape.Small).background(IconWellBg),
+                    Modifier.size(34.dp).clip(AppShape.Small).background(IconWellBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(icon, DeepInk, size = 18.dp)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = AppText.H2, color = DeepInk)
-                subtitle?.let { Tiny(it) }
+                Text(name, style = AppText.H2.copy(fontSize = 15.sp, lineHeight = 21.sp), color = DeepInk)
+                subtitle?.let { Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary) }
             }
         }
         if (rows.isNotEmpty()) Hairline()
@@ -489,7 +493,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, Modifier.weight(1f), style = AppText.Secondary, color = TextSecondary)
+                Text(label, Modifier.weight(1f), style = AppText.Secondary.copy(fontSize = 12.sp, lineHeight = 18.sp), color = TextTertiary)
                 CardStatusValue(value, alert)
             }
         }

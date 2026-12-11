@@ -233,7 +233,7 @@ internal fun WalletDetail(
         var pendingAddressNotice by remember(profile.profileId, profile.pendingMultisig) { mutableStateOf(false) }
         Box(Modifier.fillMaxSize()) {
             when (page) {
-                DetailPage.OVERVIEW -> Page(foot = {
+                DetailPage.OVERVIEW -> Page(spacing = 24.dp, foot = {
                     Primary("扫描交易", enabled = !editBusy && wallet != null, icon = IconKind.QR) {
                         if (profile.pendingMultisig) showUnconfiguredMultisigRisk = true else onSign(profile)
                     }
@@ -275,6 +275,7 @@ internal fun WalletDetail(
                                         }
                                     }
                                 },
+                            detailShadow = true,
                         )
                     }
                     editError?.let { HintCard(it, kind = HintKind.DANGER) }

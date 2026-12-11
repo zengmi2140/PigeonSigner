@@ -20,6 +20,22 @@ private fun fails(block: () -> Unit): Boolean =
 internal fun checkSessionHandoffBinder(): String {
     val handler = Handler(Looper.getMainLooper())
     checkCardStorageHandoff(handler)
+    for (cleaned in listOf(false, true)) {
+        val failed = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD, onDeath = {})
+        check(registerSession(failed, SessionLifetime(handler) {}))
+        reportSessionResult(failed, cleaned, null, false, false, endReason = org.oms.signer.session.SessionEndReason.INTERNAL_ERROR)
+        val result = SessionHandoff::class.java.getDeclaredField("result").apply { isAccessible = true }
+            .get(failed) as? SessionResult
+        check(result?.endReason == org.oms.signer.session.SessionEndReason.INTERNAL_ERROR && result.cleaned == cleaned)
+        check(sessionFailureNotice(result, validReturn = true) == "本次操作异常结束，请重新开始。")
+        check(sessionFailureNotice(result.copy(resetResultUnknown = true), validReturn = true)?.startsWith("重置结果未知") == true)
+        failed.revoke()
+    }
+    val normal = SessionResult(cleaned = true, cardModel = null, interrupted = false, initializationFinished = false)
+    check(sessionFailureNotice(normal, validReturn = true) == null)
+    check(sessionFailureNotice(normal.copy(endReason = org.oms.signer.session.SessionEndReason.INTERRUPTED), validReturn = false) ==
+        "本次操作已中断，请重新开始。")
+    check(sessionFailureNotice(null, validReturn = false) == "会话已中断，请重新开始。")
     check(SessionAction.RETIRED_ACTION_1.ordinal == 1 && SessionAction.CARD_INIT.ordinal == 2)
     val retiredGateway = SessionHandoff(handler, onDeath = {})
     for (action in intArrayOf(1, 14)) {
@@ -143,7 +159,7 @@ internal fun checkSessionHandoffBinder(): String {
     )
     val storedInit = SessionHandoff::class.java.getDeclaredField("result").apply { isAccessible = true }
         .get(initEnroll) as? SessionResult
-    check(storedInit?.enrollment == cardInitEnrollment && storedInit.cardModel == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    check(storedInit == null) { "initialization must not return a wallet enrollment" }
     initEnroll.revoke()
 
     val abandoned = SessionHandoff(handler, onClosing = {}, onDeath = {})

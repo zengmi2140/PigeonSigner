@@ -31,6 +31,10 @@ internal fun keycardEntropySession(test: Instrumentation) {
         "keycard-entropy") {
         ui.seek("采集卡片随机数")
         ui.seek("贴卡获取随机数")
+        ui.seek("手机系统")
+        ui.seek("卡片芯片")
+        ui.seek("共同混合生成")
+        ui.seek("24 个助记词")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = entropy.copy(notice = CardInitNotice(CardInitProblem.CHANNEL_LOST))), "keycard-entropy-failed") {

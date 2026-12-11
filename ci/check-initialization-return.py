@@ -52,7 +52,7 @@ sh('shell','am','force-stop',application_id)
 sh('shell','am','start','-W','-n',application_id+'/'+MAIN_ACTIVITY)
 if find(snap(),'用前须知') is not None: ack()
 click('卡片工具，管理已存卡片、初始化新卡与重置卡片')
-click('初始化新卡，贴卡识别，设置身份、PIN 并写入钱包')
+click('初始化新卡')
 click('Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件')
 main=pid(application_id)
 for _ in range(40):
@@ -66,9 +66,11 @@ for _ in range(40):
  time.sleep(.25)
 else:raise Exception('session process survived')
 assert pid(application_id)==main,'home process changed'
-r=wait_for(lambda r:find(r,'卡片工具') is not None and find(r,'初始化新卡，贴卡识别，设置身份、PIN 并写入钱包') is not None,'did not return to card tools')
+time.sleep(1)
+r=wait_for(lambda r:find(r,'卡片工具') is not None and find(r,'初始化新卡') is not None,'did not return to card tools')
 assert find(r,'用前须知') is None
-click('初始化新卡，贴卡识别，设置身份、PIN 并写入钱包')
+assert not any(any(message in (t or '') for message in ('本次会话已结束', '会话已中断', '本次操作已中断')) for t in texts(r)), 'normal cancellation must be silent'
+click('初始化新卡')
 click('Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件')
 r=wait_for(lambda r:find(r,'初始化卡片') is not None,'missing card init after reentry')
 click('返回')
@@ -80,4 +82,14 @@ wait_for(lambda r:find(r,'卡片工具') is not None,'did not return to card too
 click('返回')
 r=wait_for(lambda r:find(r,'我的钱包') is not None,'did not return to home')
 assert find(r,'用前须知') is None,texts(r)
+click('添加钱包')
+wait_for(lambda r:find(r,'选择硬件签名卡') is not None,'add wallet did not open')
+click('返回')
+for _ in range(40):
+ if not pid(application_id+':session'):break
+ time.sleep(.25)
+else:raise Exception('add-wallet session process survived')
+time.sleep(1)
+r=wait_for(lambda r:find(r,'我的钱包') is not None,'add wallet did not return home')
+assert not any(any(message in (t or '') for message in ('本次会话已结束', '会话已中断', '本次操作已中断')) for t in texts(r)), 'add-wallet cancellation must be silent'
 print(json.dumps(dict(session_pid=old,main_pid=main,result='PASS session exit, card-tools return and navigation'),ensure_ascii=False))

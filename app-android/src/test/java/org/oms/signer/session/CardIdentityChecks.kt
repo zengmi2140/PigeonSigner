@@ -14,6 +14,12 @@ import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SatochipIdentityProbe
 import org.oms.signer.bindings.SatochipIdentityStatus
 
+private fun publicProfileForTest(account: org.oms.signer.bindings.CardInitAccount, record: CardIdentityRecord): WalletEnrollmentResult =
+    WalletEnrollmentResult(org.oms.signer.bindings.PublicWalletAccount(
+        account.network, AccountType.P2WPKH, account.path,
+        fingerprintHex(account.masterFingerprint).uppercase(java.util.Locale.ROOT), account.accountXpub, null,
+    ), WalletSignerBinding(record.keyHex, record.model))
+
 private class StaleCardChannel : CardChannel {
     var calls = 0
     var closes = 0
@@ -276,6 +282,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         flow.skipPassphrase()
         idle()
         check(flow.current.stage == CardInitStage.FINGERPRINT)
+        val readback = checkNotNull(flow.current.account)
         flow.confirmFingerprint()
         idle()
         if (flow.current.stage == CardInitStage.PIN) {
@@ -289,21 +296,19 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         check(flow.current.stage == CardInitStage.WRITE) { flow.current.stage }
         flow.onChannel(simulator.tap(), flow.current.tapToken)
         idle()
-        check(flow.current.outcome == org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) { flow.current.stage }
-        val readback = checkNotNull(flow.current.account)
         check(registry.readAll().single().let { it.model == model && it.source == CardIdentityRecordSource.NFC_SETUP } &&
             controller.takeEnrollmentResult() == null)
-        controller.finishCardInit()
         withTimeout(10000) { while (!exited) delay(1) }
-        val result = checkNotNull(controller.takeEnrollmentResult())
-        check(result.initializedCard && result.validate(AppNetwork.BITCOIN))
+        check(controller.takeEnrollmentResult() == null)
+        val result = publicProfileForTest(readback, registry.readAll().single())
+        check(result.validate(AppNetwork.BITCOIN))
         check(result.account.accountXpub == readback.accountXpub && result.account.accountType == AccountType.P2WPKH)
         check(result.binding.cardModel == model)
         check(registry.readAll().single().model == model)
 
         val binding = result.binding
         fun decode(hex: String) = ByteArray(hex.length / 2) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
-        val selected = result.copy(initializedCard = false)
+        val selected = result
         var profileExited = false
         val profileHost = SessionController(dispatcher, { profileExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
@@ -1049,6 +1054,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         idle(initHost)
         flow.skipPassphrase()
         idle(initHost)
+        val readback = checkNotNull(flow.current.account)
         flow.confirmFingerprint()
         idle(initHost)
         if (flow.current.stage == CardInitStage.PIN) {
@@ -1061,9 +1067,9 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         }
         flow.onChannel(simulator.tap(), flow.current.tapToken)
         idle(initHost)
-        initHost.finishCardInit()
         withTimeout(10000) { while (!initExited) delay(1) }
-        val profile = checkNotNull(initHost.takeEnrollmentResult()).copy(initializedCard = false)
+        check(initHost.takeEnrollmentResult() == null)
+        val profile = publicProfileForTest(readback, registry.readAll().single())
         val binding = profile.binding
         fun decode(hex: String) = ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         check(registry.readAll().single().let {

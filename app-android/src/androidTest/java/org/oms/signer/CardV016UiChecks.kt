@@ -182,6 +182,8 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.click("创建新的助记词")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
     ui.seek("采集卡片随机数")
+    ui.seek("共同混合生成")
+    ui.seek("24 个助记词")
     ui.click("贴卡获取随机数")
     tap(V016StatusChannel())
     if (scenario == 3) {

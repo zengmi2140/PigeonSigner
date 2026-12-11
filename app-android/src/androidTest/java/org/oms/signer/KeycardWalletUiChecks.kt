@@ -86,12 +86,6 @@ internal fun keycardWalletSession(test: Instrumentation) {
         ui.seek("写入中途连接中断。请留好纸质备份，贴回同一张卡只读确认状态（不会重复写入）。")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
-        stage = CardInitStage.RESULT, model = CardModel.KEYCARD4, setupComplete = true,
-        outcome = CardInitOutcome.READBACK_MATCHED)), "keycard-wallet-result") {
-        ui.seek("钱包已写入卡片")
-        ui.seek("保存到我的钱包")
-    }
-    UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.STOPPED, model = CardModel.KEYCARD4, setupComplete = true,
         notice = CardInitNotice(CardInitProblem.WALLET_NOT_WRITTEN), outcome = CardInitOutcome.SEED_NOT_SENT)), "keycard-wallet-stopped") {
         ui.seek("只读核对显示卡片仍没有钱包。本次没有重发助记词；如需继续，请重新开始流程。")

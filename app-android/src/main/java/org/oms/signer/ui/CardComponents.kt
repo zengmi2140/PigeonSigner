@@ -197,12 +197,18 @@ internal fun Modifier.cardFinish(finish: CardFinish, shape: RoundedCornerShape =
     model: CardModel,
     modifier: Modifier = Modifier,
     overlapsCardBehind: Boolean = false,
+    detailShadow: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shadow = if (overlapsCardBehind) {
         Modifier.dropShadow(
             AppShape.Large,
             Shadow(radius = 8.dp, color = DeepInk.copy(alpha = 0.13f), offset = DpOffset(0.dp, (-3).dp)),
+        )
+    } else if (detailShadow) {
+        Modifier.dropShadow(
+            AppShape.Large,
+            Shadow(radius = 18.dp, color = DeepInk.copy(alpha = if (finish.light) 0.10f else 0.18f), offset = DpOffset(0.dp, 8.dp)),
         )
     } else Modifier
     Box(modifier.then(shadow).cardFinish(finish)) {

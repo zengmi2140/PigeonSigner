@@ -56,11 +56,13 @@ def click(label):
 HOME_TITLE = "我的钱包"
 CLEAN_END_NOTICE = "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
 CRASH_END_NOTICE = "会话已中断，请重新开始。"
+INTERRUPTED_NOTICE = "本次操作已中断，请重新开始。"
 
 
 def return_home(main_pid, session_pid):
     wait_for(lambda: pid(args.package + ":session") is None, f"session process {session_pid} survived")
     assert pid(args.package) == main_pid, "home process changed"
+    time.sleep(1)
     def home_nodes():
         current = nodes()
         return current if any(node.get("text") in (HOME_TITLE, "卡片工具") for node in current) else None
@@ -68,13 +70,13 @@ def return_home(main_pid, session_pid):
 
 
 def open_card_tools_if_needed():
-    if find("初始化新卡，贴卡识别，设置身份、PIN 并写入钱包") is None:
+    if find("初始化新卡") is None:
         click("卡片工具，管理已存卡片、初始化新卡与重置卡片")
 
 
 def start_card_init_session():
     open_card_tools_if_needed()
-    click("初始化新卡，贴卡识别，设置身份、PIN 并写入钱包")
+    click("初始化新卡")
     click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("初始化卡片"), "card-init page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
@@ -82,7 +84,7 @@ def start_card_init_session():
 
 def start_card_reset_session():
     open_card_tools_if_needed()
-    click("重置卡片，清空卡内钱包与 PIN，恢复未设置状态")
+    click("重置卡片")
     click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("重置卡片"), "card-reset page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
@@ -95,7 +97,7 @@ try:
     child = start_card_init_session()
     click("返回")
     home = return_home(main_pid, child)
-    assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing"
+    assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal exit must be silent"
 
     # Tier C card-init IDENTIFY preserves the :session process across backgrounding.
     tier_c = start_card_init_session()
@@ -106,7 +108,7 @@ try:
     assert pid(args.package + ":session") == tier_c, "Tier C session process did not survive backgrounding"
     click("返回")
     home = return_home(main_pid, tier_c)
-    assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing after Tier C return"
+    assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal Tier C exit must be silent"
 
     # Public card-reset identification stays open across both backgrounding and focus loss.
     second = start_card_reset_session()
@@ -131,7 +133,7 @@ try:
         time.sleep(args.freeze_seconds)
         click("返回")
         home = return_home(main_pid, frozen)
-        assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing after cached session"
+        assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal cached session exit must be silent"
 
     if args.kill_session:
         third = start_card_init_session()

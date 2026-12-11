@@ -274,11 +274,7 @@ private fun CardFamilyChoice(
     openNfcSettings: () -> Unit = {},
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
-    Page(spacing = 12.dp, foot = {
-        if (state.cardInitFinished) {
-            HintCard("初始化已完成，本次用到的助记词和 PIN 已从内存清除。返回首页点击「添加钱包」即可保存使用。", kind = HintKind.INFO)
-        }
-    }) {
+    Page(spacing = 12.dp) {
         SubtleCard(spacing = 0.dp) {
             ListRow(
                 title = "我的卡片",

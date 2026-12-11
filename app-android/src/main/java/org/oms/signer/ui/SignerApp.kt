@@ -186,13 +186,7 @@ internal fun SignerApp(
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
     var settingsDirectReturnHome by remember { mutableStateOf(false) }
-    LaunchedEffect(state.page, state.cardInitFinished) {
-        if (!state.cardInitFinished) return@LaunchedEffect
-        if (state.page == HostPage.CARD_ACTIONS) {
-            delay(3000)
-        }
-        session.dismissCardInitFinished()
-    }
+    BackHandler(enabled = state.cardInitFinished) { session.dismissCardInitFinished() }
     val returnFromSettings = {
         if (settingsDirectReturnHome && settingsPage == SettingsPage.USAGE) {
             settingsDirectReturnHome = false
@@ -336,7 +330,7 @@ internal fun SignerApp(
         }
     }
     val gated = !state.connectivity.offline && state.page in entryPages
-    val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME &&
+    val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME && !state.cardInitFinished &&
         state.startupRiskAcknowledged && !gated && settingsPage == null &&
         walletProfileState?.stage == WalletProfileStage.Open
     var workbenchChrome by remember { mutableStateOf(WorkbenchChrome()) }
@@ -387,9 +381,9 @@ internal fun SignerApp(
                         state.page != HostPage.ENDED && profileGate == null
                     if (showTopBar) {
                         TopBar(
-                            title = settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state),
+                            title = if (state.cardInitFinished) "初始化卡片" else settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state),
                             showBack = !state.endConfirmation && !state.transaction.confirmSigningAbandon &&
-                                (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
+                                (state.cardInitFinished || settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                     state.page in backPages ||
                                         (state.page == HostPage.CARD_INIT && initView != null && (initView.stage in initBackStages ||
                                             (initView.stage in setOf(CardInitStage.WRITE, CardInitStage.VERIFY) && !initView.writing)))
@@ -400,6 +394,7 @@ internal fun SignerApp(
                             busy = state.busy && !signingPage,
                             onBack = {
                                 when {
+                                    state.cardInitFinished -> session.dismissCardInitFinished()
                                     settingsPage != null -> returnFromSettings()
                                     activeChrome != null -> activeChrome.onBack?.invoke()
                                     else -> back()
@@ -417,6 +412,7 @@ internal fun SignerApp(
                             inMultiWindow && state.page != HostPage.ENDED -> MultiWindowPage()
                             gated -> OfflineGate(state.connectivity, openSystemSettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
+                            state.cardInitFinished -> CardInitializationComplete(state.cardInit?.model, session::dismissCardInitFinished)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
                                 pendingEnrollment, cardRecords, walletProfileState.profiles, enrollmentSaving, enrollmentSaveError,
                                 onSaveEnrollment, onCancelEnrollment, { workbenchChrome = it },

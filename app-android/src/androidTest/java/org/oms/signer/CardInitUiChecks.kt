@@ -560,11 +560,6 @@ private fun checkGeneratedRoute(
         val original = state.value
         try {
             test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
-                stage = CardInitStage.RESULT, outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)) }
-            ui.seek("钱包已写入卡片")
-            ui.seek("保存到我的钱包")
-            UiSnapshots.capture(test,"17-initialized-public-state-fixture")
-            test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
                 stage = CardInitStage.STOPPED, outcome = org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)) }
             ui.seek("写入命令已发出，但未完成读回。请保留助记词备份。")
             ui.seek("查看详情")
@@ -701,8 +696,8 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
 
 
 /**
- * Home side of the initialization return: the notice appears only for a finished initialization,
- * returns to the card actions, disappears on its own, and a fresh signing entry still works.
+ * Home side of the initialization return: only a finished initialization shows the completion page,
+ * and returning home leaves the add-wallet entry available.
  *
  * The session reports the finished flag over the handoff; that half and the controller state are covered
  * by `cardInitChecks`. A real session death ends the instrumentation session, so this check drives the
@@ -715,19 +710,26 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     val ui = UiActions(test)
     val host = home.session
     ui.seek("我的钱包")
-    val message = "初始化已完成，本次用到的助记词和 PIN 已从内存清除。返回首页点击「添加钱包」即可保存使用。"
+    val message = "写卡完成，秘密已清空"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
-    // The notice dismisses itself after three seconds, so look for it before anything else.
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) != null }
-    check(host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.cardInitFinished)
-    check(host.state.value.cardInit == null && host.state.value.wallet == null)
+    check(host.state.value.page == HostPage.HOME && host.state.value.cardInitFinished)
+    check(host.state.value.wallet == null)
+    ui.seek("返回首页")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "保存到我的钱包") == null)
+    UiSnapshots.capture(test, "card-init-complete-satochip")
+    ui.click("返回首页")
     ui.await { !host.state.value.cardInitFinished }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }
+    test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.KEYCARD4, initializationFinished = true) }
+    ui.seek(message)
+    UiSnapshots.capture(test, "card-init-complete-keycard")
+    ui.click("返回首页")
     // A session that did not finish an initialization must not show the notice.
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = false) }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }
     test.runOnMainSync { host.backFromCardActions() }
     ui.click("添加钱包")
     ui.seek("选择硬件签名卡")
@@ -735,5 +737,5 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     ui.seek("Keycard，4.0，Status 团队开源智能卡，支持 Keycard 4.0 与 12 位 PUK 解锁")
     // Returning from CARD_FAMILY ends the :session process, which is verified cross-process by
     // check-initialization-return.py and check-session-handoff.py.
-    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
+    return "PASS: completed initialization page, home return, and fresh card enrollment entry"
 }

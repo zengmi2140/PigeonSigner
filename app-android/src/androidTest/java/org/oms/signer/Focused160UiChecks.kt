@@ -60,6 +60,32 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         ui.seek("贴卡识别")
         ui.seek("将卡片贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。")
         UiSnapshots.capture(test, "160-card-pin-management")
+        if (UiSnapshots.enabled) {
+            val probe = org.oms.signer.bindings.CardCredentialProbe(
+                model = org.oms.signer.bindings.CardModel.KEYCARD4, initialized = true, seeded = true,
+                pinBlocked = false, pinTriesRemaining = 3u, pukTriesRemaining = 5u, registered = true,
+                identityPublicKey = null, identityFingerprint = null, issuer = null,
+                supportsPukUnblock = true, requiresFirstUseRiskConfirmation = false,
+                pinRules = org.oms.signer.bindings.CardPinRules(6u, 6u, true, 12u),
+            )
+            for ((stage, name) in listOf(
+                org.oms.signer.session.CardPinManageStage.ENTER_OLD_PIN to "pin-manage-old-pin-public",
+                org.oms.signer.session.CardPinManageStage.ENTER_PUK to "pin-manage-puk-public",
+            )) {
+                val view = org.oms.signer.session.CardPinManageView(stage = stage, probe = probe, expectedCardLabel = "Keycard #1")
+                // Settling waitingForTap=false first ensures any in-flight NFC cancel callback fires before the snapshot.
+                UiSnapshots.state(test, activity, host.state.value.copy(cardPinManage = view), name, inspect = {
+                    val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+                    @Suppress("UNCHECKED_CAST")
+                    val mutable = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+                    if (mutable.value.cardPinManage?.stage != stage) {
+                        test.runOnMainSync { mutable.value = mutable.value.copy(cardPinManage = view) }
+                        test.waitForIdleSync()
+                        android.os.SystemClock.sleep(250)
+                    }
+                })
+            }
+        }
         writeSessionStatus(test, statusFile, "PASS: focused 160 card UI")
         SystemClock.sleep(500)
         test.runOnMainSync { host.endSession() }

@@ -29,6 +29,7 @@ import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityStorage
 import org.oms.signer.session.CardSetupRecovery
 import org.oms.signer.session.CardSetupRecoveryStep
+import org.oms.signer.session.SessionEndReason
 import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
 import java.util.UUID
 
@@ -63,7 +64,17 @@ internal data class SessionResult(
     val openProfileId: UUID? = null,
     val resetResultUnknown: Boolean = false,
     val cardSetupRecovery: CardSetupRecovery? = null,
+    val endReason: SessionEndReason = SessionEndReason.NORMAL,
 )
+
+internal fun sessionFailureNotice(result: SessionResult?, validReturn: Boolean): String? = when {
+    result?.resetResultUnknown == true -> "重置结果未知，卡片可能已被修改。请保留助记词备份，并重新贴卡只读核对卡片状态。"
+    result?.endReason == SessionEndReason.INTERNAL_ERROR -> "本次操作异常结束，请重新开始。"
+    result?.endReason == SessionEndReason.INTERRUPTED || result?.interrupted == true || (result != null && !validReturn) ->
+        "本次操作已中断，请重新开始。"
+    result == null || !result.cleaned -> "会话已中断，请重新开始。"
+    else -> null
+}
 
 internal const val HANDOFF_BINDER = "handoff"
 internal const val HANDOFF_ACTION = "action"
@@ -197,9 +208,7 @@ internal class SessionHandoff(
                 val enrollment = if (hasEnrollment == 1) {
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
-                        SessionAction.ADD_CARD -> true
-                        SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE, SessionAction.CARD_SETUP_RECOVERY ->
-                            policy == null && initializationFinished
+                        SessionAction.ADD_CARD -> !initializationFinished
                         SessionAction.CARD_SIGN ->
                             policy == null && !initializationFinished
                         else -> false
@@ -236,7 +245,11 @@ internal class SessionHandoff(
                         else -> return false
                     }
                 } else null
-                if (data.dataAvail() != 0) return false
+                val endReason = if (data.dataAvail() >= 4) {
+                    SessionEndReason.entries.getOrNull(data.readInt()) ?: return false
+                } else if (interrupted) SessionEndReason.INTERRUPTED else SessionEndReason.NORMAL
+                if (data.dataAvail() != 0 ||
+                    (endReason != SessionEndReason.NORMAL && (initializationFinished || enrollment != null || openProfileId != null))) return false
                 val card = when (model) {
                     0 -> CardModel.SATOCHIP_V0_12
                     1 -> CardModel.SATOCHIP_V0_16
@@ -254,6 +267,7 @@ internal class SessionHandoff(
                         openProfileId = openProfileId,
                         resetResultUnknown = resetResultUnknown,
                         cardSetupRecovery = resume,
+                        endReason = endReason,
                     )
                 }
                 reply?.writeNoException()
@@ -459,6 +473,7 @@ internal fun reportSessionResult(
     openProfileId: UUID? = null,
     resetResultUnknown: Boolean = false,
     cardSetupRecovery: CardSetupRecovery? = null,
+    endReason: SessionEndReason = if (interrupted) SessionEndReason.INTERRUPTED else SessionEndReason.NORMAL,
 ) {
     val data = Parcel.obtain()
     try {
@@ -473,6 +488,7 @@ internal fun reportSessionResult(
         data.writeInt(if (resetResultUnknown) 1 else 0)
         data.writeInt(if (cardSetupRecovery != null) 1 else 0)
         if (cardSetupRecovery != null) data.writeCardSetupRecovery(cardSetupRecovery)
+        data.writeInt(endReason.ordinal)
         parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
     } catch (_: Exception) {
         // The entry process has already gone away.

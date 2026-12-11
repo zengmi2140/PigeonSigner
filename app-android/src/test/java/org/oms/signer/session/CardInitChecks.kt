@@ -973,7 +973,7 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
 
 private fun finishInitializationChecks(words: List<String>) = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    for (route in listOf("button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
+    for (route in listOf("auto", "cleanup-fail", "button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
         var exits = 0
         var completion: Triple<Boolean, CardModel?, Boolean>? = null
         val controller = SessionController(dispatcher = dispatcher, exitProcess = { exits++ },
@@ -1003,6 +1003,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             override fun cancel() {
                 backup.cancel()
                 backupCleared = backup.wordCount() == 0
+                if (route == "cleanup-fail") error("injected cleanup failure")
             }
         }
         val displayedWords = ByteArray(24).apply { this[22] = 3 }
@@ -1022,7 +1023,8 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         state.value = state.value.copy(cardInit = result)
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         controller.trackCameraDrain(drain)
-        if (route == "button") controller.finishCardInit(saveToWallets = false) else controller.cancelCardInit()
+        if (route == "auto" || route == "cleanup-fail") controller.cardInitHost.publish(result)
+        else if (route == "button") controller.finishCardInit() else controller.cancelCardInit()
         check(!state.value.cardInitFinished)
         if (route == "background" || route == "cancel-background") controller.background()
         if (route == "cancel-offline") controller.updateConnectivity(Connectivity(false, true, false))
@@ -1042,11 +1044,14 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
                 "initialization PIN remained consumable after teardown: $route"
             }
         } finally { pin.close() }
-        if (route == "button" || route == "back") {
+        if (route == "auto" || route == "button" || route == "back") {
             check(exits == 1 && completion == Triple(true, CardModel.SATOCHIP_V0_12, true)) {
                 "a finished initialization must report the cleanup notice: $route -> $completion"
             }
             check(flow.displayedWord(0) == -1)
+            check(controller.takeEnrollmentResult() == null)
+        } else if (route == "cleanup-fail") {
+            check(exits == 1 && completion == Triple(false, null, false) && state.value.page == HostPage.ENDED)
         } else {
             check(exits == 1 && completion == Triple(true, null, false) && state.value.page == HostPage.ENDED)
         }
@@ -1060,7 +1065,7 @@ private fun initializationReturnNotice() = runBlocking {
     controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     controller.foreground()
     controller.returnFromSession(CardModel.SATOCHIP_V0_12, initializationFinished = true)
-    check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.cardInitFinished)
+    check(controller.state.value.page == HostPage.HOME && controller.state.value.cardInitFinished)
     controller.dismissCardInitFinished()
     check(!controller.state.value.cardInitFinished)
     controller.returnFromSession(CardModel.SATOCHIP_V0_12, initializationFinished = false)

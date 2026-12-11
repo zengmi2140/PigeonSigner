@@ -66,6 +66,18 @@ fun main() = runBlocking {
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
 
+    for (cleanupFails in listOf(false, true)) {
+        var finished = false
+        var observed: Pair<Boolean, SessionEndReason>? = null
+        lateinit var host: SessionController
+        host = SessionController(dispatcher, { finished = true },
+            onSessionClosed = { cleaned, _, _ -> observed = cleaned to host.sessionEndReason },
+            onSessionClosing = { if (cleanupFails) error("injected cleanup failure") })
+        host.endSession(internalError = true)
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(observed == (!cleanupFails to SessionEndReason.INTERNAL_ERROR))
+    }
+
     run {
         val nav = SessionController(dispatcher, {})
         check(nav.state.value.page == HostPage.HOME)

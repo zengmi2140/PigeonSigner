@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardFamily
@@ -35,11 +34,12 @@ internal fun SessionController.returnFromSessionImpl(
         cardModel = model
         cardVersionResolved = true
     }
-    val target = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME
+    val target = if (initializationFinished) HostPage.HOME else if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME
     update {
         it.copy(
             page = target,
             cardInitFinished = initializationFinished,
+            cardInit = if (initializationFinished && model != null) CardInitView(stage = CardInitStage.RESULT, model = model) else null,
             error = null,
             cardIdentify = null,
             pendingSessionLaunch = null,
@@ -54,31 +54,13 @@ internal fun SessionController.endAtCardActionsImpl() {
     endSession()
 }
 
-internal fun SessionController.finishCardInitImpl(saveToWallets: Boolean = true) {
+internal fun SessionController.finishCardInitImpl() {
     checkOwner()
     val current = state.value
     if (!available() || current.page != HostPage.CARD_INIT || !current.connectivity.offline) return
     val flow = activeCardInit ?: return
     if (flow.current.stage != CardInitStage.RESULT ||
         flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
-    if (saveToWallets) {
-        val account = flow.current.account ?: return
-        val identity = if (cardModel == CardModel.KEYCARD4) cardInitTrusted.takeIf { it.size == 33 }?.let(::authentikeyHex)
-            else flow.verifiedSatochipIdentity()
-        if (identity == null) {
-            update { it.copy(error = HostError.INTERNAL) }
-            return
-        }
-        confirmedEnrollment = WalletEnrollmentResult(
-            org.oms.signer.bindings.PublicWalletAccount(
-                account.network, AccountType.P2WPKH, account.path,
-                fingerprintHex(account.masterFingerprint).uppercase(java.util.Locale.ROOT),
-                account.accountXpub, null,
-            ),
-            WalletSignerBinding(identity, cardModel),
-            initializedCard = true,
-        )
-    }
     initializationReturnRequested = true
     initializationFinished = true
     endSession()
@@ -86,7 +68,7 @@ internal fun SessionController.finishCardInitImpl(saveToWallets: Boolean = true)
 
 internal fun SessionController.dismissCardInitFinishedImpl() {
     checkOwner()
-    update { it.copy(cardInitFinished = false) }
+    update { it.copy(cardInitFinished = false, cardInit = null) }
 }
 
 internal fun SessionController.showCardToolsImpl() {

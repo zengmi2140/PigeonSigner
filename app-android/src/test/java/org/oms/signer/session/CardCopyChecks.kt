@@ -144,7 +144,7 @@ fun main() {
     check(safetySource.contains("「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）")) {
         "locked Keycard guidance must follow option B"
     }
-    check(safetySource.contains("应用会退出当前秘密会话进程并返回卡片工具页")) {
+    check(safetySource.contains("应用会退出当前秘密会话进程并显示完成页，之后返回首页")) {
         "card-init cleanup wording must match docs/02"
     }
     for (term in listOf("您", "恢复出厂", "联网钱包")) {

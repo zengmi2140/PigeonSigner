@@ -19,7 +19,13 @@ internal fun SessionController.buildCardInitHost(): CardInitHost = object : Card
     override fun available() = this@buildCardInitHost.available() && state.value.page == HostPage.CARD_INIT
     override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) =
         taskRunner.runSubflow(work = work, discard = discard, done = done)
-    override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
+    override fun publish(view: CardInitView) {
+        if (closing) return
+        update { it.copy(cardInit = view) }
+        if (view.stage == CardInitStage.RESULT && view.outcome == org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) {
+            scope.launch { finishCardInit() }
+        }
+    }
     override fun resolveCardModel(model: CardModel) {
         this@buildCardInitHost.cardModel = model
         this@buildCardInitHost.cardVersionResolved = true
@@ -32,7 +38,7 @@ internal fun SessionController.cancelCardInitImpl() {
     checkOwner()
     if (state.value.page != HostPage.CARD_INIT) return
     val current = state.value
-    if (current.cardInit?.stage == CardInitStage.RESULT) finishCardInit(saveToWallets = current.enrollingWallet)
+    if (current.cardInit?.stage == CardInitStage.RESULT) finishCardInit()
     else endCardInitialization()
 }
 

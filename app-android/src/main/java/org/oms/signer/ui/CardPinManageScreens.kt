@@ -2,11 +2,15 @@ package org.oms.signer.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.CardCredentialAction
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIssuer
@@ -22,6 +26,14 @@ import org.oms.signer.session.cardSessionLabel
 private fun pinManageTapMessage(nfc: NfcReaderState): String =
     if (nfc.status == NfcReaderStatus.IDLE || nfc.status == NfcReaderStatus.SCANNING) ""
     else cardNfcMessage(nfc.status)
+
+@Composable
+private fun PinManagePrompt(title: String, guidance: String) {
+    Text(title, Modifier.fillMaxWidth(), color = DeepInk, textAlign = TextAlign.Center,
+        style = AppText.H1.copy(fontSize = 18.sp, lineHeight = 24.sp))
+    Text(guidance, Modifier.fillMaxWidth(), color = TextSecondary, textAlign = TextAlign.Center,
+        style = AppText.Body.copy(fontSize = 13.sp, lineHeight = 20.sp))
+}
 
 @Composable
 internal fun CardPinManageScreen(
@@ -99,7 +111,7 @@ internal fun CardPinManageScreen(
                     revision = view.pinRevision,
                     notice = {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            StatusBadge(pillText, color = TextSecondary, backgroundColor = IconWellBg)
+                            StatusBadge(pillText, color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
                         }
                         val triesLeft = probe?.pinTriesRemaining
                         val triesLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
@@ -114,8 +126,7 @@ internal fun CardPinManageScreen(
                         }
                     },
                     inputPrompt = {
-                        CardActionTitle(headingText, center = true)
-                        Sub(guidanceText, center = true)
+                        PinManagePrompt(headingText, guidanceText)
                     },
                 )
             }
@@ -145,7 +156,7 @@ internal fun CardPinManageScreen(
                         StatusBadge(
                             "$cardCaption · PUK 剩余 $triesLabel",
                             color = TextSecondary,
-                            backgroundColor = IconWellBg,
+                            backgroundColor = Color(0xffe6ebf2),
                         )
                     }
                     if (triesLow && view.notice == null) {
@@ -154,8 +165,7 @@ internal fun CardPinManageScreen(
                     view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
                 },
                 inputPrompt = {
-                    CardActionTitle("输入 12 位 PUK", center = true)
-                    Sub("连续输错会导致 PUK 永久锁定，请对照纸质备份输入。", center = true)
+                    PinManagePrompt("输入 12 位 PUK", "连续输错会导致 PUK 永久锁定，请对照纸质备份输入。")
                 },
             )
         }

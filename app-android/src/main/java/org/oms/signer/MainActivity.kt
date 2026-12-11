@@ -434,21 +434,14 @@ open class MainActivity : ComponentActivity() {
                 it.network == network && readConnectivity().offline && !isInMultiWindowMode
             }
             val currentProfiles = walletProfiles
-            val validReturn = result != null && !result.interrupted && safeInitializationReturn()
+            val validReturn = result != null && !result.interrupted &&
+                result.endReason == org.oms.signer.session.SessionEndReason.NORMAL && safeInitializationReturn()
             if (!validReturn) {
                 revokeWalletAccess(relock = true)
             }
-            val allowInitSave = action in setOf(
-                SessionAction.CARD_INIT,
-                SessionAction.SATOCHIP_INIT,
-                SessionAction.KEYCARD_SETUP,
-                SessionAction.KEYCARD_MANAGE,
-                SessionAction.CARD_PIN_MANAGE,
-                SessionAction.CARD_SETUP_RECOVERY,
-            ) && result?.initializationFinished == true && policy == null
             val enrollment = result?.enrollment?.takeIf {
                 validReturn &&
-                    (enroll || allowTempCardSave || allowInitSave) &&
+                    (enroll || allowTempCardSave) &&
                     currentProfiles?.startup?.state?.value?.stage == WalletProfileStage.Open &&
                     it.validate(network)
             }
@@ -459,13 +452,14 @@ open class MainActivity : ComponentActivity() {
                             startupState.profiles.any { it.profileId == id && it.account.network == network }
                     } == true
             }
-            val initializationFinished = result?.initializationFinished == true && !enroll && enrollment == null
+            val initializationFinished = validReturn && !isInMultiWindowMode && result.cleaned &&
+                result.initializationFinished && result.cardModel != null && enrollment == null
             if (requestedOpenProfileId != null) {
                 session.returnFromSession(model = null, initializationFinished = false, cardFlow = false)
                 currentProfiles?.requestOpenProfile(requestedOpenProfileId, network)
             } else if (!((launchedFromRegistry || launchedFromCardDetail) && validReturn && enrollment == null && !initializationFinished)) {
                 session.returnFromSession(
-                    result?.cardModel.takeIf { !enroll && enrollment == null && !action.opensSavedWallet },
+                    result?.cardModel.takeIf { initializationFinished || (!enroll && enrollment == null && !action.opensSavedWallet) },
                     initializationFinished,
                     cardFlow = cardToolsFlow && enrollment == null,
                 )
@@ -474,16 +468,11 @@ open class MainActivity : ComponentActivity() {
             if (requestedOpenProfileId == null && profileId != null && validReturn && result.cleaned) {
                 currentProfiles?.requestOpenProfile(profileId, network)
             }
-            sessionNotice = when {
-                result?.resetResultUnknown == true ->
-                    "重置结果未知，卡片可能已被修改。请保留助记词备份，并重新贴卡只读核对卡片状态。"
+            sessionNotice = sessionFailureNotice(result, validReturn) ?: when {
                 enrollment != null || requestedOpenProfileId != null || (initializationFinished && result.cleaned) -> null
                 (launchedFromRegistry || launchedFromCardDetail) && validReturn && result.cleaned -> null
                 action.opensSavedWallet && result != null && result.cleaned && !result.interrupted -> null
-                result?.cleaned == true -> {
-                    val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
-                    reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
-                }
+                result?.cleaned == true -> null
                 else -> "会话已中断，请重新开始。"
             }
         }
@@ -625,6 +614,11 @@ open class MainActivity : ComponentActivity() {
                                 session.takeOpenProfileId().takeUnless { sessionInterrupted },
                                 resetResultUnknown = session.lastResetOutcomeUnknown,
                                 cardSetupRecovery = session.cardSetupRecovery.takeIf { sessionInterrupted },
+                                endReason = when {
+                                    session.sessionEndReason == org.oms.signer.session.SessionEndReason.INTERNAL_ERROR -> session.sessionEndReason
+                                    sessionInterrupted -> org.oms.signer.session.SessionEndReason.INTERRUPTED
+                                    else -> session.sessionEndReason
+                                },
                             )
                         }
                     },

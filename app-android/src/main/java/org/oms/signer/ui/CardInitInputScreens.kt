@@ -472,17 +472,23 @@ internal class PassphraseKeys(
     description: String,
     enabled: Boolean,
     function: Boolean = false,
+    pinStyle: Boolean = false,
     onClick: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
     val foreground = when {
-        !enabled -> DisabledText
+        !enabled -> if (pinStyle) TextTertiary else DisabledText
         function -> TextSecondary
         else -> TextPrimary
     }
+    val background = when {
+        pinStyle -> SurfaceWhite
+        function || !enabled -> Soft
+        else -> SurfaceWhite
+    }
     Box(
-        modifier.heightIn(min = 42.dp).clip(AppShape.Control)
-            .background(if (function || !enabled) Soft else SurfaceWhite)
+        modifier.heightIn(min = if (pinStyle) 46.dp else 42.dp).clip(AppShape.Control)
+            .background(background)
             .border(1.dp, Hair, AppShape.Control)
             .clickable(enabled = enabled, role = Role.Button) {
                 haptics.tap()
