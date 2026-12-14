@@ -38,6 +38,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
+import org.oms.signer.i18n.AppLanguages
 import org.oms.signer.session.AndroidKeycardPendingReset
 import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.AssociatedWalletsLookup
@@ -516,6 +517,10 @@ open class MainActivity : ComponentActivity() {
                 sessionNotice = "会话已中断，请重新开始。"
             } else if (!isDestroyed) awaitOrphanSession(cardFlow)
         }, 300)
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguages.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

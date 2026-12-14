@@ -5,6 +5,7 @@ import android.os.Build
 import java.security.MessageDigest
 import java.util.Locale
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.i18n.AppLanguage
+import org.oms.signer.i18n.AppLanguages
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 
@@ -290,7 +294,11 @@ internal enum class SettingsPage(val title: String) {
 @Composable private fun LanguagePreferenceRow() {
     var open by remember { mutableStateOf(false) }
     BackHandler(enabled = open) { open = false }
-    PreferenceRow(icon = IconKind.GLOBE, title = "界面语言", onClick = { open = !open }) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val selected = remember(context) { AppLanguages.current(context) }
+    var saveFailed by remember { mutableStateOf(false) }
+    PreferenceRow(icon = IconKind.GLOBE, title = stringResource(R.string.settings_language_title), onClick = { open = !open }) {
         Box {
             Box(
                 Modifier.clip(AppShape.Control)
@@ -299,7 +307,7 @@ internal enum class SettingsPage(val title: String) {
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("简体中文", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+                    Text(selected.nativeName, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
                     Box(Modifier.rotate(if (open) 180f else 0f)) {
                         Icon(IconKind.CHEVRON_DOWN, TextTertiary, size = 14.dp)
                     }
@@ -313,28 +321,49 @@ internal enum class SettingsPage(val title: String) {
                 shape = RoundedCornerShape(16.dp),
                 containerColor = SurfaceWhite,
             ) {
-                DropdownMenuItem(
-                    text = { Text("简体中文", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue) },
-                    trailingIcon = { Icon(IconKind.CHECK, BrandBlue, size = 16.dp) },
-                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp)).background(InfoBg),
-                    onClick = { open = false },
-                )
-                DropdownMenuItem(
-                    text = { Text("English", fontSize = 13.sp, color = TextTertiary) },
-                    trailingIcon = {
-                        Text(
-                            "即将支持",
-                            Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextTertiary,
-                        )
-                    },
-                    onClick = {},
-                    enabled = false,
-                )
+                val choices = if (AppLanguages.enabled) AppLanguage.entries
+                    else listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
+                for (language in choices) {
+                    val active = language == selected
+                    val available = AppLanguages.enabled || active
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                language.nativeName,
+                                fontSize = 13.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) BrandBlue else if (available) DeepInk else TextTertiary,
+                            )
+                        },
+                        trailingIcon = {
+                            if (active) {
+                                Icon(IconKind.CHECK, BrandBlue, size = 16.dp)
+                            } else if (!available) {
+                                Text(
+                                    stringResource(R.string.settings_language_pending),
+                                    Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                                    style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextTertiary,
+                                )
+                            }
+                        },
+                        modifier = if (active) Modifier.padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(10.dp)).background(InfoBg) else Modifier,
+                        enabled = available,
+                        onClick = {
+                            open = false
+                            if (AppLanguages.enabled) {
+                                saveFailed = !AppLanguages.select(context, language)
+                                // Framework locale changes recreate the activity on API 33+.
+                                if (!saveFailed && !active && Build.VERSION.SDK_INT < 33) activity?.recreate()
+                            }
+                        },
+                    )
+                }
             }
         }
     }
+    if (saveFailed) HintCard(stringResource(R.string.settings_language_save_error), kind = HintKind.DANGER)
 }
 
 @Composable private fun CertificateFingerprint(fingerprint: String?) {

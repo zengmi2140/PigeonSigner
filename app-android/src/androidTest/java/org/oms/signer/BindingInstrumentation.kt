@@ -15,6 +15,7 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.bindingVersion
 
 class BindingInstrumentation : HostInstrumentation() {
+    private var languageExpected: String? = null
     private var lifecycleSuite = false
     private var coldSuite = false
     private var lifecyclePhase = 0
@@ -62,6 +63,9 @@ class BindingInstrumentation : HostInstrumentation() {
     private var authFixtureSuite = false
     private var focusedUiScenario: String? = null
     override fun onCreate(arguments: Bundle?) {
+        if (arguments?.getString("suite") == "language") {
+            languageExpected = requireNotNull(arguments.getString("expected"))
+        }
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
         cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
@@ -123,10 +127,22 @@ class BindingInstrumentation : HostInstrumentation() {
 
     override fun onStart() {
         if (hostSuite) { super.onStart(); return }
-        val processName = android.app.Application.getProcessName()
+        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.app.Application.getProcessName()
+        } else {
+            val manager = checkNotNull(targetContext.getSystemService(android.app.ActivityManager::class.java))
+            manager.runningAppProcesses.first { it.pid == android.os.Process.myPid() }.processName
+        }
         val sessionProcess = processName.length >= 8 && processName.substring(processName.length - 8) == ":session"
         val result = Bundle()
         try {
+            languageExpected?.let { expected ->
+                checkLanguageResources(this, expected, sessionProcess)?.let { summary ->
+                    result.putString("result", summary)
+                    finish(Activity.RESULT_OK, result)
+                }
+                return
+            }
             focusedUiScenario?.let { scenario ->
                 require(scenario == "words" || scenario == "review" || scenario == "card")
                 val statusFile = "focused-160-$scenario-status.txt"

@@ -28,6 +28,7 @@ if (keycardBip86Acceptance) {
         }
     }
 }
+val languagePreview = providers.gradleProperty("oms.languagePreview").getOrElse("false").toBooleanStrict()
 val releaseTest = providers.gradleProperty("oms.releaseTest").orNull == "true"
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
 require(omsApplicationId.isNotBlank()) {
@@ -62,7 +63,14 @@ android {
     compileSdk = 36
     buildToolsVersion = "35.0.0"
     ndkVersion = "30.0.16248370"
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    if (languagePreview) {
+        sourceSets["debug"].manifest.srcFile("src/languagePreview/AndroidManifest.xml")
+        sourceSets["debug"].res.srcDir("src/languagePreview/res")
+    }
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/qr-fixtures")).builtBy(prepareQrFixtures))
     sourceSets["main"].java.srcDir("src/main/generated")
     if (keycardBip86Acceptance) {
@@ -71,6 +79,7 @@ android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license-assets"))
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
+        buildConfigField("boolean", "LANGUAGE_PREVIEW", "false")
         applicationId = omsApplicationId
         testApplicationId = "$omsApplicationId.test"
         minSdk = 26
@@ -82,6 +91,9 @@ android {
         testInstrumentationRunner = "org.oms.signer.BindingInstrumentation"
     }
     buildTypes {
+        debug {
+            buildConfigField("boolean", "LANGUAGE_PREVIEW", languagePreview.toString())
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -181,6 +193,7 @@ fun registerJvmChecks(name: String, main: String, vararg fixtures: Any, inProjec
         if (inProjectDir) workingDir(projectDir)
     }
 
+registerJvmChecks("languageChecks", "org.oms.signer.i18n.LanguageChecksKt")
 registerJvmChecks("sessionChecks", "org.oms.signer.session.SessionChecksKt")
 registerJvmChecks("inputChecks", "org.oms.signer.input.InputChecksKt")
 registerJvmChecks("qrChecks", "org.oms.signer.qr.QrChecksKt", prepareQrFixtures, inProjectDir = true)

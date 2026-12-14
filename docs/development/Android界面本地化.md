@@ -47,6 +47,27 @@
 - 布局使用 start/end，技术数据保持其阅读方向，必要时在展示层隔离双向文本并保留所复制或导出的原值。长句可换行，窄屏和大字号下应能完整阅读并操作。
 - 秘密值禁止进入翻译参数，包括助记词、词序号、PIN、PUK、密码短语和种子。原有专用秘密显示路径及清理规则沿用[安全模型](../02-威胁模型与安全边界.md)。仅可使用现行无障碍合同已允许公开的状态，例如掩码控件的长度。
 
+## Android 接入
+
+正式启用前，常规构建固定使用简体中文。仅显式指定 `-Poms.languagePreview=true` 的 Debug 构建启用双语选择与系统语言声明。预览期间只有已迁移的文案随语言切换。检查命令与设备用例见[测试与验收](测试与验收.md#界面语言)。
+
+[AppLanguage.kt](../../app-android/src/main/java/org/oms/signer/i18n/AppLanguage.kt) 集中维护标签、自称、脚本映射与读写。主入口和继承该入口的会话 Activity 在 `attachBaseContext` 使用单语言配置。API 26–32 由主进程在 `noBackupFilesDir/app-language` 原子替换显式标签，每个进程启动时重新读取。API 33+ 通过 `LocaleManager` 读取系统首选和显式选择，只有手选时写入应用语言。语言变更沿用 Activity 重建、失焦和会话终结规则。
+
+- Compose 直接调用 `stringResource(R.string.settings_language_title)`。非 Compose 层用 [UiMessage](../../app-android/src/main/java/org/oms/signer/i18n/UiMessage.kt) 保留消息标识，显示时调用 `UiMessages.resolve(context, message)`。传入当前 Activity 或 `LocalContext.current`，避免应用上下文的系统次选回退。
+- 参数以 `UiMessageArgument.PublicText`、`PublicInt`、`PublicLong` 显式标记。调用方先审核数据能否公开。资源 ID 仅供当前构建内解析，持久化及跨进程协议继续使用稳定业务标识。
+- 语言菜单用 `strings_language.xml`。公共组件、设置帮助、钱包和账户分别使用 common、settings、help、wallet、account 模块；卡片与共用错误使用 card、card_error；扫码、审核、签名及二维码使用 scan、review、signing、qr。通用无障碍描述放在 a11y，特定页面描述随所属模块维护。
+
+例如，若审核页资源 `review_input_count` 使用 `%1$d` 展示公开输入数量，调用方式如下。
+
+```kotlin
+val title = UiMessage.Text(R.string.settings_language_title)
+val inputs = UiMessage.Plural(
+    R.plurals.review_input_count,
+    inputCount,
+    listOf(UiMessageArgument.PublicInt(inputCount)),
+)
+```
+
 ## 新增语言
 
 1. 确定语言自称、BCP 47 标签、脚本和地区匹配规则。通过语言注册表和系统声明注册，等翻译及验收齐备后随包启用。业务分支继续使用同一消息接口。
