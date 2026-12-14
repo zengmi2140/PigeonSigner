@@ -406,7 +406,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 return
             }
             if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
-            if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
+            if (handoffSuite) { result.putString("result", checkSessionHandoffBinder(targetContext)); finish(Activity.RESULT_OK, result); return }
             if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this, walletActionsOnly)); finish(Activity.RESULT_OK, result); return }
             walletPersistenceArgs?.let { args ->
                 result.putString("result", checkWalletPersistenceU3(this, args))

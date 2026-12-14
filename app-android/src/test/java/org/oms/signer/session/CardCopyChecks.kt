@@ -140,15 +140,24 @@ fun main() {
     // docs/02 and the redesigned wording; both pages read the same list.
     val safetySource = java.io.File("src/main/java/org/oms/signer/ui/SettingsScreen.kt").readText()
     check(safetySource.contains("internal val safetyTopics")) { "safety topics must have one shared source" }
-    check(safetySource.contains("8 · 使用风险与责任")) { "safety copy must keep all eight sections" }
-    check(safetySource.contains("「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）")) {
+    val safetyCopy = java.io.File("src/main/res/values-b+zh+Hans/strings_help.xml").readText()
+    val englishCopy = java.io.File("src/main/res/values/strings_help.xml").readText()
+    for (index in 1..8) {
+        val key = "help_safety_topic${index}_title"
+        check("R.string.$key" in safetySource && key in safetyCopy && key in englishCopy)
+    }
+    check("A locked card not saved on this phone cannot be unlocked from that entry." in englishCopy)
+    check("Satochip does not support PUK unlock." in englishCopy)
+    check("exits the current secret-bearing session process and shows a completion screen, then returns home" in englishCopy)
+    check(safetyCopy.contains("8 · 使用风险与责任")) { "safety copy must keep all eight sections" }
+    check(safetyCopy.contains("「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）")) {
         "locked Keycard guidance must follow option B"
     }
-    check(safetySource.contains("应用会退出当前秘密会话进程并显示完成页，之后返回首页")) {
+    check(safetyCopy.contains("应用会退出当前秘密会话进程并显示完成页，之后返回首页")) {
         "card-init cleanup wording must match docs/02"
     }
     for (term in listOf("您", "恢复出厂", "联网钱包")) {
-        check(!safetySource.contains(term)) { "Forbidden legacy term '$term' found in the safety copy" }
+        check(!safetySource.contains(term) && !safetyCopy.contains(term)) { "Forbidden legacy term '$term' found in the safety copy" }
     }
 
     // U6: retired assets & legacy UI/compat symbols must remain removed, while official brand assets stay intact.

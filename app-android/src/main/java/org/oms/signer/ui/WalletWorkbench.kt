@@ -59,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +78,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.oms.signer.HomeViewMode
 import org.oms.signer.HomeViewPreference
+import org.oms.signer.R
 import org.oms.signer.SessionAction
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
@@ -96,31 +99,38 @@ private enum class WorkbenchPage { HOME, WALLET }
 
 private data class WalletManagementRequest(val profile: WalletProfile, val stage: WalletManagementStage)
 
+@Composable
 internal fun walletNetworkLabel(network: AppNetwork): String =
-    if (network == AppNetwork.BITCOIN) "主网" else "Signet"
+    if (network == AppNetwork.BITCOIN) stringResource(R.string.account_network_bitcoin) else "Signet"
 
+@Composable
 private fun WalletProfile.multisigSummary(): String? {
     val descriptor = account.multisigDescriptor ?: return null
     val threshold = descriptor.substringAfter("sortedmulti(").substringBefore(',')
-    return "$threshold-of-${descriptor.count { it == '[' }} 多签"
+    return stringResource(
+        R.string.wallet_profile_multisig_badge,
+        threshold,
+        descriptor.count { it == '[' },
+    )
 }
 
-private fun WalletProfile.badge(): String =
-    multisigSummary() ?: account.masterFingerprint.uppercase(Locale.ROOT)
-
+@Composable
 private fun WalletProfile.workbenchModeLabel(): String = when {
-    kind == WalletProfileKind.MultiSig && account.multisigDescriptor == null -> "多签 · 待导入配置"
-    else -> multisigSummary() ?: "单签"
+    kind == WalletProfileKind.MultiSig && account.multisigDescriptor == null ->
+        stringResource(R.string.wallet_profile_pending_badge)
+    else -> multisigSummary() ?: stringResource(R.string.account_mode_singlesig)
 }
 
+@Composable
 private fun WalletProfile.shortAddressType(): String = accountScriptLabel(scriptType)
 
+@Composable
 internal fun accountScriptLabel(scriptType: AccountType): String = when (scriptType) {
     AccountType.P2PKH -> "P2PKH"
     AccountType.P2SH_P2WPKH -> "P2SH-P2WPKH"
     AccountType.P2WPKH -> "P2WPKH"
     AccountType.P2TR -> "P2TR"
-    AccountType.P2SH_MULTISIG -> "P2SH 多签"
+    AccountType.P2SH_MULTISIG -> stringResource(R.string.wallet_script_p2sh_multisig)
     AccountType.P2SH_P2WSH -> "P2SH-P2WSH"
     AccountType.P2WSH -> "P2WSH"
 }
@@ -276,17 +286,19 @@ internal fun defaultWalletProfileName(
     result: WalletEnrollmentResult,
     records: List<CardIdentityRecord>?,
     existingProfiles: List<WalletProfile> = emptyList(),
+    multisigPrefix: String,
+    walletSuffix: String,
 ): String {
     result.walletName?.trim()?.takeIf { validWalletName(it) }?.let { return it }
     val existingNames = existingProfiles.map { it.name.trim() }.toSet()
     val multisig = result.account.accountType.isMultisig
     val base = if (multisig) {
-        "多签钱包"
+        multisigPrefix
     } else {
         val binding = result.binding
         val cardName = binding.record(records)?.displayName
             ?: defaultCardLabel(binding.cardModel, records.orEmpty())
-        "$cardName 钱包"
+        "$cardName $walletSuffix"
     }
     if (multisig) {
         var index = 1
@@ -338,7 +350,8 @@ internal fun WalletWorkbench(
     var management by remember { mutableStateOf<WalletManagementRequest?>(null) }
     var openingCardBounds by remember { mutableStateOf<Rect?>(null) }
     val homeScroll = rememberScrollState()
-    var detailChrome by remember { mutableStateOf(WorkbenchChrome("钱包详情", showBack = true)) }
+    val walletDetailTitle = stringResource(R.string.wallet_detail_title)
+    var detailChrome by remember { mutableStateOf(WorkbenchChrome(walletDetailTitle, showBack = true)) }
     var nfcGuideTarget by remember { mutableStateOf<NfcAvailability?>(null) }
 
     LaunchedEffect(homeNetwork) {
@@ -452,17 +465,24 @@ internal fun WalletWorkbench(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
-                                Text("还没有钱包", style = AppText.H2, color = DeepInk)
+                                Text(stringResource(R.string.wallet_home_empty_title), style = AppText.H2, color = DeepInk)
                                 Sub(
                                     if (homeNetwork == AppNetwork.SIGNET) {
-                                        "当前处于 Signet 测试网，暂无测试网钱包。你的主网钱包已安全保留，可在右上角「设置」中切回查看。"
+                                        stringResource(R.string.wallet_home_signet_empty_body)
                                     } else {
-                                        "连接 Satochip 或 Keycard 硬件签名卡，通过二维码离线审核与签名交易。"
+                                        stringResource(R.string.wallet_home_empty_body)
                                     },
                                     center = true,
                                 )
-                                Primary("添加钱包", onClick = beginAddWallet)
-                                Quiet("先了解怎么用") {
+                                Primary(
+                                    stringResource(R.string.common_add_wallet),
+                                    tag = "wallet_home_empty_add_wallet",
+                                    onClick = beginAddWallet,
+                                )
+                                Quiet(
+                                    stringResource(R.string.wallet_home_learn_how),
+                                    tag = "wallet_home_learn_how",
+                                ) {
                                     onOpenUsageGuide()
                                 }
                             }
@@ -500,12 +520,14 @@ internal fun WalletWorkbench(
                                 onReorder = { orderedIds -> onReorder(homeNetwork, orderedIds) },
                             )
                         }
-                        Ghost("添加钱包", onClick = beginAddWallet)
+                        Box(Modifier.testTag("wallet_home_add_wallet")) {
+                            Ghost(stringResource(R.string.common_add_wallet), onClick = beginAddWallet)
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     CompactToolCard(
-                        title = "卡片工具",
-                        detail = "管理已存卡片、初始化新卡与重置卡片",
+                        title = stringResource(R.string.common_card_tools),
+                        detail = stringResource(R.string.wallet_card_tools_detail),
                         icon = IconKind.CARD,
                     ) {
                         session.showCardTools()
@@ -558,6 +580,7 @@ internal fun WalletWorkbench(
 
 @Composable
 private fun PasswordProtectionPrompt(onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val dismissDescription = stringResource(R.string.wallet_password_prompt_close)
     Row(
         Modifier
             .fillMaxWidth()
@@ -569,17 +592,18 @@ private fun PasswordProtectionPrompt(onOpen: () -> Unit, onDismiss: () -> Unit) 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("建议开启密码保护", style = AppText.BodyStrong, color = SuccessFg)
-            Text("验证手机锁屏后保护本机钱包资料。", style = AppText.Caption, color = TextSecondary)
+            Text(stringResource(R.string.wallet_password_prompt_title), style = AppText.BodyStrong, color = SuccessFg)
+            Text(stringResource(R.string.wallet_password_prompt_body), style = AppText.Caption, color = TextSecondary)
         }
-        TextButton(onClick = onOpen) {
-            Text("了解", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = SuccessFg)
+        TextButton(onClick = onOpen, modifier = Modifier.testTag("wallet_password_prompt_learn")) {
+            Text(stringResource(R.string.wallet_password_prompt_learn), style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = SuccessFg)
         }
         Box(
             Modifier.size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(role = Role.Button, onClick = onDismiss)
-                .semantics { contentDescription = "关闭密码保护提示" },
+                .semantics { contentDescription = dismissDescription }
+                .testTag("wallet_password_prompt_dismiss"),
             contentAlignment = Alignment.Center,
         ) {
             Text("×", style = AppText.H2, color = TextSecondary)
@@ -594,6 +618,7 @@ private fun CompactToolCard(
     icon: IconKind,
     onClick: () -> Unit,
 ) {
+    val cardToolsDescription = stringResource(R.string.wallet_card_tools_accessibility, title, detail)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -602,7 +627,8 @@ private fun CompactToolCard(
             .background(SurfaceWhite)
             .border(1.dp, Hair, AppShape.Large)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "$title，$detail" }
+            .semantics { contentDescription = cardToolsDescription }
+            .testTag("wallet_home_card_tools")
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -669,6 +695,7 @@ private fun WalletDeck(
                         profile = profile,
                         signerLabel = profile.signerBinding.label(records),
                         modifier = Modifier
+                            .testTag("wallet_home_profile_card")
                             .fillMaxWidth()
                             .height(faceHeight)
                             .onGloballyPositioned { coordinates ->
@@ -827,6 +854,8 @@ private fun HomeWalletCard(
     }
     val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
     val subtitle = listOf(profile.workbenchModeLabel(), profile.shortAddressType(), signerLabel).joinToString(" · ")
+    val openDescription = stringResource(R.string.wallet_profile_open, profile.name, subtitle)
+    val manageDescription = stringResource(R.string.wallet_row_manage, profile.name)
     val isReorderDragging = reorderZIndex > 50f
     val itemScale by animateFloatAsState(
         targetValue = if (isReorderDragging) 1.025f else 1f,
@@ -856,7 +885,10 @@ private fun HomeWalletCard(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for ((stage, title) in listOf(WalletManagementStage.RENAME to "重命名", WalletManagementStage.REMOVE to "移除")) {
+                for ((stage, title) in listOf(
+                    WalletManagementStage.RENAME to stringResource(R.string.wallet_profile_manage_rename),
+                    WalletManagementStage.REMOVE to stringResource(R.string.common_remove),
+                )) {
                     val remove = stage == WalletManagementStage.REMOVE
                     Box(
                         Modifier.width(actionWidth).fillMaxHeight()
@@ -864,6 +896,7 @@ private fun HomeWalletCard(
                                 if (enabled && revealed && !swiping) Modifier
                                     .clickable(role = Role.Button) { onManage(stage) }
                                     .semantics { contentDescription = title }
+                                    .testTag(if (remove) "wallet_home_profile_remove" else "wallet_home_profile_rename")
                                 else Modifier.clearAndSetSemantics {},
                             ),
                         contentAlignment = Alignment.Center,
@@ -930,7 +963,8 @@ private fun HomeWalletCard(
                             if (revealed) onReveal(false) else onOpen()
                         }
                     })
-                    .semantics { contentDescription = "${profile.name}，$subtitle" }
+                    .semantics { contentDescription = openDescription }
+                    .testTag("wallet_home_profile_row")
                     .fillMaxHeight().padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -989,7 +1023,8 @@ private fun HomeWalletCard(
                     .padding(end = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(enabled = enabled, role = Role.Button) { onManage(WalletManagementStage.MENU) }
-                    .semantics { contentDescription = "管理钱包 ${profile.name}" },
+                    .semantics { contentDescription = manageDescription }
+                    .testTag("wallet_home_profile_manage"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(IconKind.MORE, TextSecondary, size = 20.dp)

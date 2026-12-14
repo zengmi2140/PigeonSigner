@@ -38,15 +38,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         return find(test.uiAutomation.rootInActiveWindow) {java.util.regex.Pattern.matches("qr-frame-[0-9]+",it.viewIdResourceName ?: "")}?.viewIdResourceName
     }
     val expected=golden("signet",0)
-    click("导出账户")
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
     val layout=UiActions(test)
+    layout.clickTag("wallet_export_account", "导出账户")
+    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
         layout.find(test.uiAutomation.rootInActiveWindow,"切换导出格式与速度")!=null
     }
     layout.onScreen("账户二维码")
-    click("切换导出格式与速度")
+    layout.clickTag("account_export_options", "切换导出格式与速度")
     layout.seek("动态码密度与速度")
     layout.seek("暂停播放")
     layout.onScreen("低");layout.onScreen("高")
@@ -156,7 +156,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     click("应用")
     await {!state().busy && state().page==HostPage.WALLET && state().wallet?.account?.toInt()==0}
     check(state().accountExport==null && state().addressBook.lookup==null)
-    click("导出账户")
+    layout.clickTag("wallet_export_account", "导出账户")
     await {!state().busy && state().accountExport!=null}
     check(state().accountExport?.text==golden("signet",0).text)
     val now=java.util.concurrent.atomic.AtomicLong(0)

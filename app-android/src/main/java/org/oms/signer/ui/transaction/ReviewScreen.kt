@@ -354,7 +354,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                         color = SuccessFg,
                     )
                     Text(
-                        listOfNotNull("索引 ${change.index}", state.wallet?.accountType?.let(::accountScriptLabel)).joinToString(" · "),
+                        listOfNotNull("索引 ${change.index}", state.wallet?.accountType?.let { accountScriptLabel(it) }).joinToString(" · "),
                         Modifier.weight(1f),
                         style = AppText.Caption,
                         color = OfflineGreen,

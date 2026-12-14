@@ -215,7 +215,7 @@ data class HostState(
     val keycardCredentials: KeycardCredentialView? = null,
     val cardPinManage: CardPinManageView? = null,
     val scanRevision: Long = 0,
-    val scanError: String? = null,
+    val scanError: ScanFailure? = null,
     val scanPercent: Int = 0,
     val scanCameraRunning: Boolean = false,
     /** Card initialization progress; public values only (CardInitView). */
@@ -236,3 +236,14 @@ data class HostState(
 
 internal val HostState.isTemporaryWalletExit: Boolean
     get() = page == HostPage.WALLET && wallet != null && !savedProfile && !enrollingWallet && endConfirmation
+
+/** Scanner messages still supplied as text are migrated by the scanner module. */
+sealed interface ScanFailure {
+    data class Scanner(val text: String) : ScanFailure
+    data class Policy(val resourceId: Int) : ScanFailure
+
+    fun resolve(text: (Int) -> String): String = when (this) {
+        is Scanner -> this.text
+        is Policy -> text(resourceId)
+    }
+}

@@ -1,5 +1,11 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.chineseString
+import org.oms.signer.i18n.englishString
+import org.oms.signer.bindings.AddressChain
+import org.oms.signer.bindings.PublicWallet
+import org.oms.signer.qr.accountCbor
+import org.oms.signer.qr.hdkeyCbor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -192,7 +198,7 @@ private suspend fun checkSharedProtection() {
     var preference = false
     val cards = CardRegistryProtection(openCards, lockedCards, { openFile.bytes = null }, { lockedFile.bytes = null }, {})
     val registry = CardIdentityRegistry(cards)
-    val wallets = WalletProfileRegistry(
+    val wallets = WalletProfileRegistry(::chineseString,
         walletFile, walletCrypto, auth, { it == card },
         preferenceProtected = { preference },
         setPreferenceProtected = { preference = it },
@@ -299,7 +305,7 @@ private suspend fun checkLegacyOrdering() {
     val file = ProfileFile()
     val crypto = ProfileCrypto()
     var registered = true
-    val registry = WalletProfileRegistry(file, crypto, ProfileAuth(), { registered })
+    val registry = WalletProfileRegistry(::chineseString, file, crypto, ProfileAuth(), { registered })
     val startup = WalletProfileStartup(registry)
     val fixtures = File("../test-vectors/android-registry")
     val mixed = File(fixtures, "wallet-mixed.bin").readBytes()
@@ -377,6 +383,31 @@ private suspend fun checkLegacyOrdering() {
 
 }
 
+private suspend fun checkLanguageSwitch(
+    completionFile: ProfileFile,
+    completionCrypto: ProfileCrypto,
+    first: WalletProfile,
+    completed: WalletProfile,
+) {
+    val englishRegistry = WalletProfileRegistry(::englishString, completionFile, completionCrypto, ProfileAuth(), { true })
+    val englishProfiles = checkNotNull(englishRegistry.openIfUnprotected()).profiles
+    check(englishProfiles == listOf(first, completed))
+    for ((originalProfile, translatedProfile) in listOf(first, completed).zip(englishProfiles)) {
+        PublicWallet.restore(originalProfile.account).use { before ->
+            PublicWallet.restore(translatedProfile.account).use { after ->
+                for (chain in listOf(AddressChain.RECEIVE, AddressChain.CHANGE)) {
+                    check(before.address(chain, 0u) == after.address(chain, 0u))
+                }
+                val source = before.exportAccount()
+                val restored = after.exportAccount()
+                check(source.text == restored.text)
+                check(accountCbor(source).contentEquals(accountCbor(restored)))
+                check(hdkeyCbor(source).contentEquals(hdkeyCbor(restored)))
+            }
+        }
+    }
+}
+
 fun main() {
     runBlocking {
         checkSharedProtection()
@@ -384,7 +415,7 @@ fun main() {
     val file = ProfileFile()
     val crypto = ProfileCrypto()
     val auth = ProfileAuth()
-    val registry = WalletProfileRegistry(
+    val registry = WalletProfileRegistry(::chineseString,
         file,
         crypto,
         auth,
@@ -403,7 +434,7 @@ fun main() {
 
     val completionFile = ProfileFile()
     val completionCrypto = ProfileCrypto()
-    fun reopenCompletion() = WalletProfileRegistry(completionFile, completionCrypto, ProfileAuth(), { true })
+    fun reopenCompletion() = WalletProfileRegistry(::chineseString, completionFile, completionCrypto, ProfileAuth(), { true })
     val completion = reopenCompletion()
     completion.add(first)
     val pending = multisig.copy(account = multisig.account.copy(multisigDescriptor = null))
@@ -415,6 +446,7 @@ fun main() {
     check(reopenedPending.updateMultisigDescriptor(pending.profileId, original).last() == completed)
     val reopenedComplete = reopenCompletion()
     check(reopenedComplete.openIfUnprotected()?.profiles == listOf(first, completed))
+    checkLanguageSwitch(completionFile, completionCrypto, first, completed)
     val writesBeforeConflict = completionFile.writes
     expectFailure<WalletProfileConflictException> { reopenedComplete.updateMultisigDescriptor(pending.profileId, alternate) }
     expectFailure<WalletProfileConflictException> { reopenedComplete.updateMultisigDescriptor(UUID.randomUUID(), alternate) }
@@ -455,7 +487,7 @@ fun main() {
     val enrollmentStorage = ProfileFile()
     val enrollmentCrypto = ProfileCrypto()
     val enrollmentAuth = ProfileAuth()
-    val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(
+    val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(::chineseString,
         enrollmentStorage,
         enrollmentCrypto,
         enrollmentAuth,
@@ -621,7 +653,7 @@ fun main() {
     expectFailure<Exception> { registry.unlock() }
     file.bytes = null
     expectFailure<IllegalStateException> { registry.openIfUnprotected() }
-    val freshProtectedOnly = WalletProfileRegistry(
+    val freshProtectedOnly = WalletProfileRegistry(::chineseString,
         ProfileFile(),
         ProfileCrypto(),
         auth,
@@ -688,7 +720,7 @@ fun main() {
         val coordFile = ProfileFile()
         val coordCrypto = ProfileCrypto()
         val coordAuth = ProfileAuth()
-        val coordRegistry = WalletProfileRegistry(
+        val coordRegistry = WalletProfileRegistry(::chineseString,
             coordFile,
             coordCrypto,
             coordAuth,
@@ -701,7 +733,7 @@ fun main() {
         var firstSavedCalls = 0
         val coordNotices = mutableListOf<String>()
         var requireLockCalls = 0
-        val coordinator = org.oms.signer.WalletProfileHostCoordinator(
+        val coordinator = org.oms.signer.WalletProfileHostCoordinator(::chineseString,
             startup = coordStartup,
             scope = coordScope,
             cardRegistry = cardRegistry,
@@ -841,7 +873,7 @@ private suspend fun checkAtomicCardWriteGuardAndRelockRecovery(signet: PublicWal
     val guardProfileFile = ProfileFile()
     val guardProfileCrypto = ProfileCrypto()
     val guardAuth = ProfileAuth().apply { result = DeviceAuthResult.AUTHENTICATED }
-    val guardWalletRegistry = WalletProfileRegistry(
+    val guardWalletRegistry = WalletProfileRegistry(::chineseString,
         guardProfileFile,
         guardProfileCrypto,
         object : DeviceAuthenticator {
@@ -1059,7 +1091,7 @@ private suspend fun checkResumeProtectedSessionCardProtectionCheck(signet: Publi
     val profileFile = ProfileFile()
     val profileCrypto = ProfileCrypto()
     val auth = ProfileAuth().apply { result = DeviceAuthResult.AUTHENTICATED }
-    val registry = WalletProfileRegistry(
+    val registry = WalletProfileRegistry(::chineseString,
         profileFile,
         profileCrypto,
         object : DeviceAuthenticator {

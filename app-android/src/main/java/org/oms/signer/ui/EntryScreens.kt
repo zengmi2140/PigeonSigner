@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -87,15 +90,15 @@ import org.oms.signer.session.cardSessionLabel
         }
     }
     val footerHint = when (ctx) {
-        CardFamilyContext.WALLET -> "贴卡时会自动识别具体固件版本，仅读取公开账户信息"
-        CardFamilyContext.INIT -> "若同一张 Java Card 同时安装多个应用，请先选择本次要初始化的类型。"
-        CardFamilyContext.RESET -> "若同一张 Java Card 同时安装多个应用，请先选择本次要重置的类型。"
+        CardFamilyContext.WALLET -> stringResource(R.string.common_family_wallet)
+        CardFamilyContext.INIT -> stringResource(R.string.common_family_init)
+        CardFamilyContext.RESET -> stringResource(R.string.common_family_reset)
     }
     Page(spacing = 12.dp) {
         CardFamilyChoice(
             "Satochip",
             "0.12 / 0.16",
-            "开源比特币智能卡，支持 0.12 与 0.16 固件",
+            stringResource(R.string.common_satochip),
             enabled = !state.busy,
             brandResource = R.drawable.brand_satochip,
             onClick = { select(CardFamily.SATOCHIP) },
@@ -103,7 +106,7 @@ import org.oms.signer.session.cardSessionLabel
         CardFamilyChoice(
             "Keycard",
             "4.0",
-            "Status 团队开源智能卡，支持 Keycard 4.0 与 12 位 PUK 解锁",
+            stringResource(R.string.common_keycard),
             enabled = !state.busy,
             brandResource = R.drawable.brand_keycard,
             onClick = { select(CardFamily.KEYCARD) },
@@ -127,9 +130,9 @@ import org.oms.signer.session.cardSessionLabel
 ) {
     val selectedFamily = state.cardSession.selectedFamily
     val versions = listOf(
-        CardModelChoice(CardModel.SATOCHIP_V0_12, "Satochip 0.12", "", "正式版固件，支持隔离见证与多签，不支持 Taproot", R.drawable.brand_satochip),
-        CardModelChoice(CardModel.SATOCHIP_V0_16, "Satochip 0.16", "", "最新预发布版本，支持 Taproot", R.drawable.brand_satochip),
-        CardModelChoice(CardModel.KEYCARD4, "Keycard 4.0", "", "支持 Taproot、多签与 12 位 PUK 解锁", R.drawable.brand_keycard),
+        CardModelChoice(CardModel.SATOCHIP_V0_12, "Satochip 0.12", "", stringResource(R.string.common_satochip_old), R.drawable.brand_satochip),
+        CardModelChoice(CardModel.SATOCHIP_V0_16, "Satochip 0.16", "", stringResource(R.string.common_satochip_new), R.drawable.brand_satochip),
+        CardModelChoice(CardModel.KEYCARD4, "Keycard 4.0", "", stringResource(R.string.common_keycard_version), R.drawable.brand_keycard),
     ).filter { choice ->
         !state.enrollingWallet || selectedFamily == null || when (selectedFamily) {
             CardFamily.SATOCHIP -> choice.model != CardModel.KEYCARD4
@@ -149,7 +152,7 @@ import org.oms.signer.session.cardSessionLabel
             )
         }
         Text(
-            "未能自动识别卡片，贴卡时仍会自动核验匹配",
+            stringResource(R.string.common_manual_model),
             Modifier.fillMaxWidth().padding(top = 4.dp),
             style = AppText.Caption,
             color = TextSecondary,
@@ -175,6 +178,7 @@ private fun CardFamilyChoice(
     brandResource: Int,
     onClick: () -> Unit,
 ) {
+    val separator = stringResource(R.string.common_separator)
     Row(
         Modifier
             .fillMaxWidth()
@@ -182,7 +186,8 @@ private fun CardFamilyChoice(
             .background(if (enabled) SurfaceWhite else NeutralBg)
             .border(1.dp, Hair, AppShape.Large)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = listOf(title, badge, detail).filter { it.isNotEmpty() }.joinToString("，") }
+            .testTag(if (brandResource == R.drawable.brand_satochip) "entry_satochip" else "entry_keycard")
+            .semantics { contentDescription = listOf(title, badge, detail).filter { it.isNotEmpty() }.joinToString(separator) }
             .heightIn(min = 76.dp)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -223,41 +228,41 @@ private fun CardFamilyChoice(
         if (identified == null) {
             if (!view.waitingForTap) {
                 Primary(
-                    if (view.notice == null) "贴卡识别" else "重新贴卡",
+                    if (view.notice == null) stringResource(R.string.common_tap) else stringResource(R.string.common_tap_again),
                     enabled = !state.busy && nfc == NfcAvailability.ENABLED,
                 ) { session.waitForCardIdentify() }
             }
             if (view.notice != null) {
-                Quiet("手动选择卡片型号", enabled = !state.busy) { session.showCardVersionFallback() }
+                Quiet(stringResource(R.string.common_manual_select), enabled = !state.busy) { session.showCardVersionFallback() }
             }
-            Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
+            Quiet(stringResource(R.string.common_cancel), enabled = !state.busy) { session.cancelCardIdentify() }
         } else {
-            Primary("继续", enabled = !state.busy, onClick = { session.continueCardIdentify() })
-            Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
+            Primary(stringResource(R.string.common_continue), enabled = !state.busy, onClick = { session.continueCardIdentify() })
+            Quiet(stringResource(R.string.common_cancel), enabled = !state.busy) { session.cancelCardIdentify() }
         }
     }) {
         if (identified == null && view.waitingForTap) {
             TapWaiting(
                 message = "",
-                title = "贴卡识别",
-                instruction = "贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。",
+                title = stringResource(R.string.common_tap),
+                instruction = stringResource(R.string.common_hold_card),
                 animate = state.foreground && !state.endConfirmation,
             )
         } else if (identified == null) {
-            Sub(cardEntryMessage(nfc, null) ?: "把卡片贴在手机背面感应区，自动识别 Satochip 或 Keycard。这一步不需要输入 PIN。", center = true)
+            Sub(cardEntryMessage(nfc, null) ?: stringResource(R.string.common_identify_hint), center = true)
             view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
         } else {
-            Title("识别完成", center = true)
+            Title(stringResource(R.string.common_identified), center = true)
             CardIdentityStatusCard(
                 name = cardProtocolLabel(identified) ?: cardSessionLabel(identified),
-                subtitle = "只读识别 · 未输入 PIN",
+                subtitle = stringResource(R.string.common_read_only),
                 rows = listOf(
                     Triple(
-                        "识别结果",
+                        stringResource(R.string.common_identity_result),
                         when (view.action) {
-                            CardEntryAction.SIGN -> "继续读取钱包账户"
-                            CardEntryAction.INIT -> "准备初始化身份、PIN 与钱包"
-                            CardEntryAction.RESET -> "只读核对后执行清除"
+                            CardEntryAction.SIGN -> stringResource(R.string.common_read_account)
+                            CardEntryAction.INIT -> stringResource(R.string.common_prepare_init)
+                            CardEntryAction.RESET -> stringResource(R.string.common_prepare_reset)
                         },
                         HintKind.NEUTRAL,
                     ),
@@ -277,16 +282,18 @@ private fun CardFamilyChoice(
     Page(spacing = 12.dp) {
         SubtleCard(spacing = 0.dp) {
             ListRow(
-                title = "我的卡片",
-                subtitle = "查看、改名、修改 PIN / PUK 解锁或移除卡片",
+                tag = "entry_my_cards",
+                title = stringResource(R.string.common_my_cards),
+                subtitle = stringResource(R.string.common_cards_hint),
                 icon = IconKind.CARD,
                 enabled = !state.busy,
                 onClick = session::showKeycardRegistry,
             )
             Hairline(46.dp)
             ListRow(
-                title = "初始化新卡",
-                subtitle = "贴卡识别，设置身份、PIN 并写入钱包",
+                tag = "entry_init_card",
+                title = stringResource(R.string.common_init_card),
+                subtitle = stringResource(R.string.common_init_hint),
                 icon = IconKind.SEED,
                 enabled = !state.busy,
                 onClick = {
@@ -300,8 +307,9 @@ private fun CardFamilyChoice(
         }
         SubtleCard(spacing = 0.dp) {
             ListRow(
-                title = "重置卡片",
-                subtitle = "清空卡内钱包与 PIN，恢复未设置状态",
+                tag = "entry_reset_card",
+                title = stringResource(R.string.common_reset_card),
+                subtitle = stringResource(R.string.common_reset_hint),
                 icon = IconKind.RESET,
                 danger = true,
                 enabled = !state.busy,
@@ -330,29 +338,30 @@ private fun CardFamilyChoice(
 ) {
     val address = state.page == HostPage.ADDRESS_SCAN
     val policy = state.page == HostPage.POLICY_SCAN
+    val scanError = state.scanError?.resolve(LocalContext.current::getString)
     Page(spacing = 6.dp, centerBody = !permission.granted || state.scanError != null, foot = {
         if (!permission.granted) {
             Primary(
-                if (permission.blocked) "打开应用设置" else "允许使用相机",
+                if (permission.blocked) stringResource(R.string.common_app_settings) else stringResource(R.string.common_allow_camera),
                 onClick = if (permission.blocked) openSettings else requestCamera,
             )
         } else if (state.scanError != null) {
-            Primary("重新扫描", onClick = session::restartScanner)
-        } else if (shouldShowScannerRestart(state.scanPercent, state.scanError)) {
-            Ghost("重新扫描", onClick = session::restartScanner)
+            Primary(stringResource(R.string.common_scan_again), onClick = session::restartScanner)
+        } else if (shouldShowScannerRestart(state.scanPercent, scanError)) {
+            Ghost(stringResource(R.string.common_scan_again), onClick = session::restartScanner)
         }
     }) {
         val prompt = when {
-            address -> "对准比特币地址二维码"
-            policy -> "支持 BSMS / UR 多签配置"
-            else -> "支持 UR / BBQr 交易码"
+            address -> stringResource(R.string.common_address_hint)
+            policy -> stringResource(R.string.common_policy_hint)
+            else -> stringResource(R.string.common_transaction_hint)
         }
         ScannerViewport(
             permissionGranted = permission.granted,
             permissionBlocked = permission.blocked,
             visible = visible,
             foreground = state.foreground,
-            scanError = state.scanError,
+            scanError = scanError,
             scanPercent = state.scanPercent,
             prompt = prompt,
             showProgress = !address,

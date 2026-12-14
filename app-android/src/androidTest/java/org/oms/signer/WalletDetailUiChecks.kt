@@ -98,6 +98,29 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
             )
         }
     }
+    if (org.oms.signer.i18n.AppLanguages.enabled && !actionsOnly) {
+        ui.seek(activity.getString(R.string.common_my_wallets))
+        if (HomeViewPreference(activity).mode != HomeViewMode.List) {
+            ui.clickTag("chrome_HOME_LIST", activity.getString(R.string.common_list_view))
+        }
+        ui.seek(activity.getString(R.string.wallet_row_manage, single.name))
+        ui.clickTag("wallet_home_profile_row", single.name)
+        ui.centeredTitle(activity.getString(R.string.wallet_detail_title))
+        ui.seek(single.name)
+        ui.clickTag("wallet_detail_receive_addresses", activity.getString(R.string.account_address_receive_chain))
+        ui.seek(activity.getString(R.string.account_wallet_verify_address))
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        ui.clickTag("wallet_detail_export_account", activity.getString(R.string.common_export_account))
+        ui.seek(activity.getString(R.string.account_export_qr_description))
+        ui.clickTag("account_export_options", activity.getString(R.string.account_export_formats_toggle))
+        ui.seek(activity.getString(R.string.account_export_density_speed))
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        ui.clickTag("wallet_detail_manage", activity.getString(R.string.wallet_manage))
+        ui.seek(activity.getString(R.string.account_wallet_management_rename))
+        ui.seek(activity.getString(R.string.common_remove))
+        check(signed == null && deleted == null)
+        return "PASS: localized list, saved name, wallet details, addresses, export and management"
+    }
     ui.seek("我的钱包")
     if (HomeViewPreference(activity).mode == HomeViewMode.List) ui.click("卡片视图")
     ui.seek("列表视图")

@@ -27,7 +27,24 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     check(host.state.value.page == HostPage.HOME)
     check(UiSnapshots.enabled) { "blank-state UI checks require Debug capture_ui=true" }
     val original = host.state.value
-    ui.click("设置")
+    ui.clickTag("chrome_SETTINGS", activity.getString(R.string.common_settings))
+    if (settingsOnly && org.oms.signer.i18n.AppLanguages.enabled) {
+        ui.seek(activity.getString(R.string.settings_group_security))
+        ui.seek(org.oms.signer.i18n.AppLanguages.current(activity).nativeName)
+        ui.clickTag("settings_safety", activity.getString(R.string.settings_page_safety))
+        ui.seek(activity.getString(R.string.help_safety_topic1_title))
+        ui.seek(activity.getString(R.string.help_safety_topic8_title))
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        ui.clickTag("settings_usage", activity.getString(R.string.settings_page_usage))
+        ui.seek(activity.getString(R.string.help_usage_step1_title))
+        ui.seek(activity.getString(R.string.help_usage_step4_body))
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        ui.clickTag("settings_about", activity.getString(R.string.settings_page_about))
+        ui.seek(activity.getString(R.string.settings_certificate_fingerprint_title))
+        ui.clickTag("settings_licenses", activity.getString(R.string.settings_page_licenses))
+        ui.seek(activity.getString(R.string.settings_mpl_source))
+        return "PASS: localized settings, help, safety and licenses"
+    }
     ui.seek("设置")
     ui.seek("安全与偏好")
     ui.seek("简体中文")

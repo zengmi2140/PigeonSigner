@@ -47,8 +47,10 @@ def wait_for(check, message, seconds=20):
     raise AssertionError(message)
 
 
-def click(label):
-    node = wait_for(lambda: find(label), "missing UI element: " + label)
+def click(tag, expected):
+    node = wait_for(lambda: next((item for item in nodes() if item.get("resource-id") == tag), None),
+                    "missing UI element: " + tag)
+    assert any(expected in (child.get("text"), child.get("content-desc")) for child in node.iter("node")), f"unexpected copy for {tag}"
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     run("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
@@ -71,21 +73,21 @@ def return_home(main_pid, session_pid):
 
 def open_card_tools_if_needed():
     if find("初始化新卡") is None:
-        click("卡片工具，管理已存卡片、初始化新卡与重置卡片")
+        click("wallet_home_card_tools", "卡片工具，管理已存卡片、初始化新卡与重置卡片")
 
 
 def start_card_init_session():
     open_card_tools_if_needed()
-    click("初始化新卡")
-    click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
+    click("entry_init_card", "初始化新卡")
+    click("entry_satochip", "Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("初始化卡片"), "card-init page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 
 
 def start_card_reset_session():
     open_card_tools_if_needed()
-    click("重置卡片")
-    click("Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
+    click("entry_reset_card", "重置卡片")
+    click("entry_satochip", "Satochip，0.12 / 0.16，开源比特币智能卡，支持 0.12 与 0.16 固件")
     wait_for(lambda: find("重置卡片"), "card-reset page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 
@@ -95,7 +97,7 @@ try:
     wait_for(lambda: find(HOME_TITLE), "prepare the app home and camera permission before this check")
     main_pid = wait_for(lambda: pid(args.package), "home process missing")
     child = start_card_init_session()
-    click("返回")
+    click("chrome_BACK", "返回")
     home = return_home(main_pid, child)
     assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal exit must be silent"
 
@@ -106,7 +108,7 @@ try:
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
     wait_for(lambda: find("初始化卡片"), "Tier C card-init session did not resume")
     assert pid(args.package + ":session") == tier_c, "Tier C session process did not survive backgrounding"
-    click("返回")
+    click("chrome_BACK", "返回")
     home = return_home(main_pid, tier_c)
     assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal Tier C exit must be silent"
 
@@ -117,7 +119,7 @@ try:
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
     wait_for(lambda: find("贴卡识别"), "reset page did not return after backgrounding")
     assert pid(args.package + ":session") == second, "reset process changed after backgrounding"
-    click("返回")
+    click("chrome_BACK", "返回")
     return_home(main_pid, second)
 
     shade = start_card_reset_session()
@@ -125,13 +127,13 @@ try:
     run("shell", "cmd", "statusbar", "collapse")
     wait_for(lambda: find("贴卡识别"), "reset page did not return after focus loss")
     assert pid(args.package + ":session") == shade, "reset process changed after focus loss"
-    click("返回")
+    click("chrome_BACK", "返回")
     return_home(main_pid, shade)
 
     if args.freeze_seconds:
         frozen = start_card_init_session()
         time.sleep(args.freeze_seconds)
-        click("返回")
+        click("chrome_BACK", "返回")
         home = return_home(main_pid, frozen)
         assert not any(node.get("text") in (CLEAN_END_NOTICE, CRASH_END_NOTICE, INTERRUPTED_NOTICE) for node in home), "normal cached session exit must be silent"
 

@@ -11,7 +11,9 @@ private const val REVIEW_SLIDER = "滑动确认交易"
 
 class UiActions(private val test: Instrumentation) {
     private fun root(): AccessibilityNodeInfo? {
-        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
+        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
         return test.uiAutomation.rootInActiveWindow
     }
     fun await(condition:()->Boolean) {
@@ -29,6 +31,24 @@ class UiActions(private val test: Instrumentation) {
         for(i in 0 until node.childCount){val found=find(node.getChild(i),text);if(found!=null)return found}
         return null
     }
+    private fun tagged(node: AccessibilityNodeInfo?, tag: String, expected: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.isVisibleToUser && node.viewIdResourceName == tag && find(node, expected) != null) return node
+        for (index in 0 until node.childCount) tagged(node.getChild(index), tag, expected)?.let { return it }
+        return null
+    }
+
+    fun clickTag(tag: String, expected: String) {
+        seek(expected)
+        await { tagged(root(), tag, expected) != null }
+        // Wait out the product action cooldown, then re-read the current node.
+        SystemClock.sleep(380)
+        val node = checkNotNull(tagged(root(), tag, expected))
+        check(find(node, expected) != null) { "unexpected copy on $tag" }
+        check(node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "cannot click $tag" }
+        test.waitForIdleSync()
+    }
+
     fun onScreen(text:String):android.graphics.Rect {
         val rootNode=checkNotNull(root())
         val node=checkNotNull(find(rootNode,text)){"not visible without scrolling: $text"}
@@ -42,7 +62,7 @@ class UiActions(private val test: Instrumentation) {
         val window=android.graphics.Rect()
         checkNotNull(root()).getBoundsInScreen(window)
         check(kotlin.math.abs(bounds.centerX()-window.centerX())<=3){"page title is not centered: $text"}
-        val back=onScreen("返回")
+        val back=onScreen(org.oms.signer.i18n.AppLanguages.wrap(test.targetContext).getString(R.string.common_back))
         check(!android.graphics.Rect.intersects(bounds,back)){"page title overlaps the back button: $text"}
     }
     fun scroll(node:AccessibilityNodeInfo?,action:Int):Boolean {
@@ -121,11 +141,14 @@ class UiActions(private val test: Instrumentation) {
 
     fun acknowledgeStartup() {
         test.waitForIdleSync()
-        if (find(root(), "用前须知") == null) return
-        seek("用前须知")
-        scrollToBottom("开始使用")
-        click("开始使用")
-        await { find(root(), "用前须知") == null }
+        val context = org.oms.signer.i18n.AppLanguages.wrap(test.targetContext)
+        val title = context.getString(R.string.help_startup_title)
+        val action = context.getString(R.string.help_startup_acknowledge)
+        if (find(root(), title) == null) return
+        seek(title)
+        scrollToBottom(action)
+        clickTag("startup_notice_acknowledge", action)
+        await { find(root(), title) == null }
     }
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()

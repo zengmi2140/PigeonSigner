@@ -67,12 +67,12 @@ internal data class SessionResult(
     val endReason: SessionEndReason = SessionEndReason.NORMAL,
 )
 
-internal fun sessionFailureNotice(result: SessionResult?, validReturn: Boolean): String? = when {
-    result?.resetResultUnknown == true -> "重置结果未知，卡片可能已被修改。请保留助记词备份，并重新贴卡只读核对卡片状态。"
-    result?.endReason == SessionEndReason.INTERNAL_ERROR -> "本次操作异常结束，请重新开始。"
+internal fun sessionFailureNotice(result: SessionResult?, validReturn: Boolean): Int? = when {
+    result?.resetResultUnknown == true -> R.string.common_reset_unknown
+    result?.endReason == SessionEndReason.INTERNAL_ERROR -> R.string.common_operation_failed
     result?.endReason == SessionEndReason.INTERRUPTED || result?.interrupted == true || (result != null && !validReturn) ->
-        "本次操作已中断，请重新开始。"
-    result == null || !result.cleaned -> "会话已中断，请重新开始。"
+        R.string.common_operation_interrupted
+    result == null || !result.cleaned -> R.string.common_interrupted
     else -> null
 }
 

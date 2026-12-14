@@ -35,12 +35,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import org.oms.signer.R
 
 private val noticeItems = listOf(
-    "使用带 NFC 的专用离线手机" to "私钥始终保存在硬件卡片内，仅通过二维码与观察钱包交换公开数据。",
-    "离线设置不代表设备绝对可信" to "应用仅检查飞行模式、Wi-Fi 与蓝牙开关，无法确认硬件或系统未被篡改。",
-    "签名前逐项核对交易细节" to "每次签名前请核对每笔付款的完整收款地址、金额和手续费。",
-    "开源工具，使用风险自担" to "开发者与贡献者不提供托管、找回或赔付，也不承担资金损失责任。",
+    R.string.help_startup_item1_title to R.string.help_startup_item1_body,
+    R.string.help_startup_item2_title to R.string.help_startup_item2_body,
+    R.string.help_startup_item3_title to R.string.help_startup_item3_body,
+    R.string.help_startup_item4_title to R.string.help_startup_item4_body,
 )
 
 @Composable internal fun StartupRiskNotice(saving: Boolean, saveFailed: Boolean, onExit: () -> Unit, onAcknowledge: () -> Unit) {
@@ -66,27 +69,35 @@ private val noticeItems = listOf(
             Modifier.fillMaxWidth().clip(AppShape.Large).background(SurfaceWhite).padding(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Title(if (details) "使用风险与责任说明" else "用前须知", center = true)
+            Title(
+                stringResource(if (details) R.string.help_startup_details_title else R.string.help_startup_title),
+                center = true,
+                modifier = Modifier.testTag("startup_notice_title"),
+            )
             if (details) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(detailScroll),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(SAFETY_INTRO, style = AppText.Secondary, color = TextSecondary)
+                    Text(stringResource(R.string.help_safety_intro), style = AppText.Secondary, color = TextSecondary)
                     safetyTopics.forEach { topic ->
                         Column(
                             Modifier.fillMaxWidth().clip(AppShape.Control).background(IconWellBg)
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(topic.title, style = AppText.Body.copy(fontWeight = FontWeight.Bold), color = DeepInk)
-                            topic.paragraphs.forEach { paragraph ->
-                                Text(paragraph, style = AppText.Secondary, color = TextSecondary)
+                            Text(stringResource(topic.titleRes), style = AppText.Body.copy(fontWeight = FontWeight.Bold), color = DeepInk)
+                            topic.paragraphResIds.forEach { paragraphRes ->
+                                Text(stringResource(paragraphRes), style = AppText.Secondary, color = TextSecondary)
                             }
                         }
                     }
                 }
-                Primary("返回用前须知") { details = false }
+                Primary(
+                    text = stringResource(R.string.help_startup_back),
+                    tag = "startup_notice_back",
+                    onClick = { details = false },
+                )
             } else {
                 Box(Modifier.weight(1f, fill = false)) {
                     Column(
@@ -97,7 +108,7 @@ private val noticeItems = listOf(
                             Modifier.fillMaxWidth().clip(AppShape.Inset).background(IconWellBg)
                                 .padding(horizontal = 13.dp, vertical = 2.dp),
                         ) {
-                            noticeItems.forEachIndexed { index, (title, body) ->
+                            noticeItems.forEachIndexed { index, (titleRes, bodyRes) ->
                                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
                                 Row(
                                     Modifier.fillMaxWidth().padding(vertical = 11.dp),
@@ -116,16 +127,19 @@ private val noticeItems = listOf(
                                         )
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(title, style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
-                                        Text(body, style = AppText.Secondary, color = TextSecondary)
+                                        Text(stringResource(titleRes), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+                                        Text(stringResource(bodyRes), style = AppText.Secondary, color = TextSecondary)
                                     }
                                 }
                             }
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = { details = true }) {
+                            TextButton(
+                                modifier = Modifier.testTag("startup_notice_details"),
+                                onClick = { details = true },
+                            ) {
                                 Text(
-                                    "查看完整使用风险与责任说明 ›",
+                                    stringResource(R.string.help_startup_details_action),
                                     style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color(0xff334155),
                                 )
@@ -143,14 +157,15 @@ private val noticeItems = listOf(
                         )
                     }
                 }
-                if (saveFailed) Text("未能保存确认记录，请重试。", color = DangerFg, style = AppText.Secondary)
-                if (!readToEnd) Tiny("向下滑动阅读完整须知后即可开始。", center = true)
+                if (saveFailed) Text(stringResource(R.string.help_startup_save_error), color = DangerFg, style = AppText.Secondary)
+                if (!readToEnd) Tiny(stringResource(R.string.help_startup_read_gate), center = true)
                 Primary(
-                    text = if (saving) "正在保存…" else "开始使用",
+                    text = stringResource(if (saving) R.string.help_startup_saving else R.string.help_startup_acknowledge),
                     enabled = readToEnd && !saving,
+                    tag = "startup_notice_acknowledge",
                     onClick = onAcknowledge,
                 )
-                Quiet("退出", enabled = !saving, onClick = onExit)
+                Quiet(stringResource(R.string.help_startup_exit), enabled = !saving, tag = "startup_notice_exit", onClick = onExit)
             }
         }
     }

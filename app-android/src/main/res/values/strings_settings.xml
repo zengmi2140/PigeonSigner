@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_page_usage">Usage guide</string>
+    <string name="settings_page_safety">Safety information</string>
+    <string name="settings_page_about">About Pigeon Signer</string>
+    <string name="settings_page_licenses">Open-source licenses</string>
+    <string name="settings_group_security">Security and preferences</string>
+    <string name="settings_password_protection">Password protection</string>
+    <string name="settings_password_protection_summary">Verify the screen lock at startup or when returning from the background</string>
+    <string name="settings_strict_fee">Strict fee verification</string>
+    <string name="settings_strict_fee_summary">Reject signing a multi-input transaction when previous-transaction data is missing</string>
+    <string name="settings_network">Bitcoin network</string>
+    <string name="settings_network_mainnet">Mainnet</string>
+    <string name="settings_network_signet">Signet</string>
+    <string name="settings_system_auth_unavailable">System authentication is unavailable. Please try again.</string>
+    <string name="settings_group_help_about">Help and about</string>
+    <string name="settings_usage_summary">Four steps for offline setup, QR review, and signing</string>
+    <string name="settings_safety_summary">Device requirements, backup storage, and risks</string>
+    <string name="settings_about_version_summary">Version %1$s · installer certificate fingerprint check</string>
+    <string name="settings_about_tagline">Use with a watch-only wallet to transfer accounts and transactions offline by QR code.</string>
+    <string name="settings_version_label">Version</string>
+    <string name="settings_certificate_fingerprint_title">Installer signing certificate fingerprint (SHA-256)</string>
+    <string name="settings_license_summary">Third-party components and brand notices</string>
+    <string name="settings_certificate_unavailable">Could not read the signing certificate</string>
+    <string name="settings_mpl_source">MPL source code</string>
+    <string name="settings_license_component_summary">Applies to: %1$s</string>
+    <string name="settings_license_component_many">%2$d components including %1$s</string>
+    <string name="settings_license_incomplete">Some license notices could not be read. Check THIRD_PARTY_NOTICES.md from the same source version. Do not treat missing notices as complete.</string>
+    <string name="settings_brand_notice_satochip_title">Satochip brand notice</string>
+    <string name="settings_brand_notice_satochip_body">The mark is owned by its rights holder and is not relicensed under this project’s open-source license. It is used only to identify the corresponding product and does not imply affiliation or endorsement. The official-color artwork is shown at its original proportions without recoloring.\nOfficial source: https://satochip.io/media-kit/\nFile: brand_satochip.png\nSHA-256: 59424fb3083de62ea806a7d9f0627d297cd8483db8461e9464790074de85f632</string>
+    <string name="settings_brand_notice_keycard_title">Keycard brand notice</string>
+    <string name="settings_brand_notice_keycard_body">The mark is owned by its rights holder and is not relicensed under this project’s open-source license. It is used only to identify the corresponding product and does not imply affiliation or endorsement. The official-color artwork is shown at its original proportions without recoloring.\nOfficial source: https://keycard.tech/en/developers/brand-assets\nFile: brand_keycard.png\nSHA-256: d4712528344f7d751368aaaa3ec6b63f3aae4c4f3c1ad1924688a470c77a7e3b</string>
+</resources>

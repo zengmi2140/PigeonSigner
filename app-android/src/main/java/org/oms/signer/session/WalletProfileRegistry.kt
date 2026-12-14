@@ -1,5 +1,6 @@
 package org.oms.signer.session
 
+import org.oms.signer.R
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -84,6 +85,7 @@ internal data class WalletProfileOpenResult(
 
 /** One owner in the public process. Cold start unlocks protected stores once per foreground session. */
 internal class WalletProfileRegistry(
+    private val text: (Int) -> String,
     private val file: WalletProfileFile,
     private val crypto: WalletProfileCrypto,
     private val authenticator: DeviceAuthenticator,
@@ -117,7 +119,7 @@ internal class WalletProfileRegistry(
         }
     }
 
-    suspend fun unlock(): WalletProfileOpenResult = authenticate("解锁 Pigeon Signer") { beforeWrite ->
+    suspend fun unlock(): WalletProfileOpenResult = authenticate(text(R.string.common_unlock)) { beforeWrite ->
         val loaded = load()
         if (loaded == null) {
             check(preferenceProtected())
@@ -139,7 +141,7 @@ internal class WalletProfileRegistry(
     }
 
     suspend fun setPasswordProtection(enabled: Boolean): WalletProfileOpenResult =
-        authenticate(if (enabled) "开启密码保护" else "关闭密码保护") { beforeWrite ->
+        authenticate(if (enabled) text(R.string.common_enable_protection) else text(R.string.common_disable_protection)) { beforeWrite ->
             val loaded = load()
             val current = loaded?.first.orEmpty()
             if (cardProtection == null) {
@@ -179,7 +181,7 @@ internal class WalletProfileRegistry(
         return updateWithoutAuth { profiles ->
             val selected = profiles.filter { it.account.network == network }.associateBy { it.profileId }
             if (ids.size != selected.size || ids.toSet() != selected.keys) {
-                throw WalletProfileConflictException("钱包列表已变化，请重新排序。")
+                throw WalletProfileConflictException(text(R.string.common_reorder_error))
             }
             val ordered = ids.iterator()
             profiles.map { if (it.account.network == network) selected.getValue(ordered.next()) else it }
@@ -203,17 +205,17 @@ internal class WalletProfileRegistry(
     ): GuardedCardWriteResult = withContext(io) {
         mutex.withLock {
             if (!isOpenCheck()) {
-                return@withLock GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+                return@withLock GuardedCardWriteResult.Unavailable(text(R.string.common_unlock_linked))
             }
             val profiles = try {
                 load(crypto::openInSession)?.first.orEmpty()
             } catch (_: Exception) {
-                return@withLock GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+                return@withLock GuardedCardWriteResult.Unavailable(text(R.string.common_unlock_linked))
             }
             for (binding in bindings) {
                 val registered = runCatching { isRegistered(binding) }.getOrDefault(false)
                 if (!registered) {
-                    return@withLock GuardedCardWriteResult.Unavailable("卡片记录已变更，请重新打开卡片详情后重试。")
+                    return@withLock GuardedCardWriteResult.Unavailable(text(R.string.common_card_changed))
                 }
                 val matched = profiles.filter {
                     it.signerBinding.cardModel == binding.cardModel &&
@@ -249,7 +251,7 @@ internal class WalletProfileRegistry(
     suspend fun updateMultisigDescriptor(id: UUID, descriptor: String): List<WalletProfile> =
         updateWithoutAuth { profiles ->
             val target = profiles.singleOrNull { it.profileId == id && it.pendingMultisig }
-                ?: throw WalletProfileConflictException("钱包已移除或已完成配置，请重新打开钱包。")
+                ?: throw WalletProfileConflictException(text(R.string.common_removed))
             val configured = withValidatedMultisigDescriptor(target, descriptor)
             profiles.map { if (it.profileId == id) configured else it }
         }
@@ -264,15 +266,16 @@ internal class WalletProfileRegistry(
         val current = profiles.singleOrNull { it.profileId == source.profileId }
         if (current == null || current.account != source.account || current.signerBinding != source.signerBinding ||
             current.kind != WalletProfileKind.MultiSig || current.pendingMultisig || !isRegistered(current.signerBinding)
-        ) throw WalletProfileConflictException("来源钱包或绑定卡片已变化，请重新打开钱包。")
+        ) throw WalletProfileConflictException(text(R.string.common_source_changed))
         val configured = withValidatedMultisigDescriptor(current, descriptor)
         if (profiles.any { it.profileId == newId ||
                 (it.account == configured.account && it.signerBinding == configured.signerBinding) }) {
-            throw WalletProfileConflictException("该多签配置已保存在本机。")
+            throw WalletProfileConflictException(text(R.string.common_duplicate))
         }
-        if (profiles.size >= MAX_PROFILES) throw WalletProfileConflictException("钱包列表已满，请先移除不用的钱包。")
+        if (profiles.size >= MAX_PROFILES) throw WalletProfileConflictException(text(R.string.common_full))
         val names = profiles.map { it.name.trim() }.toSet()
-        val name = generateSequence(1) { it + 1 }.map { "多签钱包 #$it" }.first { it !in names }
+        val prefix = text(R.string.common_multisig_wallet)
+        val name = generateSequence(1) { it + 1 }.map { "$prefix #$it" }.first { it !in names }
         profiles + configured.copy(
             profileId = newId,
             name = name,
@@ -285,7 +288,7 @@ internal class WalletProfileRegistry(
         val candidate = profile.copy(account = profile.account.copy(multisigDescriptor = descriptor))
         if (descriptor.length !in 1..MAX_ENROLLMENT_POLICY ||
             !runCatching { PublicWallet.restore(candidate.account).use { } }.isSuccess) {
-            throw WalletProfileConflictException("多签配置与本机账户不一致，请重新扫描。")
+            throw WalletProfileConflictException(text(R.string.common_policy_mismatch))
         }
         return candidate
     }
@@ -304,7 +307,7 @@ internal class WalletProfileRegistry(
     /** The host must show a separate destructive confirmation before calling this. */
     suspend fun rebuild(): WalletProfileOpenResult {
         if (cardProtection != null && (preferenceProtected() || withContext(io) { cardProtection.hasProtectedData() })) {
-            return authenticate("重建钱包档案") { rebuildProfiles(true, it) }
+            return authenticate(text(R.string.common_rebuild_profiles)) { rebuildProfiles(true, it) }
         }
         return withContext(io) {
             mutex.withLock {
@@ -407,7 +410,7 @@ internal class WalletProfileRegistry(
     private suspend fun <T> authenticate(title: String, action: (() -> Unit) -> T): T = mutex.withLock {
         val result = suspendCancellableCoroutine { continuation ->
             val delivered = AtomicBoolean()
-            authenticator.authenticate(title, "请使用系统锁屏凭据确认。") { result ->
+            authenticator.authenticate(title, text(R.string.common_auth_prompt)) { result ->
                 if (delivered.compareAndSet(false, true)) continuation.resume(result)
             }
         }

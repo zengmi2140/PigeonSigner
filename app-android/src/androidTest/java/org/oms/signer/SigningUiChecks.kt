@@ -156,7 +156,7 @@ private fun checkSigningScannerPermissions(test: Instrumentation, activity: Main
     ui.seek("支持 UR / BBQr 交易码")
     val crossNetwork = "这是比特币主网数据，当前处于 Signet 测试网模式。"
     test.runOnMainSync { host.scanFailed(crossNetwork) }
-    ui.await { host.state.value.scanError == crossNetwork && !host.state.value.scanCameraRunning }
+    ui.await { host.state.value.scanError == org.oms.signer.session.ScanFailure.Scanner(crossNetwork) && !host.state.value.scanCameraRunning }
     ui.seek("二维码无法导入")
     ui.seek(crossNetwork)
     ui.click("重新扫描")

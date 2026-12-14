@@ -68,6 +68,12 @@ val inputs = UiMessage.Plural(
 )
 ```
 
+### 共享组件与钱包
+
+- 顶栏、通用操作、离线门禁、会话交接提示与无障碍描述共用 `strings_common.xml`。设置和关于用 `strings_settings.xml`，首次须知与设置中的安全说明复用 `strings_help.xml`。钱包工作台与详情用 `strings_wallet.xml`，账户、地址核验、公开配置与导出用 `strings_account.xml`。
+- Compose 调用方用 `stringResource` 解析标题、按钮、提示及描述。`Primary`、`Quiet`、`Ghost`、`ListRow` 接收独立的 `tag`。控件标识不包含钱包名称、账户数据或译文。测试使用 `UiActions.clickTag(tag, expected)` 定位并核对文案。
+- 顶栏 `barTitle` 与钱包档案服务通过当前 Activity 提供的资源解析函数获取文案。多签配置错误用 `ScanFailure.Policy` 传递资源标识，扫码器的消息由 `ScanFailure.Scanner` 承接。卡片、扫码与交易页面接入时复用这些入口。只有新建档案时生成默认名称，重开档案直接读取原名称。
+
 ## 新增语言
 
 1. 确定语言自称、BCP 47 标签、脚本和地区匹配规则。通过语言注册表和系统声明注册，等翻译及验收齐备后随包启用。业务分支继续使用同一消息接口。

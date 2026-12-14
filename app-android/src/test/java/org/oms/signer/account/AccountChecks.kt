@@ -1,5 +1,6 @@
 package org.oms.signer.account
 
+import org.oms.signer.i18n.chineseString
 import java.io.DataInputStream
 import java.io.FileInputStream
 import kotlinx.coroutines.CoroutineDispatcher
@@ -329,7 +330,7 @@ fun main() = runBlocking {
         host.publicScanResult(scanner.receive("unrelated text".encodeToByteArray()))
     }
     check(host.state.value.page == HostPage.ADDRESS_SCAN && host.state.value.addressBook.lookup == null)
-    check(host.state.value.scanError == "未识别到比特币地址，请确认二维码后重扫")
+    check(host.state.value.scanError?.resolve(::chineseString) == "未识别到比特币地址，请确认二维码后重扫")
     host.restartScanner()
     check(host.state.value.scanError == null)
     host.publicScanResult(PublicScanResult.Address("invalid")); idle()
@@ -486,10 +487,10 @@ fun main() = runBlocking {
             check(host.state.value.accountExport?.xpub == wshPaired.accountXpub)
             host.showMultisigScanner()
             host.publicScanResult(PublicScanResult.Psbt(byteArrayOf(1)))
-            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("不是多签配置") == true)
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.resolve(::chineseString)?.contains("不是多签配置") == true)
             host.restartScanner()
             host.publicScanResult(PublicScanResult.PolicyText("invalid")); idle()
-            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("配置无效") == true)
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.resolve(::chineseString)?.contains("配置无效") == true)
             host.restartScanner()
             host.publicScanResult(PublicScanResult.PolicyText(nativePolicy)); idle()
             check(host.state.value.page == HostPage.POLICY_REVIEW)
@@ -501,7 +502,7 @@ fun main() = runBlocking {
             openProfile(wshPaired.copy(masterFingerprint = "00000000", multisigDescriptor = null))
             host.showMultisigScanner()
             host.publicScanResult(PublicScanResult.PolicyText(nativePolicy)); idle()
-            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("未包含当前卡片公钥") == true)
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.resolve(::chineseString)?.contains("未包含当前卡片公钥") == true)
         }
         val scannedHint = org.oms.signer.bindings.detectQrTextNetworkHint(descriptor)
         val crossMsg = org.oms.signer.session.crossNetworkScanMessage(AppNetwork.BITCOIN, scannedHint)

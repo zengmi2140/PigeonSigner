@@ -1,5 +1,6 @@
 package org.oms.signer.session
 
+import org.oms.signer.R
 import kotlinx.coroutines.launch
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
@@ -76,7 +77,7 @@ internal fun SessionController.scanCameraRunningImpl(running: Boolean) {
 
 internal fun SessionController.scanFailedImpl(message: String) {
     checkOwner()
-    if (available()) update { it.copy(scanError = message, scanPercent = if (it.page == HostPage.POLICY_SCAN) 0 else it.scanPercent) }
+    if (available()) update { it.copy(scanError = ScanFailure.Scanner(message), scanPercent = if (it.page == HostPage.POLICY_SCAN) 0 else it.scanPercent) }
 }
 
 internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camera.PublicScanResult) {
@@ -150,7 +151,7 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
                     signReason = null,
                     signedPsbt = null,
                 ),
-                scanError = result.scanError,
+                scanError = result.scanError?.let(ScanFailure::Scanner),
                 scanPercent = 0,
                 scanRevision = it.scanRevision + 1,
             )
@@ -477,16 +478,16 @@ private fun SessionController.submitMultisigPreview(
             val requested = enrollmentPolicy?.descriptor
             Pair(load().takeIf { requested == null || requested == it.descriptor }, null)
         } catch (_: SessionException) {
-            val message = crossNetworkScanMessage(activeNetwork, crossNetworkHint()) ?: if (isValidPolicy(activeNetwork)) {
-                "该多签配置未包含当前卡片公钥，请检查观察钱包或更换对应硬件卡。"
+            val message = crossNetworkScanMessage(activeNetwork, crossNetworkHint())?.let(ScanFailure::Scanner) ?: if (isValidPolicy(activeNetwork)) {
+                ScanFailure.Policy(R.string.common_policy_missing_key)
             } else {
-                "多签配置无效，请重新扫描。"
+                ScanFailure.Policy(R.string.common_policy_invalid)
             }
             Pair(null, message)
         }
     }) { (preview, crossMessage) ->
         if (preview == null) {
-            update { it.copy(scanError = crossMessage ?: "配置无效，或与本机账户、地址类型及网络不一致。", scanPercent = 0) }
+            update { it.copy(scanError = crossMessage ?: ScanFailure.Policy(R.string.common_policy_incompatible), scanPercent = 0) }
         } else {
             update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null, scanPercent = 0) }
         }

@@ -44,7 +44,7 @@ internal fun checkWalletPersistenceU3(test: Instrumentation, args: Bundle): Stri
     if (phase == "save") {
         check(coordinator.startup.state.value.profiles.isEmpty())
         test.runOnMainSync { coordinator.acceptEnrollment(WalletEnrollmentResult(account, binding, walletName = FIXTURE_NAME)) }
-        ui.click("保存并导出公钥")
+        ui.clickTag("wallet_enrollment_save", "保存并导出公钥")
         ui.await { coordinator.startup.state.value.profiles.singleOrNull()?.pendingMultisig == true }
         ui.seek("待配置")
         val saved = coordinator.startup.state.value.profiles.single()
@@ -59,20 +59,20 @@ internal fun checkWalletPersistenceU3(test: Instrumentation, args: Bundle): Stri
     if (phase == "complete") {
         check(restored.pendingMultisig)
         ui.seek("待配置")
-        ui.click("扫描交易")
+        ui.clickTag("wallet_detail_scan_transaction", "扫描交易")
         ui.seek("尚未导入多签配置")
-        ui.click("导入多签配置")
+        ui.clickTag("account_export_import", "导入多签配置")
         ui.seek("扫描多签配置")
         ui.seek("核对多签配置")
         ui.scrollToBottom("保存多签配置")
-        ui.click("保存多签配置")
+        ui.clickTag("wallet_detail_multisig_save", "保存多签配置")
         ui.await { coordinator.startup.state.value.profiles.singleOrNull()?.account?.multisigDescriptor == policy.descriptor }
         val completed = coordinator.startup.state.value.profiles.single()
         check(completed.profileId == id && completed.colorSlot == slot)
         return "PASS: scanned and completed $id slot $slot"
     }
     check(phase == "verify" && restored.account.multisigDescriptor == policy.descriptor)
-    ui.click("多签配置")
+    ui.clickTag("wallet_detail_multisig_policy", "多签配置")
     ui.seek("查看多签钱包描述符")
     return "PASS: complete descriptor restored for $id slot $slot"
 }
@@ -100,17 +100,17 @@ private fun checkWalletSortU3(
     }
     ui.await { names() == original }
     ui.seek("钱包详情")
-    ui.click("返回")
+    ui.clickTag("chrome_BACK", "返回")
     ui.seek("我的钱包")
     val toggle = ui.find(test.uiAutomation.rootInActiveWindow, "卡片视图")
-    if (toggle != null) ui.click("卡片视图")
+    if (toggle != null) ui.clickTag("chrome_HOME_CARD", "卡片视图")
     check(ui.onScreen(FIXTURE_NAME).top < ui.onScreen(second).top)
     UiSnapshots.capture(test, "u3-wallet-deck")
     dragWallet(test, ui, FIXTURE_NAME, second, holdMillis = 60)
     check(names() == original)
     dragWallet(test, ui, second, FIXTURE_NAME, holdMillis = 340)
     ui.await { names() == original.reversed() }
-    ui.click("列表视图")
+    ui.clickTag("chrome_HOME_LIST", "列表视图")
     check(ui.onScreen(second).top < ui.onScreen(FIXTURE_NAME).top)
     dragWallet(test, ui, FIXTURE_NAME, second, holdMillis = 340)
     ui.await { names() == original }

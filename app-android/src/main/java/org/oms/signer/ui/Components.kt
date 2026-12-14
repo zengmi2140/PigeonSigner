@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import androidx.compose.ui.platform.testTag
+import org.oms.signer.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -52,7 +55,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -65,7 +67,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -214,12 +215,14 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     enabled: Boolean = true,
     description: String? = null,
     icon: IconKind? = null,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -233,7 +236,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             Icon(icon, if (enabled) Color.White else DisabledText, size = 18.dp)
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, style = AppText.BodyStrong)
+        Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
     }
 }
 
@@ -251,14 +254,15 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             disabledContentColor = DisabledText,
         ),
     ) {
-        Text(text, style = AppText.BodyStrong)
+        Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
     }
 }
 
-@Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+@Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, tag: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) DeepInk.copy(alpha = 0.10f) else Hair),
@@ -269,7 +273,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             disabledContentColor = Line,
         ),
     ) {
-        Text(text, style = AppText.BodyStrong)
+        Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
     }
 }
 
@@ -287,14 +291,15 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             disabledContentColor = DisabledText,
         ),
     ) {
-        Text(text, style = AppText.BodyStrong)
+        Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
     }
 }
 
-@Composable internal fun Quiet(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+@Composable internal fun Quiet(text: String, enabled: Boolean = true, description: String? = null, tag: String? = null, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
         enabled = enabled,
     ) {
         Text(text, style = AppText.Quiet, color = if (enabled) TextTertiary else DisabledText)
@@ -327,7 +332,6 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
         Text(
             text,
             style = if (selected) AppText.Caption.copy(fontWeight = FontWeight.SemiBold) else AppText.Caption,
-            maxLines = 2,
             textAlign = TextAlign.Center,
         )
     }
@@ -478,7 +482,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
             }
             if (clamped.isNotEmpty() && enabled) {
                 Text(
-                    "清空",
+                    stringResource(R.string.common_clear),
                     Modifier
                         .clip(AppShape.Small)
                         .clickable(role = Role.Button) { onValueChange("") }
@@ -533,10 +537,11 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         spacing = 6.dp,
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 4.dp),
     ) {
+        val expansionState = if (open) stringResource(R.string.common_expanded) else stringResource(R.string.common_collapsed)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .clip(AppShape.Control).clickable(role = Role.Button) { open = !open }
-                .semantics { stateDescription = if (open) "已展开" else "已收起" },
+                .semantics { stateDescription = expansionState },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -563,18 +568,18 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     trailingBadge: String? = null,
     dimmed: Boolean = false,
     danger: Boolean = false,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
-    val compact = LocalDensity.current.fontScale <= 1.15f
     val foreground = when {
         !enabled || dimmed -> TextSecondary
         danger -> DangerFg
         else -> DeepInk
     }
-    val lineCount = if (compact) 1 else Int.MAX_VALUE
     val rowHeight = if (subtitle == null) 52.dp else 62.dp
     Row(
         Modifier.fillMaxWidth().heightIn(min = rowHeight)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = title }
             .padding(vertical = if (subtitle == null) 10.dp else 12.dp),
@@ -590,9 +595,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             Icon(icon, foreground, size = if (icon == IconKind.PIGEON) 34.dp else 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AppText.BodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp), color = foreground, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+            Text(title, style = AppText.BodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp), color = foreground)
             subtitle?.let {
-                Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary, maxLines = lineCount, overflow = TextOverflow.Ellipsis)
+                Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary)
             }
         }
         when {
@@ -623,6 +628,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     appIcon: IconKind? = null,
     onClick: () -> Unit,
 ) {
+    val description = stringResource(R.string.common_a11y_pair, title, detail)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -642,7 +648,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 },
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "$title，$detail" }
+            .semantics { contentDescription = description }
             .heightIn(min = 76.dp)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -675,6 +681,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 
 /** The activity window also owns the scrim and sheet, including its FLAG_SECURE. */
 @Composable internal fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val dismissLabel = stringResource(R.string.common_dismiss_panel)
     BackHandler(onBack = onDismiss)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         val sheetHeight = maxHeight
@@ -683,10 +690,10 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClickLabel = "关闭面板",
+                    onClickLabel = dismissLabel,
                     onClick = onDismiss,
                 )
-                .semantics { contentDescription = "关闭面板" },
+                .semantics { contentDescription = dismissLabel },
         )
         Column(
             Modifier
@@ -766,7 +773,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
     title: String? = null,
     details: List<String> = emptyList(),
     kind: HintKind = HintKind.INFO,
-    detailsLabel: String = "了解详情",
+    detailsLabel: String = stringResource(R.string.common_details),
     content: (@Composable () -> Unit)? = null,
 ) {
     val (fg, bg, border) = kind.tone()
@@ -783,7 +790,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
         if (details.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (expanded) "收起详情" else detailsLabel, style = AppText.Quiet, color = Color(0xff334155))
+                    Text(if (expanded) stringResource(R.string.common_hide_details) else detailsLabel, style = AppText.Quiet, color = Color(0xff334155))
                     DisclosureChevron(expanded)
                 }
             }
@@ -859,16 +866,16 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
         when {
             !permissionGranted -> {
                 HeroBadge(IconKind.QR, HintKind.WARNING)
-                Title("需要相机权限", center = true)
+                Title(stringResource(R.string.common_camera_permission), center = true)
                 Sub(
-                    if (permissionBlocked) "请在应用设置中开启相机权限。"
-                    else "相机仅用于扫描观察钱包出示的公开二维码，画面不会保存。",
+                    if (permissionBlocked) stringResource(R.string.common_camera_settings)
+                    else stringResource(R.string.common_camera_reason),
                     center = true,
                 )
             }
             scanError != null -> {
                 HeroBadge(IconKind.QR, HintKind.DANGER)
-                Title("二维码无法导入", center = true)
+                Title(stringResource(R.string.common_qr_import_error), center = true)
                 HintCard(scanError, kind = HintKind.DANGER)
             }
             visible && foreground -> {
@@ -908,7 +915,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("正在接收分片", style = AppText.BodyStrong, color = DeepInk)
+                            Text(stringResource(R.string.common_receiving_frames), style = AppText.BodyStrong, color = DeepInk)
                             Text(
                                 "$scanPercent%",
                                 style = AppText.BodyStrong.copy(fontFamily = FontFamily.Monospace),
@@ -916,7 +923,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                             )
                         }
                         Progress(scanPercent / 100f)
-                        Text("更换二维码时可点下方重新扫描。", style = AppText.Caption, color = TextSecondary)
+                        Text(stringResource(R.string.common_restart_hint), style = AppText.Caption, color = TextSecondary)
                     }
                 }
                 for (hint in secondaryHints) Tiny(hint, center = true)
@@ -971,17 +978,17 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
 ) {
     Sheet(onDismiss = onDismiss) {
         if (availability == org.oms.signer.card.NfcAvailability.DISABLED) {
-            Title("请先开启手机 NFC", center = true)
-            Sub("需要通过 NFC 感应读写硬件签名卡，开启后返回本应用即可继续。", center = true)
-            Primary("打开 NFC 设置") {
+            Title(stringResource(R.string.common_nfc_required), center = true)
+            Sub(stringResource(R.string.common_nfc_reason), center = true)
+            Primary(stringResource(R.string.common_nfc_settings)) {
                 onDismiss()
                 onOpenNfcSettings()
             }
-            Quiet("关闭", onClick = onDismiss)
+            Quiet(stringResource(R.string.common_close), onClick = onDismiss)
         } else {
-            Title("此手机不支持 NFC", center = true)
-            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。Pigeon Signer 仅支持配合 Satochip / Keycard 硬件卡离线签名，请更换支持 NFC 的专用离线手机。", center = true)
-            Primary("我知道了", onClick = onDismiss)
+            Title(stringResource(R.string.common_nfc_missing), center = true)
+            Sub(stringResource(R.string.common_nfc_missing_detail), center = true)
+            Primary(stringResource(R.string.common_acknowledge), onClick = onDismiss)
         }
     }
 }

@@ -52,6 +52,7 @@ fun main() {
     check(AppLanguages.resolve(framework, listOf("es", "zh-CN")) == AppLanguage.ENGLISH)
     check(AppLanguages.resolve(framework, listOf("zh-CN")) == AppLanguage.SIMPLIFIED_CHINESE)
     check(framework.writes == 2)
+    checkPublicCopy()
     checkUiMessages()
     println("PASS: language selection, restart, external changes, UI messages")
 }

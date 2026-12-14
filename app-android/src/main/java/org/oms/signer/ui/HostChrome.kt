@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import androidx.compose.ui.platform.testTag
+import org.oms.signer.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +37,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
@@ -62,16 +64,16 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
         centerBody = true,
         foot = {
             when (state.stage) {
-                WalletProfileStage.Locked -> Primary("验证手机锁屏") { onAction(WalletProfileAction.Unlock) }
+                WalletProfileStage.Locked -> Primary(stringResource(R.string.common_verify_screen_lock)) { onAction(WalletProfileAction.Unlock) }
                 WalletProfileStage.Failed -> if (confirmRebuild) {
-                    DangerPrimary("清空并重新开始") {
+                    DangerPrimary(stringResource(R.string.common_rebuild)) {
                         confirmRebuild = false
                         onAction(WalletProfileAction.Rebuild)
                     }
-                    Quiet("返回") { confirmRebuild = false }
+                    Quiet(stringResource(R.string.common_back)) { confirmRebuild = false }
                 } else {
-                    Primary("重试解锁") { onAction(WalletProfileAction.Unlock) }
-                    DangerGhost("清空本机钱包列表") { confirmRebuild = true }
+                    Primary(stringResource(R.string.common_unlock_retry)) { onAction(WalletProfileAction.Unlock) }
+                    DangerGhost(stringResource(R.string.common_clear_wallets)) { confirmRebuild = true }
                 }
                 else -> Unit
             }
@@ -80,29 +82,29 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
         when (state.stage) {
             WalletProfileStage.Checking, WalletProfileStage.Working -> {
                 HeroBadge(IconKind.LOCK, HintKind.INFO)
-                Title(if (state.stage == WalletProfileStage.Checking) "正在检查本机钱包" else "正在验证本机钱包", center = true)
+                Title(if (state.stage == WalletProfileStage.Checking) stringResource(R.string.common_checking) else stringResource(R.string.common_verifying), center = true)
                 if (!busy) Unit else LinearProgressIndicator(Modifier.fillMaxWidth(0.7f), color = DeepInk, trackColor = Soft)
             }
             WalletProfileStage.Locked -> {
                 HeroBadge(IconKind.LOCK, HintKind.INFO)
-                Title("解锁 Pigeon Signer", center = true)
-                Sub("验证手机锁屏后，即可查看钱包和卡片记录。", center = true)
+                Title(stringResource(R.string.common_unlock), center = true)
+                Sub(stringResource(R.string.common_unlock_reason), center = true)
             }
             WalletProfileStage.Failed -> {
                 if (confirmRebuild) {
                     HeroBadge(IconKind.ALERT_CIRCLE, HintKind.DANGER)
-                    Title("清空本机钱包列表并重新开始？", center = true)
-                    Sub("此操作会删除本机保存的全部钱包记录，硬件卡内的钱包不受影响。", center = true)
+                    Title(stringResource(R.string.common_clear_wallets_title), center = true)
+                    Sub(stringResource(R.string.common_clear_wallets_detail), center = true)
                 } else {
                     HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
-                    Title("无法读取本机钱包", center = true)
-                    Sub("本机加密存储可能已损坏，或系统密钥不可用。", center = true)
+                    Title(stringResource(R.string.common_unreadable), center = true)
+                    Sub(stringResource(R.string.common_storage_error), center = true)
                 }
             }
             WalletProfileStage.Open -> Unit
         }
         if (state.authenticationUnavailable) {
-            Sub("系统认证暂不可用，请检查安全锁屏设置后重试。", center = true)
+            Sub(stringResource(R.string.common_auth_unavailable), center = true)
         }
     }
 }
@@ -117,36 +119,36 @@ internal data class WorkbenchChrome(
 
 internal data class HomeViewToggle(val showList: Boolean, val onClick: () -> Unit)
 
-internal fun barTitle(state: HostState): String? = when (state.page) {
-    HostPage.CARD_IDENTIFY -> "识别卡片"
-    HostPage.CARD_FAMILY -> "选择硬件签名卡"
-    HostPage.CARD_VERSION -> "选择卡片型号"
-    HostPage.CARD_ACTIONS -> "卡片工具"
-    HostPage.KEYCARD_REGISTRY -> "我的卡片"
-    HostPage.KEYCARD_DETAIL -> "卡片详情"
-    HostPage.KEYCARD_MANAGE -> "Keycard 初始化"
-    HostPage.KEYCARD_SETUP -> "写入卡片身份"
-    HostPage.KEYCARD_CREDENTIALS -> "设置 PIN / PUK"
-    HostPage.CARD_PIN_MANAGE -> if (state.cardPinManage?.stage == CardPinManageStage.ENTER_PUK) "PUK 解锁" else "修改 PIN / PUK 解锁"
-    HostPage.CARD_FINGERPRINT -> "核对钱包指纹"
+internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (state.page) {
+    HostPage.CARD_IDENTIFY -> text(R.string.common_identify)
+    HostPage.CARD_FAMILY -> text(R.string.common_choose_card)
+    HostPage.CARD_VERSION -> text(R.string.common_choose_model)
+    HostPage.CARD_ACTIONS -> text(R.string.common_card_tools)
+    HostPage.KEYCARD_REGISTRY -> text(R.string.common_my_cards)
+    HostPage.KEYCARD_DETAIL -> text(R.string.common_card_detail)
+    HostPage.KEYCARD_MANAGE -> text(R.string.common_keycard_setup)
+    HostPage.KEYCARD_SETUP -> text(R.string.common_write_identity)
+    HostPage.KEYCARD_CREDENTIALS -> text(R.string.common_set_pin)
+    HostPage.CARD_PIN_MANAGE -> if (state.cardPinManage?.stage == CardPinManageStage.ENTER_PUK) text(R.string.common_unlock_puk) else text(R.string.common_manage_pin)
+    HostPage.CARD_FINGERPRINT -> text(R.string.common_verify_fingerprint)
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
         if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) {
-            if (state.cardSession.verifyOnly) "核验卡片" else "识别卡片"
-        } else if (state.cardSession.wrongCardRetry || state.cardSession.waitingForTap || state.busy || state.cardSession.sessionPin) "卡片授权"
-        else "签名授权"
-    HostPage.PSBT_SCAN -> "扫描交易"
-    HostPage.ADDRESS -> "钱包地址"
-    HostPage.ADDRESS_SCAN -> "扫描地址"
-    HostPage.ADDRESS_RESULT -> "核验结果"
-    HostPage.POLICY_SCAN -> "扫描多签配置"
-    HostPage.POLICY_REVIEW -> "核对多签配置"
-    HostPage.ACCOUNT_QR -> "导出账户"
-    HostPage.ACCOUNT -> if (state.wallet == null) "选择地址类型" else "账户设置"
-    HostPage.WALLET -> "临时钱包"
-    HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> "审核交易"
-    HostPage.SIGNING, HostPage.INTERRUPTED -> "卡片签名"
-    HostPage.SIGNED_QR -> "已签交易"
-    HostPage.REJECTED -> "审核交易"
+            if (state.cardSession.verifyOnly) text(R.string.common_verify_card) else text(R.string.common_identify)
+        } else if (state.cardSession.wrongCardRetry || state.cardSession.waitingForTap || state.busy || state.cardSession.sessionPin) text(R.string.common_authorize_card)
+        else text(R.string.common_authorize_signing)
+    HostPage.PSBT_SCAN -> text(R.string.common_scan_tx)
+    HostPage.ADDRESS -> text(R.string.common_addresses)
+    HostPage.ADDRESS_SCAN -> text(R.string.common_scan_address)
+    HostPage.ADDRESS_RESULT -> text(R.string.common_verification)
+    HostPage.POLICY_SCAN -> text(R.string.common_scan_policy)
+    HostPage.POLICY_REVIEW -> text(R.string.common_review_policy)
+    HostPage.ACCOUNT_QR -> text(R.string.common_export_account)
+    HostPage.ACCOUNT -> if (state.wallet == null) text(R.string.common_choose_type) else text(R.string.common_account_settings)
+    HostPage.WALLET -> text(R.string.common_temporary_wallet)
+    HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> text(R.string.common_review_tx)
+    HostPage.SIGNING, HostPage.INTERRUPTED -> text(R.string.common_sign_card)
+    HostPage.SIGNED_QR -> text(R.string.common_signed)
+    HostPage.REJECTED -> text(R.string.common_review_tx)
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
     HostPage.CARD_RESET -> cardResetPageTitle(state.cardReset)
     else -> null
@@ -162,6 +164,7 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
     onInfo: () -> Unit,
     viewToggle: HomeViewToggle? = null,
 ) {
+    val offlineDescription = stringResource(R.string.common_offline_ready)
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AppBg)
@@ -172,41 +175,40 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
         val titleInset = maxOf(48.dp, trailingWidth).coerceAtMost(maxWidth * 0.43f)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
-                ChromeButton(IconKind.BACK, "返回", !busy, onBack)
+                ChromeButton(IconKind.BACK, stringResource(R.string.common_back), !busy, onBack)
             } else if (home) {
                 Text(
-                    "我的钱包", Modifier.weight(1f).padding(start = 6.dp),
-                    style = AppText.H1, color = DeepInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    stringResource(R.string.common_my_wallets), Modifier.weight(1f).padding(start = 6.dp),
+                    style = AppText.H1, color = DeepInk,
                 )
             }
             if (!home) Spacer(Modifier.weight(1f))
             if (connectivity.offline) {
                 if (home) {
-                    StatusBadge("离线", color = OfflineGreen, backgroundColor = OfflineBg, borderColor = SuccessOutline,
+                    StatusBadge(stringResource(R.string.common_offline), color = OfflineGreen, backgroundColor = OfflineBg, borderColor = SuccessOutline,
                         icon = IconKind.AIRPLANE,
-                        modifier = Modifier.semantics { contentDescription = "离线设置符合要求" })
+                        modifier = Modifier.semantics { contentDescription = offlineDescription })
                 } else {
-                    Box(Modifier.size(24.dp).semantics { contentDescription = "离线设置符合要求" },
+                    Box(Modifier.size(24.dp).semantics { contentDescription = offlineDescription },
                         contentAlignment = Alignment.Center) {
                         Icon(IconKind.AIRPLANE, OfflineGreen, size = 17.dp)
                     }
                 }
             } else {
-                Text("未断网", style = AppText.Caption, color = DangerFg, maxLines = 1)
+                Text(stringResource(R.string.common_online), style = AppText.Caption, color = DangerFg, maxLines = 1)
             }
             if (home) {
                 viewToggle?.let {
                     ChromeButton(if (it.showList) IconKind.HOME_LIST else IconKind.HOME_CARD,
-                        if (it.showList) "列表视图" else "卡片视图", !busy, it.onClick)
+                        if (it.showList) stringResource(R.string.common_list_view) else stringResource(R.string.common_card_view), !busy, it.onClick)
                 }
-                ChromeButton(IconKind.SETTINGS, "设置", !busy, onInfo)
+                ChromeButton(IconKind.SETTINGS, stringResource(R.string.common_settings), !busy, onInfo)
             }
         }
         if (title != null && !home) {
             Text(
                 title, Modifier.fillMaxWidth().padding(horizontal = titleInset, vertical = 4.dp),
-                style = AppText.H2, color = DeepInk, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                style = AppText.H2, color = DeepInk, textAlign = TextAlign.Center,
             )
         }
     }
@@ -214,7 +216,7 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
 
 @Composable private fun ChromeButton(icon: IconKind, label: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(AppShape.Pill)
+        Modifier.size(48.dp).testTag("chrome_${icon.name}").clip(AppShape.Pill)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -261,9 +263,9 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
     openSystemSettings: () -> Unit,
 ) {
     Page(foot = {
-        Primary("打开系统设置", onClick = openSystemSettings)
+        Primary(stringResource(R.string.common_system_settings), onClick = openSystemSettings)
         Text(
-            "调整完成后，返回本应用将自动检测",
+            stringResource(R.string.common_recheck),
             Modifier.fillMaxWidth(),
             style = AppText.Caption,
             color = TextTertiary,
@@ -276,22 +278,22 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             HeroBadge(IconKind.SHIELD_OFFLINE, HintKind.WARNING)
-            Title("离线环境检查", center = true)
-            Sub("请保持完全断网，防止交易数据被篡改或泄露。", center = true)
+            Title(stringResource(R.string.common_offline_check), center = true)
+            Sub(stringResource(R.string.common_offline_reason), center = true)
         }
         SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(0.dp)) {
-            GateRow("飞行模式", connectivity.airplane, IconKind.AIRPLANE, "已开启", "请开启", openSystemSettings)
+            GateRow(stringResource(R.string.common_airplane), connectivity.airplane, IconKind.AIRPLANE, stringResource(R.string.common_on), stringResource(R.string.common_enable), openSystemSettings)
             Hairline()
             GateRow(
                 "Wi-Fi",
                 !connectivity.wifi,
                 if (connectivity.wifi) IconKind.WIFI else IconKind.WIFI_OFF,
-                "已关闭",
-                "请关闭",
+                stringResource(R.string.common_off),
+                stringResource(R.string.common_disable),
                 openSystemSettings,
             )
             Hairline()
-            GateRow("蓝牙", !connectivity.bluetooth, IconKind.BLUETOOTH, "已关闭", "请关闭", openSystemSettings)
+            GateRow(stringResource(R.string.common_bluetooth), !connectivity.bluetooth, IconKind.BLUETOOTH, stringResource(R.string.common_off), stringResource(R.string.common_disable), openSystemSettings)
         }
     }
 }
@@ -340,37 +342,37 @@ internal fun barTitle(state: HostState): String? = when (state.page) {
     }
 }
 
-private fun connectionSummary(connectivity: Connectivity): String = listOfNotNull(
-    if (!connectivity.airplane) "飞行模式已关闭" else null,
-    if (connectivity.wifi) "Wi-Fi 已开启" else null,
-    if (connectivity.bluetooth) "蓝牙已开启" else null,
-).joinToString("、")
+@Composable private fun connectionSummary(connectivity: Connectivity): String = listOfNotNull(
+    if (!connectivity.airplane) stringResource(R.string.common_airplane_off) else null,
+    if (connectivity.wifi) stringResource(R.string.common_wifi_on) else null,
+    if (connectivity.bluetooth) stringResource(R.string.common_bluetooth_on) else null,
+).joinToString(stringResource(R.string.common_list_separator))
 
 @Composable internal fun EndedPage(state: HostState) {
     Page(spacing = 10.dp, centerBody = true) {
         when {
             state.error == HostError.INTERNAL -> {
                 HeroBadge(IconKind.INFO, HintKind.INFO)
-                Title("本次使用已结束", center = true)
-                Sub("状态已重置，正在清理本次使用的数据。", center = true)
+                Title(stringResource(R.string.common_ended), center = true)
+                Sub(stringResource(R.string.common_cleaning), center = true)
             }
             state.externalConnection -> {
                 HeroBadge(IconKind.ALERT_CIRCLE, HintKind.DANGER)
-                Title("检测到外部连接", center = true)
+                Title(stringResource(R.string.common_connection), center = true)
                 Sub(
-                    "检测到 ${connectionSummary(state.connectivity).ifEmpty { "离线环境条件已变化" }}。为确保离线安全，已清空本次敏感数据并退出当前流程。",
+                    stringResource(R.string.common_connection_detail, connectionSummary(state.connectivity).ifEmpty { stringResource(R.string.common_offline_changed) }),
                     center = true,
                 )
             }
             state.timedOut -> {
                 HeroBadge(IconKind.CLOCK, HintKind.NEUTRAL)
-                Title("已超时退出", center = true)
-                Sub("因长时间未操作已自动退出。内存中的临时钱包与未完成交易均已清空，卡片与已保存钱包不受影响。", center = true)
+                Title(stringResource(R.string.common_timeout), center = true)
+                Sub(stringResource(R.string.common_timeout_detail), center = true)
             }
             else -> {
                 HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
-                Title("本次使用已结束", center = true)
-                Sub("内存中的临时钱包与未完成交易已清空。卡片与已保存钱包不受影响。", center = true)
+                Title(stringResource(R.string.common_ended), center = true)
+                Sub(stringResource(R.string.common_ended_detail), center = true)
             }
         }
     }
@@ -380,8 +382,8 @@ private fun connectionSummary(connectivity: Connectivity): String = listOfNotNul
 @Composable internal fun MultiWindowPage() {
     Page(spacing = 10.dp, centerBody = true) {
         HeroBadge(IconKind.SPLIT_WINDOW, HintKind.INFO)
-        Title("请在前台单窗口使用", center = true)
-        Sub("为防止屏幕内容被遮挡或其他应用窥视，请退出分屏模式，或关闭、最大化悬浮小窗，全屏使用本应用。", center = true)
+        Title(stringResource(R.string.common_fullscreen), center = true)
+        Sub(stringResource(R.string.common_fullscreen_detail), center = true)
     }
 }
 
@@ -390,18 +392,18 @@ private fun connectionSummary(connectivity: Connectivity): String = listOfNotNul
     val cardAction = cardErrorAction(error)
     Page(spacing = 10.dp, centerBody = true, foot = {
         if (state.savedProfile && error == HostError.CARD_WALLET_MISMATCH) {
-            Primary("返回重试", enabled = !state.busy) { session.endSession() }
+            Primary(stringResource(R.string.common_back_retry), enabled = !state.busy) { session.endSession() }
         } else if (cardAction == null) {
-            Primary("重试", enabled = !state.busy, onClick = session::dismissError)
-            Quiet("返回首页", enabled = !state.busy) { session.endSession() }
+            Primary(stringResource(R.string.common_retry), enabled = !state.busy, onClick = session::dismissError)
+            Quiet(stringResource(R.string.common_home), enabled = !state.busy) { session.endSession() }
         } else when (cardAction.kind) {
             CardErrorActionKind.RETURN_TO_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::dismissError)
-                Quiet("返回首页", enabled = !state.busy) { session.endSession() }
+                Quiet(stringResource(R.string.common_home), enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.CLOSE_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
-                Quiet("返回首页", enabled = !state.busy) { session.endSession() }
+                Quiet(stringResource(R.string.common_home), enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.END_SESSION -> Primary(cardAction.label, enabled = !state.busy) { session.endSession() }
         }

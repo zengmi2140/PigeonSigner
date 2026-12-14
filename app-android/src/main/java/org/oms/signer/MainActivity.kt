@@ -210,7 +210,7 @@ open class MainActivity : ComponentActivity() {
             (requireOpenStage && profiles.startup.state.value.stage != WalletProfileStage.Open) ||
             !accessCheck()
         ) {
-            return AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+            return AssociatedWalletsLookup.Unavailable(getString(R.string.common_unlock_linked))
         }
         return runCatching {
             val wallets = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
@@ -227,7 +227,7 @@ open class MainActivity : ComponentActivity() {
             }
             AssociatedWalletsLookup.Ready(wallets)
         }.getOrElse {
-            AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+            AssociatedWalletsLookup.Unavailable(getString(R.string.common_check_linked))
         }
     }
 
@@ -254,7 +254,7 @@ open class MainActivity : ComponentActivity() {
             (requireOpenStage && profiles.startup.state.value.stage != WalletProfileStage.Open) ||
             !accessCheck()
         ) {
-            return org.oms.signer.session.GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+            return org.oms.signer.session.GuardedCardWriteResult.Unavailable(getString(R.string.common_unlock_linked))
         }
         return kotlinx.coroutines.runBlocking(Dispatchers.IO) {
             storage.withUnlinkedCardsWriteGuard(
@@ -323,7 +323,7 @@ open class MainActivity : ComponentActivity() {
         sessionCardUnlockBusy = true
         sessionCardUnlockUnavailable = false
         val generation = sessionCardUnlockGeneration
-        authBridge.authenticateWalletProfile("解锁 Pigeon Signer", "请使用系统锁屏凭据确认。") { result ->
+        authBridge.authenticateWalletProfile(getString(R.string.common_unlock), getString(R.string.common_auth_prompt)) { result ->
             if (result != DeviceAuthResult.AUTHENTICATED || generation != sessionCardUnlockGeneration) {
                 sessionCardUnlockBusy = false
                 sessionCardUnlockUnavailable = result == DeviceAuthResult.UNAVAILABLE
@@ -469,12 +469,12 @@ open class MainActivity : ComponentActivity() {
             if (requestedOpenProfileId == null && profileId != null && validReturn && result.cleaned) {
                 currentProfiles?.requestOpenProfile(profileId, network)
             }
-            sessionNotice = sessionFailureNotice(result, validReturn) ?: when {
+            sessionNotice = sessionFailureNotice(result, validReturn)?.let(::getString) ?: when {
                 enrollment != null || requestedOpenProfileId != null || (initializationFinished && result.cleaned) -> null
                 (launchedFromRegistry || launchedFromCardDetail) && validReturn && result.cleaned -> null
                 action.opensSavedWallet && result != null && result.cleaned && !result.interrupted -> null
                 result?.cleaned == true -> null
-                else -> "会话已中断，请重新开始。"
+                else -> getString(R.string.common_interrupted)
             }
         }
         handoff = gateway
@@ -504,7 +504,7 @@ open class MainActivity : ComponentActivity() {
             handoff = null
             sessionWaiting = false
             waitingForSession = false
-            sessionNotice = "无法开始会话，请重试。"
+            sessionNotice = getString(R.string.common_start_failed)
         }
     }
 
@@ -514,7 +514,7 @@ open class MainActivity : ComponentActivity() {
                 sessionWaiting = false
                 waitingForSession = false
                 session.returnFromSession(null, cardFlow = cardFlow)
-                sessionNotice = "会话已中断，请重新开始。"
+                sessionNotice = getString(R.string.common_interrupted)
             } else if (!isDestroyed) awaitOrphanSession(cardFlow)
         }, 300)
     }
@@ -565,6 +565,7 @@ open class MainActivity : ComponentActivity() {
             cardProtection = cardVault
             cardRegistry = CardIdentityRegistry(cardVault, setupJournal)
             val walletVault = WalletProfileRegistry(
+                this@MainActivity::getString,
                 AndroidWalletProfileFile { noBackupFilesDir },
                 AndroidWalletProfileCrypto(),
                 object : DeviceAuthenticator {
@@ -587,6 +588,7 @@ open class MainActivity : ComponentActivity() {
             walletProfileStorage = walletVault
             val startup = WalletProfileStartup(walletVault)
             walletProfiles = WalletProfileHostCoordinator(
+                this@MainActivity::getString,
                 startup = startup,
                 scope = lifecycleScope,
                 cardRegistry = cardRegistry,
@@ -597,7 +599,7 @@ open class MainActivity : ComponentActivity() {
                 },
                 onNotice = { sessionNotice = it },
                 onFirstWalletSaved = {
-                    if (passwordProtectionPromptDismissed) sessionNotice = "钱包已保存。"
+                    if (passwordProtectionPromptDismissed) sessionNotice = getString(R.string.common_saved)
                 },
             )
         }
@@ -663,7 +665,7 @@ open class MainActivity : ComponentActivity() {
                     },
                     onOpenLinkedWallet = if (sessionActivity) null else ::openSavedWalletProfile,
                     onAccountRestartRequired = {
-                        android.widget.Toast.makeText(applicationContext, "账户状态已变化，请重新开始会话。", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this@MainActivity, getString(R.string.common_account_changed), android.widget.Toast.LENGTH_LONG).show()
                     }))!!
             }
         })[SessionController::class.java]

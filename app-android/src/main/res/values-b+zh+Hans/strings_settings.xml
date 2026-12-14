@@ -1,0 +1,32 @@
+<resources>
+    <string name="settings_page_usage">使用指南</string>
+    <string name="settings_page_safety">安全说明</string>
+    <string name="settings_page_about">关于 Pigeon Signer</string>
+    <string name="settings_page_licenses">开源许可</string>
+    <string name="settings_group_security">安全与偏好</string>
+    <string name="settings_password_protection">密码保护</string>
+    <string name="settings_password_protection_summary">启动或从后台返回时验证锁屏</string>
+    <string name="settings_strict_fee">严格手续费核验</string>
+    <string name="settings_strict_fee_summary">多输入交易缺少前序交易数据时拒绝签名</string>
+    <string name="settings_network">比特币网络</string>
+    <string name="settings_network_mainnet">主网</string>
+    <string name="settings_network_signet">Signet</string>
+    <string name="settings_system_auth_unavailable">系统认证暂不可用，请重试。</string>
+    <string name="settings_group_help_about">帮助与关于</string>
+    <string name="settings_usage_summary">四步完成离线准备、扫码核对与签名</string>
+    <string name="settings_safety_summary">设备要求、备份保管与风险责任</string>
+    <string name="settings_about_version_summary">版本 %1$s · 安装包签名指纹自检</string>
+    <string name="settings_about_tagline">与观察钱包配合使用，通过二维码离线传递账户与交易。</string>
+    <string name="settings_version_label">版本</string>
+    <string name="settings_certificate_fingerprint_title">安装包签名证书指纹（SHA-256）</string>
+    <string name="settings_license_summary">查看第三方组件与品牌标志声明</string>
+    <string name="settings_certificate_unavailable">未能读取签名证书</string>
+    <string name="settings_mpl_source">MPL 对应源码</string>
+    <string name="settings_license_component_summary">适用组件：%1$s</string>
+    <string name="settings_license_component_many">%1$s 等 %2$d 个组件</string>
+    <string name="settings_license_incomplete">部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。</string>
+    <string name="settings_brand_notice_satochip_title">Satochip 品牌标志说明</string>
+    <string name="settings_brand_notice_satochip_body">标志归品牌权利人所有，不按本项目开源许可重新授权，仅用于识别对应产品，不表示合作或背书。采用官方原色图形，等比显示，不自行染色。\n官方来源：https://satochip.io/media-kit/\n文件：brand_satochip.png\nSHA-256：59424fb3083de62ea806a7d9f0627d297cd8483db8461e9464790074de85f632</string>
+    <string name="settings_brand_notice_keycard_title">Keycard 品牌标志说明</string>
+    <string name="settings_brand_notice_keycard_body">标志归品牌权利人所有，不按本项目开源许可重新授权，仅用于识别对应产品，不表示合作或背书。采用官方原色图形，等比显示，不自行染色。\n官方来源：https://keycard.tech/en/developers/brand-assets\n文件：brand_keycard.png\nSHA-256：d4712528344f7d751368aaaa3ec6b63f3aae4c4f3c1ad1924688a470c77a7e3b</string>
+</resources>

@@ -298,7 +298,15 @@ fun main() = runBlocking {
     )
     val cardBinding = WalletSignerBinding(sampleKeyHex, CardModel.SATOCHIP_V0_16)
     val singleEnroll = WalletEnrollmentResult(singleSigAccount, cardBinding, initializedCard = false)
-    check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), emptyList()) == "Satochip #1 钱包")
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            singleEnroll,
+            listOf(cardRecord),
+            emptyList(),
+            multisigPrefix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "Satochip #1 钱包",
+    )
     val existingSingle = WalletProfile(
         profileId = java.util.UUID.randomUUID(),
         name = "Satochip #1 钱包",
@@ -306,15 +314,57 @@ fun main() = runBlocking {
         signerBinding = cardBinding,
         createdAt = 1L,
     )
-    check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), listOf(existingSingle)) == "Satochip #1 钱包 #2")
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            singleEnroll,
+            listOf(cardRecord),
+            listOf(existingSingle),
+            multisigPrefix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "Satochip #1 钱包 #2",
+    )
     val multisigEnroll = WalletEnrollmentResult(
         singleSigAccount.copy(accountType = AccountType.P2WSH, multisigDescriptor = "wsh(sortedmulti(2,a,b))#00000000"),
         cardBinding,
         initializedCard = false,
     )
-    check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), emptyList()) == "多签钱包 #1")
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            multisigEnroll,
+            listOf(cardRecord),
+            emptyList(),
+            multisigPrefix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "多签钱包 #1",
+    )
     val existingMultisig = existingSingle.copy(profileId = java.util.UUID.randomUUID(), name = "多签钱包 #1")
-    check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), listOf(existingMultisig)) == "多签钱包 #2")
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            multisigEnroll,
+            listOf(cardRecord),
+            listOf(existingMultisig),
+            multisigPrefix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.chineseString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "多签钱包 #2",
+    )
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            singleEnroll,
+            listOf(cardRecord),
+            emptyList(),
+            multisigPrefix = org.oms.signer.i18n.englishString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.englishString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "Satochip #1 wallet",
+    )
+    check(
+        org.oms.signer.ui.defaultWalletProfileName(
+            multisigEnroll,
+            listOf(cardRecord),
+            emptyList(),
+            multisigPrefix = org.oms.signer.i18n.englishString(org.oms.signer.R.string.common_multisig_wallet),
+            walletSuffix = org.oms.signer.i18n.englishString(org.oms.signer.R.string.wallet_name_suffix),
+        ) == "Multisig wallet #1",
+    )
 
     // U6 cross-stage integration regression: WALLET back (both enrolling & temporary), CARD_FINGERPRINT back,
     // cross-network card registry lookup & deletion guard, and barTitle coverage across all HostPages.
@@ -442,7 +492,7 @@ fun main() = runBlocking {
 
     for (page in HostPage.entries) {
         val sampleState = HostState(page = page)
-        org.oms.signer.ui.barTitle(sampleState)
+        org.oms.signer.ui.barTitle(sampleState, { org.oms.signer.i18n.chineseString(it) })
         val exit = sessionExitCopy(sampleState)
         check(exit.sheetTitle.isNotBlank() && exit.confirmLabel.isNotBlank())
     }

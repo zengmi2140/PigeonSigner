@@ -1,5 +1,9 @@
 package org.oms.signer.ui
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
+import org.oms.signer.R
+import androidx.compose.ui.res.stringResource
 import android.animation.ValueAnimator
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -361,7 +365,7 @@ internal fun SignerApp(
         ) {
             val showStartupRisk = !state.startupRiskAcknowledged && !paused && !gated && state.error == null &&
                 state.page == HostPage.HOME
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                 Column(
                     Modifier.fillMaxSize().background(AppBg).statusBarsPadding().safeDrawingPadding()
                         .then(if (showStartupRisk || sessionWaiting) Modifier.clearAndSetSemantics { } else Modifier),
@@ -370,7 +374,7 @@ internal fun SignerApp(
                     if (network == AppNetwork.SIGNET && !paused && state.page != HostPage.ENDED) {
                         Column(Modifier.fillMaxWidth().background(SignetBg)) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                Text("Signet 测试网", style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = WarningAccent)
+                                Text(stringResource(R.string.common_signet), style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = WarningAccent)
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(WarningOutline))
                         }
@@ -381,7 +385,8 @@ internal fun SignerApp(
                         state.page != HostPage.ENDED && profileGate == null
                     if (showTopBar) {
                         TopBar(
-                            title = if (state.cardInitFinished) "初始化卡片" else settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state),
+                            title = if (state.cardInitFinished) stringResource(R.string.common_initialize) else settingsPage?.let { stringResource(it.titleRes) }
+                                ?: if (activeChrome != null) activeChrome.title else barTitle(state, LocalContext.current::getString),
                             showBack = !state.endConfirmation && !state.transaction.confirmSigningAbandon &&
                                 (state.cardInitFinished || settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                     state.page in backPages ||
@@ -537,7 +542,7 @@ internal fun SignerApp(
                                         session.keepSession()
                                         session.cancelCardReset()
                                     }
-                                    Quiet("继续重置", onClick = session::keepSession)
+                                    Quiet(stringResource(R.string.common_continue_reset), onClick = session::keepSession)
                                 }
                             } else {
                                 // Other flows may contain secrets or camera data beneath the sheet.
@@ -548,7 +553,7 @@ internal fun SignerApp(
                                     Primary(exitCopy.confirmLabel) {
                                         if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
                                     }
-                                    Quiet("继续使用", onClick = session::keepSession)
+                                    Quiet(stringResource(R.string.common_keep_using), onClick = session::keepSession)
                                 }
                             }
                         }
@@ -563,7 +568,7 @@ internal fun SignerApp(
                     Box(Modifier.fillMaxSize().clickable(enabled = true) {}, contentAlignment = Alignment.BottomCenter) {
                         if (waitingLong) {
                             Box(Modifier.fillMaxWidth().padding(20.dp)) {
-                                HintCard("请稍候", kind = HintKind.INFO)
+                                HintCard(stringResource(R.string.common_wait), kind = HintKind.INFO)
                             }
                         }
                     }
@@ -578,21 +583,21 @@ internal fun SignerApp(
                 }
                 if (workbenchHome && workbenchChrome.walletHome && showPasswordProtectionSheet && !paused && !sessionWaiting) {
                     Sheet(onDismiss = { onDismissPasswordPrompt(false) }) {
-                        Title("钱包已保存，要开启密码保护吗？", center = true)
-                        Sub("开启后，下次启动或从后台返回时，需验证手机锁屏凭据。", center = true)
-                        Primary("开启密码保护") { onDismissPasswordPrompt(true) }
-                        Quiet("暂不开启") { onDismissPasswordPrompt(false) }
+                        Title(stringResource(R.string.common_protect_prompt), center = true)
+                        Sub(stringResource(R.string.common_protect_reason), center = true)
+                        Primary(stringResource(R.string.common_enable_protection)) { onDismissPasswordPrompt(true) }
+                        Quiet(stringResource(R.string.common_later)) { onDismissPasswordPrompt(false) }
                     }
                 }
                 if (!showStartupRisk && showRequireDeviceLockSheet && !paused && !sessionWaiting) {
                     Sheet(onDismiss = onDismissRequireDeviceLock) {
-                        Title("请先设置手机系统锁屏")
-                        Sub("密码保护依赖手机系统锁屏（PIN、图案、密码或指纹）。设置完成后可再次开启。")
-                        Primary("前往系统设置") {
+                        Title(stringResource(R.string.common_lock_required))
+                        Sub(stringResource(R.string.common_lock_reason))
+                        Primary(stringResource(R.string.common_go_settings)) {
                             onDismissRequireDeviceLock()
                             openSecuritySettings()
                         }
-                        Quiet("取消", onClick = onDismissRequireDeviceLock)
+                        Quiet(stringResource(R.string.common_cancel), onClick = onDismissRequireDeviceLock)
                     }
                 }
             }

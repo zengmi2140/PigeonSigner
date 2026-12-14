@@ -1,5 +1,6 @@
 package org.oms.signer.transaction
 
+import org.oms.signer.i18n.chineseString
 import java.io.DataInputStream
 import java.io.FileInputStream
 import kotlinx.coroutines.CoroutineDispatcher
@@ -177,7 +178,7 @@ fun main() = runBlocking {
     val unverifiedPsbt = checkNotNull(multiUnverifiedBytes)
     host.showPsbtScanner(); host.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt)); idle()
     check(host.state.value.page == HostPage.PSBT_SCAN &&
-        host.state.value.scanError?.contains("比特币主网数据") == true && host.state.value.transaction.review == null)
+        host.state.value.scanError?.resolve(::chineseString)?.contains("比特币主网数据") == true && host.state.value.transaction.review == null)
     host.restartScanner()
     check(host.state.value.scanError == null)
     host.publicScanResult(PublicScanResult.Psbt(bytes)); idle()
@@ -227,7 +228,7 @@ fun main() = runBlocking {
     crossHost.openSavedCardProfile(); idle(crossHost)
     crossHost.publicScanResult(PublicScanResult.Psbt(bytes)); idle(crossHost)
     check(crossHost.state.value.page == HostPage.PSBT_SCAN &&
-        crossHost.state.value.scanError?.contains("Signet 测试网数据") == true &&
+        crossHost.state.value.scanError?.resolve(::chineseString)?.contains("Signet 测试网数据") == true &&
         crossHost.state.value.transaction.review == null)
     crossHost.endSession(); withTimeout(5000) { while (crossExits == 0) delay(1) }
 

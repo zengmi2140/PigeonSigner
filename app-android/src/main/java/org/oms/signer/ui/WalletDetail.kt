@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -51,6 +53,7 @@ import org.oms.signer.bindings.AddressMatch
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.ImportedMultisigView
 import org.oms.signer.bindings.PublicWallet
+import org.oms.signer.R
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.camera.CameraScanMode
@@ -169,18 +172,23 @@ internal fun WalletDetail(
         }
     }
     val currentBack by rememberUpdatedState(back)
-    LaunchedEffect(page, profile.kind) {
-        val title = when (page) {
-            DetailPage.OVERVIEW -> "钱包详情"
-            DetailPage.ADDRESS -> "钱包地址"
-            DetailPage.ADDRESS_SCAN -> "扫描地址"
-            DetailPage.ADDRESS_RESULT -> "核验结果"
-            DetailPage.ACCOUNT_QR -> "导出账户"
-            DetailPage.MULTISIG_CONFIG -> "多签配置"
-            DetailPage.POLICY_SCAN -> "扫描多签配置"
-            DetailPage.POLICY_REVIEW -> "核对多签配置"
-        }
-        onChrome(WorkbenchChrome(title = title, showBack = true, onBack = { currentBack() }))
+    val detailPageTitle = when (page) {
+        DetailPage.OVERVIEW -> stringResource(R.string.wallet_detail_title)
+        DetailPage.ADDRESS -> stringResource(R.string.common_addresses)
+        DetailPage.ADDRESS_SCAN -> stringResource(R.string.wallet_detail_scan_address_title)
+        DetailPage.ADDRESS_RESULT -> stringResource(R.string.wallet_detail_address_result_title)
+        DetailPage.ACCOUNT_QR -> stringResource(R.string.common_export_account)
+        DetailPage.MULTISIG_CONFIG -> stringResource(R.string.wallet_detail_multisig_config_title)
+        DetailPage.POLICY_SCAN -> stringResource(R.string.wallet_detail_scan_multisig_title)
+        DetailPage.POLICY_REVIEW -> stringResource(R.string.wallet_detail_review_multisig_title)
+    }
+    val wrongTypePolicyMessage = stringResource(R.string.wallet_scan_wrong_type_policy)
+    val samePolicyMessage = stringResource(R.string.wallet_scan_same_policy)
+    val missingSignerMessage = stringResource(R.string.wallet_scan_missing_signer)
+    val invalidPolicyMessage = stringResource(R.string.wallet_scan_invalid_policy)
+    val addressNotFoundMessage = stringResource(R.string.wallet_scan_address_not_found)
+    LaunchedEffect(page, detailPageTitle) {
+        onChrome(WorkbenchChrome(title = detailPageTitle, showBack = true, onBack = { currentBack() }))
     }
     LaunchedEffect(profile.account.multisigDescriptor) {
         if (awaitingPolicySave && policyPurpose == PolicyScanPurpose.COMPLETE && !profile.pendingMultisig) {
@@ -234,7 +242,12 @@ internal fun WalletDetail(
         Box(Modifier.fillMaxSize()) {
             when (page) {
                 DetailPage.OVERVIEW -> Page(spacing = 24.dp, foot = {
-                    Primary("扫描交易", enabled = !editBusy && wallet != null, icon = IconKind.QR) {
+                    Primary(
+                        stringResource(R.string.common_scan_tx),
+                        enabled = !editBusy && wallet != null,
+                        icon = IconKind.QR,
+                        tag = "wallet_detail_scan_transaction",
+                    ) {
                         if (profile.pendingMultisig) showUnconfiguredMultisigRisk = true else onSign(profile)
                     }
                 }) {
@@ -279,71 +292,91 @@ internal fun WalletDetail(
                         )
                     }
                     editError?.let { HintCard(it, kind = HintKind.DANGER) }
-                    if (wallet == null) HintCard("无法加载钱包，请返回后重试。", kind = HintKind.DANGER)
+                    if (wallet == null) HintCard(stringResource(R.string.wallet_detail_load_failed), kind = HintKind.DANGER)
                     SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                         if (profile.pendingMultisig) {
                             ListRow(
                                 IconKind.QR,
-                                "导出本方多签公钥",
-                                "出示公钥二维码，在观察钱包创建多签",
+                                stringResource(R.string.account_wallet_export_local_cosigner),
+                                stringResource(R.string.wallet_pending_export_key_detail),
                                 enabled = export != null,
+                                tag = "wallet_detail_export_multisig_key",
                             ) { page = DetailPage.ACCOUNT_QR }
                             Hairline(46.dp)
                             ListRow(
                                 icon = IconKind.SETTINGS,
-                                title = "导入多签配置",
-                                subtitle = "扫描观察钱包导出的 BSMS / 描述符",
-                                trailingBadge = "待导入",
+                                title = stringResource(R.string.wallet_pending_import_config),
+                                subtitle = stringResource(R.string.wallet_pending_import_config_detail),
+                                trailingBadge = stringResource(R.string.wallet_pending_badge),
                                 enabled = !editBusy,
+                                tag = "wallet_detail_import_multisig_config",
                                 onClick = { startPolicyScan(PolicyScanPurpose.COMPLETE, DetailPage.OVERVIEW) },
                             )
                             Hairline(46.dp)
                             ListRow(
                                 icon = IconKind.LIST,
-                                title = "收款地址",
-                                subtitle = "导入多签配置后可查看与核验",
-                                trailingText = "待配置",
+                                title = stringResource(R.string.account_address_receive_chain),
+                                subtitle = stringResource(R.string.wallet_pending_receive_detail),
+                                trailingText = stringResource(R.string.wallet_pending_receive_status),
                                 dimmed = true,
                                 enabled = true,
+                                tag = "wallet_detail_receive_addresses_pending",
                                 onClick = { pendingAddressNotice = !pendingAddressNotice },
                             )
                         } else {
                             ListRow(
                                 IconKind.LIST,
-                                "收款地址",
-                                "查看收款与找零地址，或扫码核验属于本钱包",
+                                stringResource(R.string.account_address_receive_chain),
+                                stringResource(R.string.wallet_receive_addresses_detail),
                                 enabled = wallet != null,
+                                tag = "wallet_detail_receive_addresses",
                             ) { page = DetailPage.ADDRESS }
                             Hairline(46.dp)
                             ListRow(
                                 IconKind.QR,
-                                if (profile.kind == WalletProfileKind.MultiSig) "导出多签公钥" else "导出账户",
+                                stringResource(
+                                    if (profile.kind == WalletProfileKind.MultiSig) R.string.wallet_export_multisig_key
+                                    else R.string.common_export_account,
+                                ),
                                 if (profile.kind == WalletProfileKind.MultiSig)
-                                    "出示纯公钥二维码，或再建独立多签钱包" else "出示二维码连接观察钱包",
+                                    stringResource(R.string.wallet_export_multisig_detail)
+                                else stringResource(R.string.wallet_export_account_detail),
                                 enabled = export != null,
+                                tag = "wallet_detail_export_account",
                             ) { page = DetailPage.ACCOUNT_QR }
                             if (profile.kind == WalletProfileKind.MultiSig) {
                                 Hairline(46.dp)
                                 ListRow(
                                     IconKind.SETTINGS,
-                                    "多签配置",
-                                    policy?.let { "${it.threshold}-of-${it.cosigners.size} 多签策略 · 查看签名者与钱包描述符" }
-                                        ?: "查看已确认的多签策略",
+                                    stringResource(R.string.wallet_detail_multisig_config_title),
+                                    policy?.let {
+                                        stringResource(
+                                            R.string.wallet_multisig_policy_detail,
+                                            it.threshold,
+                                            it.cosigners.size,
+                                        )
+                                    } ?: stringResource(R.string.wallet_multisig_policy_confirmed),
+                                    tag = "wallet_detail_multisig_policy",
                                 ) { page = DetailPage.MULTISIG_CONFIG }
                             }
                         }
                         Hairline(46.dp)
-                        ListRow(IconKind.MORE, "钱包管理", "重命名或从本机移除钱包") {
+                        ListRow(
+                            IconKind.MORE,
+                            stringResource(R.string.wallet_manage),
+                            stringResource(R.string.wallet_manage_detail),
+                            tag = "wallet_detail_manage",
+                        ) {
                             managementProfile = profile
                         }
                     }
                     if (profile.pendingMultisig && pendingAddressNotice) {
                         HintCard(
-                            "需先导入多签配置：在收齐其他共同签名者之前，无法单独派生多签收款地址。",
+                            stringResource(R.string.wallet_pending_receive_notice),
                             kind = HintKind.WARNING,
                         ) {
                             Spacer(Modifier.height(6.dp))
-                            Ghost("扫码导入多签配置", enabled = !editBusy) {
+                            Ghost(stringResource(R.string.wallet_import_multisig_scan), enabled = !editBusy) {
                                 pendingAddressNotice = false
                                 startPolicyScan(PolicyScanPurpose.COMPLETE, DetailPage.OVERVIEW)
                             }
@@ -351,7 +384,12 @@ internal fun WalletDetail(
                     }
                 }
                 DetailPage.ADDRESS -> Page(spacing = 6.dp, foot = {
-                    Primary("扫码核验地址", enabled = wallet != null && !profile.pendingMultisig, icon = IconKind.QR) {
+                    Primary(
+                        stringResource(R.string.account_wallet_verify_address),
+                        enabled = wallet != null && !profile.pendingMultisig,
+                        icon = IconKind.QR,
+                        tag = "wallet_detail_verify_address",
+                    ) {
                         startScan(DetailPage.ADDRESS_SCAN)
                     }
                 }) {
@@ -362,7 +400,7 @@ internal fun WalletDetail(
                         pageSize = SessionController.ADDRESS_PAGE_SIZE,
                         pageCount = SessionController.ADDRESS_PAGES,
                         enabled = wallet != null && !profile.pendingMultisig,
-                        emptyPlaceholder = "正在派生地址…",
+                        emptyPlaceholder = stringResource(R.string.wallet_address_deriving),
                         onChainChange = { chain = it; addressPage = 0 },
                         onPageChange = { addressPage = it },
                         onShowQr = { selectedAddress = it },
@@ -382,20 +420,20 @@ internal fun WalletDetail(
                             } else null,
                         )
                     } else {
-                        Page(foot = { Ghost("完成", onClick = back) }) {
-                            Tiny("无法生成账户二维码，请返回后重试。", center = true)
+                        Page(foot = { Ghost(stringResource(R.string.common_done), onClick = back) }) {
+                            Tiny(stringResource(R.string.wallet_account_qr_failed), center = true)
                         }
                     }
                 }
                 DetailPage.MULTISIG_CONFIG -> Page {
                     if (policy == null) {
-                        HintCard("无法读取多签配置。", kind = HintKind.DANGER)
+                        HintCard(stringResource(R.string.wallet_multisig_config_read_failed), kind = HintKind.DANGER)
                     } else {
                         MultisigPolicyReviewContent(
                             imported = policy,
                             network = profile.account.network,
                             showNetworkRow = false,
-                            localLabel = "本机 · $signerLabel",
+                            localLabel = stringResource(R.string.account_multisig_local_source, signerLabel),
                             isLocal = { cosigner ->
                                 isLocalCosigner(
                                     cosigner = cosigner,
@@ -412,12 +450,20 @@ internal fun WalletDetail(
                     centerBody = !permission.granted || scanError != null,
                     foot = {
                         if (!permission.granted) Primary(
-                            if (permission.blocked) "打开应用设置" else "允许使用相机",
+                            stringResource(
+                                if (permission.blocked) R.string.common_app_settings
+                                else R.string.common_allow_camera,
+                            ),
+                            tag = if (permission.blocked) "wallet_detail_open_app_settings"
+                            else "wallet_detail_camera_permission",
                             onClick = if (permission.blocked) openSettings else requestCamera,
                         ) else if (scanError != null) {
-                            Primary("重新扫描") { startScan(page) }
+                            Primary(
+                                stringResource(R.string.common_scan_again),
+                                tag = "wallet_detail_scan_again",
+                            ) { startScan(page) }
                         } else if (shouldShowScannerRestart(scanProgress, scanError)) {
-                            Ghost("重新扫描") { startScan(page) }
+                            Ghost(stringResource(R.string.common_scan_again)) { startScan(page) }
                         }
                     },
                 ) {
@@ -429,8 +475,11 @@ internal fun WalletDetail(
                         foreground = visible,
                         scanError = scanError,
                         scanPercent = scanProgress,
-                        prompt = if (scanPage == DetailPage.ADDRESS_SCAN) "对准比特币地址二维码"
-                        else "支持 BSMS / UR 多签配置",
+                        prompt = if (scanPage == DetailPage.ADDRESS_SCAN) {
+                            stringResource(R.string.common_address_hint)
+                        } else {
+                            stringResource(R.string.wallet_scan_policy_prompt)
+                        },
                         showProgress = scanPage == DetailPage.POLICY_SCAN,
                     ) {
                         QrScanPreview(
@@ -450,7 +499,7 @@ internal fun WalletDetail(
                                         page = DetailPage.ADDRESS_RESULT
                                     } else {
                                         scanProgress = 0
-                                        scanError = "此二维码不是多签配置，请重新扫描。"
+                                        scanError = wrongTypePolicyMessage
                                     }
                                     is PublicScanResult.PolicyText, is PublicScanResult.PolicyUrOutput -> if (scanPage == DetailPage.POLICY_SCAN) {
                                         val imported = inspectScannedMultisig(profile.account.network, result)
@@ -461,7 +510,7 @@ internal fun WalletDetail(
                                             imported.descriptor == profile.account.multisigDescriptor
                                         ) {
                                             scanProgress = 0
-                                            scanError = "该多签配置与当前钱包相同，请扫描新的多签配置。"
+                                            scanError = samePolicyMessage
                                         } else if (valid) {
                                             importedPolicy = imported
                                             page = DetailPage.POLICY_REVIEW
@@ -480,19 +529,19 @@ internal fun WalletDetail(
                                                 scannedHint,
                                             )
                                             scanError = networkError ?: if (imported != null) {
-                                                "该多签配置未包含当前卡片公钥，请检查观察钱包或更换对应硬件卡。"
-                                            } else "配置无效，请扫描带校验和的多签配置。"
+                                                missingSignerMessage
+                                            } else invalidPolicyMessage
                                         }
                                     } else {
                                         scanProgress = 0
-                                        scanError = "未识别到比特币地址，请重新扫描。"
+                                        scanError = addressNotFoundMessage
                                     }
                                     else -> {
                                         scanProgress = 0
                                         scanError = if (scanPage == DetailPage.POLICY_SCAN) {
-                                            "此二维码不是多签配置，请重新扫描。"
+                                            wrongTypePolicyMessage
                                         } else {
-                                            "未识别到比特币地址，请重新扫描。"
+                                            addressNotFoundMessage
                                         }
                                     }
                                 }
@@ -515,10 +564,22 @@ internal fun WalletDetail(
                         centerBody = status == AddressResultStatus.INVALID || status == AddressResultStatus.FAILED,
                         foot = {
                             if (status == AddressResultStatus.MATCHED) {
-                                Primary("返回地址列表", onClick = back)
+                                Primary(
+                                    stringResource(R.string.wallet_address_list_back),
+                                    tag = "wallet_detail_address_result_back",
+                                    onClick = back,
+                                )
                             } else {
-                                Primary("重新扫描", onClick = { startScan(DetailPage.ADDRESS_SCAN) })
-                                Quiet("返回地址列表", onClick = back)
+                                Primary(
+                                    stringResource(R.string.common_scan_again),
+                                    tag = "wallet_detail_address_rescan",
+                                    onClick = { startScan(DetailPage.ADDRESS_SCAN) },
+                                )
+                                Quiet(
+                                    stringResource(R.string.wallet_address_list_back),
+                                    tag = "wallet_detail_address_result_back",
+                                    onClick = back,
+                                )
                             }
                         },
                     ) {
@@ -540,10 +601,14 @@ internal fun WalletDetail(
                         derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10 }
                     }
                     Page(foot = {
-                        if (!atEnd) Tiny("向下滚动核对全部签名者后解锁", center = true)
+                        if (!atEnd) Tiny(stringResource(R.string.wallet_multisig_review_scroll), center = true)
                         Primary(
-                            if (policyPurpose == PolicyScanPurpose.COMPLETE) "保存多签配置" else "保存新多签钱包",
+                            stringResource(
+                                if (policyPurpose == PolicyScanPurpose.COMPLETE) R.string.wallet_multisig_save_config
+                                else R.string.wallet_multisig_save_new_wallet,
+                            ),
                             enabled = !editBusy && !awaitingPolicySave && atEnd,
+                            tag = "wallet_detail_multisig_save",
                         ) {
                             awaitingPolicySave = true
                             sawPolicyBusy = false
@@ -555,8 +620,12 @@ internal fun WalletDetail(
                             }
                         }
                         Quiet(
-                            if (policyPurpose == PolicyScanPurpose.COMPLETE) "返回钱包" else "取消",
+                            stringResource(
+                                if (policyPurpose == PolicyScanPurpose.COMPLETE) R.string.account_wallet_scanner_return
+                                else R.string.common_cancel,
+                            ),
                             enabled = !editBusy && !awaitingPolicySave,
+                            tag = "wallet_detail_multisig_cancel",
                         ) {
                             awaitingPolicySave = false
                             sawPolicyBusy = false
@@ -568,7 +637,12 @@ internal fun WalletDetail(
                         if (policyPurpose == PolicyScanPurpose.REUSE) {
                             val fp = profile.account.masterFingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")
                             HintCard(
-                                "已匹配本机卡片「$signerLabel · $fp」。保存后将创建一个新的多签钱包，原「${profile.name}」不受影响。",
+                                stringResource(
+                                    R.string.wallet_multisig_reuse_notice,
+                                    signerLabel,
+                                    fp,
+                                    profile.name,
+                                ),
                                 kind = HintKind.SUCCESS,
                             )
                         }
@@ -577,7 +651,7 @@ internal fun WalletDetail(
                             imported = imported,
                             network = profile.account.network,
                             showNetworkRow = true,
-                            localLabel = "本机 · $signerLabel",
+                            localLabel = stringResource(R.string.account_multisig_local_source, signerLabel),
                             isLocal = { cosigner ->
                                 isLocalCosigner(
                                     cosigner = cosigner,

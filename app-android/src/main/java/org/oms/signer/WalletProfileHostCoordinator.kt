@@ -31,6 +31,7 @@ import org.oms.signer.session.validWalletName
  * enrollment persistence and saved profile session launches while respecting foreground boundaries.
  */
 internal class WalletProfileHostCoordinator(
+    private val text: (Int) -> String,
     val startup: WalletProfileStartup,
     private val scope: CoroutineScope,
     private val cardRegistry: CardIdentityRegistry,
@@ -121,17 +122,17 @@ internal class WalletProfileHostCoordinator(
         walletProfileJob = scope.launch {
             try {
                 startup.setPasswordProtection(enabled)
-                onNotice(if (enabled) "已开启密码保护。" else "已关闭密码保护。")
+                onNotice(if (enabled) text(R.string.common_protection_on) else text(R.string.common_protection_off))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: WalletProfileAuthException) {
                 passwordToggleError = if (failure.result == DeviceAuthResult.CANCELLED) {
-                    "已取消系统验证，密码保护设置未修改。"
+                    text(R.string.common_auth_cancelled)
                 } else {
-                    "系统认证暂不可用，请检查锁屏设置后重试。"
+                    text(R.string.common_auth_retry)
                 }
             } catch (_: Exception) {
-                passwordToggleError = "无法切换密码保护，请检查存储后重试。"
+                passwordToggleError = text(R.string.common_protection_error)
             } finally {
                 passwordToggleBusy = false
             }
@@ -170,7 +171,7 @@ internal class WalletProfileHostCoordinator(
 
     fun reuseMultisigPolicy(id: UUID, descriptor: String) = changeProfiles { startup ->
         val source = startup.state.value.profiles.singleOrNull { it.profileId == id }
-            ?: throw WalletProfileConflictException("来源钱包已移除，请重新打开钱包。")
+            ?: throw WalletProfileConflictException(text(R.string.common_source_removed))
         val newId = UUID.randomUUID()
         startup.reuseMultisigPolicy(source, newId, descriptor, System.currentTimeMillis())
         requestOpenProfile(newId, source.account.network)
@@ -190,7 +191,7 @@ internal class WalletProfileHostCoordinator(
             } catch (conflict: WalletProfileConflictException) {
                 profileEditError = conflict.message
             } catch (_: Exception) {
-                profileEditError = "无法更新钱包，请检查存储后重试。"
+                profileEditError = text(R.string.common_update_error)
             } finally {
                 profileEditBusy = false
             }
@@ -212,7 +213,7 @@ internal class WalletProfileHostCoordinator(
                 }
             }.getOrDefault(true)
         ) {
-            profileEditError = "无法读取绑定的卡片记录，请先检查「我的卡片」。"
+            profileEditError = text(R.string.common_bound_error)
             return
         }
         profileEditError = null
@@ -265,7 +266,7 @@ internal class WalletProfileHostCoordinator(
                 if (!hadProfilesBefore && !startup.state.value.passwordProtectionEnabled) {
                     onFirstWalletSaved()
                 } else {
-                    onNotice("钱包已保存。")
+                    onNotice(text(R.string.common_saved))
                 }
             } catch (cancelled: CancellationException) {
                 pendingEnrollment = null
@@ -273,9 +274,9 @@ internal class WalletProfileHostCoordinator(
                 throw cancelled
             } catch (_: Exception) {
                 enrollmentSaveError = if (registeredNow) {
-                    "卡片已保存，钱包尚未保存，请重试。"
+                    text(R.string.common_card_only)
                 } else {
-                    "无法保存钱包，请检查设备存储。"
+                    text(R.string.common_save_error)
                 }
             } finally {
                 enrollmentSaving = false
