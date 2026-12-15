@@ -190,6 +190,24 @@ private fun satochipRules() = CardPinRules(4u, 16u, digitsOnly = false, pukLen =
 private fun keycardRules() = CardPinRules(6u, 6u, digitsOnly = true, pukLen = 12u)
 
 fun main() {
+    for (english in listOf(true, false)) {
+        org.oms.signer.i18n.installCardLanguage(english)
+        for (count in 1..255) {
+            val pin = pinManageError(SessionException.CardWrongPin(count.toUByte()), CardModel.KEYCARD4)
+            val puk = pinManageError(SessionException.CardWrongPuk(count.toUByte()), CardModel.KEYCARD4)
+            val expected = when {
+                !english -> "$count 次"
+                count == 1 -> "1 attempt "
+                else -> "$count attempts "
+            }
+            check("PIN" in pin && expected in pin)
+            check("PUK" in puk && expected in puk)
+        }
+        val locked = pinManageError(SessionException.CardWrongPin(0u), CardModel.KEYCARD4)
+        val blocked = pinManageError(SessionException.CardWrongPuk(0u), CardModel.KEYCARD4)
+        check((if (english) "now locked" else "现已锁定") in locked)
+        check((if (english) "no longer be unlocked" else "无法再通过 PUK 解锁") in blocked)
+    }
     // 1. Keypad buffers (4..16 PIN & 12-digit PUK) redact toString and clear on takeValidatedBytes & close.
     val pukBuf = credentialInputBuffer(12, 12)
     "987654321098".forEach { pukBuf.appendDigit(it - '0') }

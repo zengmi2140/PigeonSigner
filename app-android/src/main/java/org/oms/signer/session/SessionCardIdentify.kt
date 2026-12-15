@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -387,7 +389,7 @@ private fun SessionController.dispatchCardAction(action: CardEntryAction, words:
 
 internal fun SessionController.identifyFailureMessage(failure: Throwable): String = when (failure) {
     is SessionException.CardAppletUnavailable ->
-        "没有检测到兼容的 Satochip 或 Keycard 芯片应用。连接已关闭，尚未发送 PIN。"
+        CardText.get(R.string.card_access_no_applet)
     is Exception -> hostErrorMessage(hostErrorFor(failure, cardContext = true), cardModel)
     else -> hostErrorMessage(HostError.INTERNAL, cardModel)
 }

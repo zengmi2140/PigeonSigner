@@ -35,6 +35,7 @@ private class StaleCardChannel : CardChannel {
 }
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     val generator = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
     val generatorBytes = ByteArray(33) { index -> generator.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
     check(authentikeyHex(generatorBytes) == generator)

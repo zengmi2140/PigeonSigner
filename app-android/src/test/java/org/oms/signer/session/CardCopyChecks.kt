@@ -21,6 +21,8 @@ private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件，无法使用
 private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件，无法读取或使用硬件签名卡。请更换支持 NFC 的专用离线手机。"
 
 fun main() {
+    org.oms.signer.i18n.installCardLanguage()
+    checkCardLanguages()
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
     check(hostErrorMessage(HostError.CARD_WALLET_MISMATCH, CardModel.KEYCARD4).startsWith("当前卡片返回的账户与所选钱包不一致"))
     check(hostErrorMessage(HostError.WALLET_ACCOUNT_MISMATCH, CardModel.KEYCARD4).startsWith("当前助记词或密码短语生成的账户与所选钱包不一致"))
@@ -184,4 +186,36 @@ fun main() {
     }
 
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")
+}
+
+private fun checkCardLanguages() {
+    for (english in listOf(true, false)) {
+        org.oms.signer.i18n.installCardLanguage(english)
+        val mismatch = satochipIdentityMessage(SatochipIdentityStatus.MISMATCH)
+        check((if (english) "No PIN was sent" else "未发送 PIN") in mismatch)
+        for ((status, version) in listOf(
+            SatochipIdentityStatus.UNREGISTERED_V0_12 to "0.12",
+            SatochipIdentityStatus.UNREGISTERED_V0_16 to "0.16",
+        )) {
+            val first = satochipIdentityMessage(status)
+            check("Satochip $version" in first)
+            check((if (english) "prepared it yourself" else "亲手准备") in first)
+        }
+        for (status in org.oms.signer.bindings.KeycardIdentityStatus.entries) {
+            val text = keycardIdentityMessage(status)
+            check(text.isNotBlank() && text.any { it in '一'..'龥' } != english)
+        }
+        for (count in 1..15) {
+            val expected = when {
+                !english -> "还剩 $count 次"
+                count == 1 -> "1 attempt remaining"
+                else -> "$count attempts remaining"
+            }
+            check(expected in cardPinWarning(count))
+        }
+        check(cardPinWarning(-1).none { it.isDigit() })
+        val reset = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
+        check((if (english) "cannot be undone" else "无法撤销") in reset.sheetBody)
+        check((if (english) "keep your recovery phrase backup" else "保留助记词备份") in reset.sheetBody)
+    }
 }

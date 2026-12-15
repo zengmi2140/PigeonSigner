@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.KeycardIdentitySetup
@@ -73,7 +76,7 @@ class KeycardSetupFlow internal constructor(
             publish(KeycardSetupView(stage = if (certificate == null) KeycardSetupStage.WARNING else KeycardSetupStage.PENDING))
         } catch (_: Exception) {
             publish(KeycardSetupView(stage = KeycardSetupStage.STOPPED,
-                notice = "无法读取待核查记录。为避免重复写卡，请检查设备存储。"))
+                notice = CardText.get(R.string.card_manage_pending_unreadable)))
         }
     }
 
@@ -97,7 +100,7 @@ class KeycardSetupFlow internal constructor(
             if (publicCertificate != null) runCatching { journal.clear(publicCertificate) }
             certificate = runCatching { journal.read() }.getOrNull()
             publish(view.copy(stage = KeycardSetupStage.STOPPED,
-                notice = "无法准备身份或保存待核查记录，本次没有发送写入命令。"))
+                notice = CardText.get(R.string.card_manage_preparation_failed)))
         }
     }
 
@@ -149,7 +152,7 @@ class KeycardSetupFlow internal constructor(
                         }
                     } else {
                         publish(view.copy(stage = KeycardSetupStage.PENDING,
-                            notice = "保存卡片记录未完成，请重新贴卡只读核对。"))
+                            notice = CardText.get(R.string.card_manage_save_incomplete)))
                     }
                 } else {
                     publish(view.copy(stage = KeycardSetupStage.REVIEW,
@@ -163,10 +166,10 @@ class KeycardSetupFlow internal constructor(
                 if (writing && !attempted && runCatching { journal.clear(expected) }.isSuccess) {
                     certificate = null
                     publish(view.copy(stage = KeycardSetupStage.STOPPED,
-                        notice = "卡片可能已有身份，或连接和状态不符合要求。本次没有发送写入命令，已有有效身份不可覆盖。"))
+                        notice = CardText.get(R.string.card_manage_identity_pending)))
                 } else {
                     publish(view.copy(stage = KeycardSetupStage.PENDING,
-                        notice = "写入结果尚未核实。只能重新贴卡只读核对，不会再次写入。"))
+                        notice = CardText.get(R.string.card_manage_write_pending)))
                 }
             }
         }
@@ -175,7 +178,7 @@ class KeycardSetupFlow internal constructor(
     fun confirmRegistration(label: String? = null) {
         if (!ready() || view.stage != KeycardSetupStage.REVIEW) return
         val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
-            publish(view.copy(notice = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。"))
+            publish(view.copy(notice = CardText.get(R.string.card_manage_invalid_name, CARD_LABEL_MAX_LENGTH)))
             return
         }
         val expected = certificate ?: return
@@ -189,7 +192,7 @@ class KeycardSetupFlow internal constructor(
             publish(view.copy(stage = KeycardSetupStage.SUCCESS, notice = null))
         } catch (_: Exception) {
             publish(view.copy(stage = KeycardSetupStage.PENDING,
-                notice = "记录保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
+                notice = CardText.get(R.string.card_manage_save_failed)))
         }
     }
 
@@ -203,10 +206,10 @@ class KeycardSetupFlow internal constructor(
         if (expected != null && setup?.attempted() == false && runCatching { journal.clear(expected) }.isSuccess) {
             certificate = null
             publish(view.copy(stage = KeycardSetupStage.STOPPED, waitingForTap = false,
-                notice = "本次没有发送身份写入命令。"))
+                notice = CardText.get(R.string.card_manage_identity_not_sent)))
         } else {
             publish(view.copy(stage = KeycardSetupStage.PENDING, waitingForTap = false,
-                notice = "写入结果可能未知，只能重新贴卡只读核对。"))
+                notice = CardText.get(R.string.card_manage_write_read_only)))
         }
     }
 

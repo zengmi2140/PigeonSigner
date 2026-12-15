@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,9 +58,9 @@ import org.oms.signer.session.normalizeCardLabel
     value: String,
     onValueChange: (String) -> Unit,
     enabled: Boolean = true,
-    label: String = "卡片名称",
-    placeholder: String = "例如：Satochip #1",
-    hint: String = "公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。",
+    label: String = CardText.get(R.string.card_manage_name),
+    placeholder: String = CardText.get(R.string.card_manage_name_example),
+    hint: String = CardText.get(R.string.card_manage_name_hint, CARD_LABEL_MAX_LENGTH),
     filled: Boolean = false,
 ) {
     AppTextField(
@@ -102,17 +105,17 @@ import org.oms.signer.session.normalizeCardLabel
         foot = {
             if (registryError != null) {
                 if (rebuilding) {
-                    DangerPrimary("确认重建", enabled = !state.busy) {
+                    DangerPrimary(CardText.get(R.string.card_manage_confirm_rebuild), enabled = !state.busy) {
                         rebuilding = false
                         session.rebuildCardRegistry()
                     }
-                    Quiet("取消重建") { rebuilding = false }
+                    Quiet(CardText.get(R.string.card_manage_cancel_rebuild)) { rebuilding = false }
                 } else {
-                    Primary("重试读取", enabled = !state.busy, onClick = session::showKeycardRegistry)
-                    DangerGhost("清空并重建记录", enabled = !state.busy) { rebuilding = true }
+                    Primary(CardText.get(R.string.card_manage_retry_read), enabled = !state.busy, onClick = session::showKeycardRegistry)
+                    DangerGhost(CardText.get(R.string.card_manage_clear_and_rebuild), enabled = !state.busy) { rebuilding = true }
                 }
             } else {
-                Ghost("贴卡检查是否已记住", enabled = !state.busy, onClick = verifyAction)
+                Ghost(CardText.get(R.string.card_manage_check_written), enabled = !state.busy, onClick = verifyAction)
             }
         },
     ) {
@@ -120,9 +123,9 @@ import org.oms.signer.session.normalizeCardLabel
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HeroBadge(IconKind.WARNING, if (rebuilding) HintKind.WARNING else HintKind.DANGER)
             }
-            Title(if (rebuilding) "确认重建「我的卡片」？" else "无法读取「我的卡片」", center = true)
+            Title(if (rebuilding) CardText.get(R.string.card_manage_rebuild_warning) else CardText.get(R.string.card_manage_registry_unreadable), center = true)
             Sub(
-                if (rebuilding) "重建会清除手机上已保存的卡片记录，之后可重新核对并保存实体卡。"
+                if (rebuilding) CardText.get(R.string.card_manage_rebuild_effect)
                 else registryError,
                 center = true,
             )
@@ -131,8 +134,8 @@ import org.oms.signer.session.normalizeCardLabel
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
                 }
-                Title("还没有记住任何卡片", center = true)
-                Sub("在初始化新卡或保存钱包时会自动记录卡片身份。", center = true)
+                Title(CardText.get(R.string.card_manage_empty), center = true)
+                Sub(CardText.get(R.string.card_manage_auto_record), center = true)
             }
         } else {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -206,10 +209,10 @@ import org.oms.signer.session.normalizeCardLabel
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("本机关联钱包", style = AppText.BodyStrong, color = DeepInk)
-                            Text("仅统计「我的钱包」记录，不代表卡内为空", style = AppText.Caption, color = TextSecondary)
+                            Text(CardText.get(R.string.card_manage_linked), style = AppText.BodyStrong, color = DeepInk)
+                            Text(CardText.get(R.string.card_manage_local_wallet_count), style = AppText.Caption, color = TextSecondary)
                         }
-                        Text("暂无", style = AppText.Secondary, color = TextSecondary)
+                        Text(CardText.get(R.string.card_manage_none), style = AppText.Secondary, color = TextSecondary)
                     }
                 } else {
                     Row(
@@ -218,13 +221,13 @@ import org.oms.signer.session.normalizeCardLabel
                             .heightIn(min = 48.dp)
                             .clip(AppShape.Control)
                             .clickable(role = Role.Button) { walletsExpanded = !showWalletsExpanded }
-                            .semantics { stateDescription = if (showWalletsExpanded) "已展开" else "已收起" }
+                            .semantics { stateDescription = if (showWalletsExpanded) CardText.get(R.string.card_manage_expanded) else CardText.get(R.string.card_manage_collapsed) }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("本机关联钱包", Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
-                        Text("${associated.wallets.size} 个", style = AppText.Secondary, color = TextSecondary)
+                        Text(CardText.get(R.string.card_manage_linked), Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
+                        Text(CardText.get(R.string.card_manage_wallet_count, associated.wallets.size), style = AppText.Secondary, color = TextSecondary)
                         DisclosureChevron(showWalletsExpanded)
                     }
                     if (showWalletsExpanded) {
@@ -244,17 +247,17 @@ import org.oms.signer.session.normalizeCardLabel
                 }
                 is AssociatedWalletsLookup.Unavailable, null -> {
                     val reason = associated?.reason
-                        ?: "无法核对本机关联钱包，请检查「我的钱包」状态。"
+                        ?: CardText.get(R.string.card_manage_linked_unavailable)
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("本机关联钱包", style = AppText.BodyStrong, color = DeepInk)
+                            Text(CardText.get(R.string.card_manage_linked), style = AppText.BodyStrong, color = DeepInk)
                             Text(reason, style = AppText.Caption, color = WarningFg)
                         }
-                        CardStatusValue("无法读取", alert = HintKind.WARNING)
+                        CardStatusValue(CardText.get(R.string.card_manage_unreadable), alert = HintKind.WARNING)
                     }
                 }
             }
@@ -267,28 +270,28 @@ import org.oms.signer.session.normalizeCardLabel
                     .heightIn(min = 48.dp)
                     .clip(AppShape.Control)
                     .clickable(role = Role.Button) { identityExpanded = !identityExpanded }
-                    .semantics { stateDescription = if (identityExpanded) "已展开" else "已收起" }
+                    .semantics { stateDescription = if (identityExpanded) CardText.get(R.string.card_manage_expanded) else CardText.get(R.string.card_manage_collapsed) }
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("卡片身份信息", Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
+                Text(CardText.get(R.string.card_manage_identity_info), Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
                 DisclosureChevron(identityExpanded)
             }
             if (identityExpanded) {
                 Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StackedMonoValue("卡片身份信息", record.keyHex)
-                    Text("保存来源：${record.sourceLabel()}（用于贴卡时核对同卡身份）", style = AppText.Secondary, color = TextSecondary)
+                    StackedMonoValue(CardText.get(R.string.card_manage_identity_info), record.keyHex)
+                    Text(CardText.get(R.string.card_manage_saved_source, record.sourceLabel()), style = AppText.Secondary, color = TextSecondary)
                     when {
                         record.model == CardModel.KEYCARD4 && record.source == CardIdentityRecordSource.NFC_SETUP ->
                             Text(
-                                "由本机经 NFC 明文写入自签身份，不含官方 CA 认证；证书签发类别在每次贴卡核验时实时判定。",
+                                CardText.get(R.string.card_manage_nfc_setup),
                                 style = AppText.Caption,
                                 color = TextSecondary,
                             )
                         record.source == CardIdentityRecordSource.BACKUP ->
                             Text(
-                                "仅保存独立备份中的公开身份公钥；卡片所持证书的签发类别在每次贴卡核验时实时判定。",
+                                CardText.get(R.string.card_manage_identity_backup),
                                 style = AppText.Caption,
                                 color = TextSecondary,
                             )
@@ -306,7 +309,7 @@ import org.oms.signer.session.normalizeCardLabel
 
         val blockedByLinkedWallets = state.cardRegistry.deleteBlockedExpandWallets && !linkedWallets.isNullOrEmpty()
         if (blockedByLinkedWallets) {
-            Primary("前往关联钱包", enabled = !state.busy) {
+            Primary(CardText.get(R.string.card_manage_linked_wallets), enabled = !state.busy) {
                 session.openFirstAssociatedWallet()
             }
         }
@@ -317,30 +320,30 @@ import org.oms.signer.session.normalizeCardLabel
                     value = draftLabel,
                     onValueChange = { draftLabel = it },
                     enabled = !state.busy,
-                    label = "修改卡片名称",
+                    label = CardText.get(R.string.card_manage_rename),
                     placeholder = record.displayName,
                     filled = true,
                 )
             }
-            Primary("保存", enabled = !state.busy && normalizeCardLabel(draftLabel) != null) {
+            Primary(CardText.get(R.string.card_manage_save), enabled = !state.busy && normalizeCardLabel(draftLabel) != null) {
                 session.renameKeycardRecord(draftLabel)
                 renaming = false
             }
-            Quiet("取消修改") {
+            Quiet(CardText.get(R.string.card_manage_cancel_change)) {
                 draftLabel = record.displayName
                 renaming = false
             }
         } else if (deleting) {
-            HintCard("移除仅删除本机卡片记录，不会修改硬件卡内的数据。", kind = HintKind.WARNING)
-            DangerPrimary("从本机移除", enabled = !state.busy) {
+            HintCard(CardText.get(R.string.card_manage_remove_warning), kind = HintKind.WARNING)
+            DangerPrimary(CardText.get(R.string.card_manage_remove_local), enabled = !state.busy) {
                 deleting = false
                 session.deleteKeycardRecord()
             }
-            Quiet("取消移除") { deleting = false }
+            Quiet(CardText.get(R.string.card_manage_cancel_remove)) { deleting = false }
         } else {
             SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 ListRow(
-                    title = "修改卡片名称",
+                    title = CardText.get(R.string.card_manage_rename),
                     icon = IconKind.EDIT,
                     enabled = !state.busy,
                     onClick = {
@@ -350,7 +353,7 @@ import org.oms.signer.session.normalizeCardLabel
                 )
                 Hairline(46.dp)
                 ListRow(
-                    title = "修改 PIN / PUK 解锁",
+                    title = CardText.get(R.string.card_manage_change_pin),
                     icon = IconKind.KEY,
                     enabled = !state.busy,
                     onClick = {
@@ -368,7 +371,7 @@ import org.oms.signer.session.normalizeCardLabel
                 )
                 Hairline(46.dp)
                 ListRow(
-                    title = "从本机移除",
+                    title = CardText.get(R.string.card_manage_remove_local),
                     icon = IconKind.TRASH,
                     enabled = !state.busy,
                     onClick = {
@@ -381,7 +384,7 @@ import org.oms.signer.session.normalizeCardLabel
             }
             SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 ListRow(
-                    title = "重置卡片",
+                    title = CardText.get(R.string.card_manage_reset),
                     icon = IconKind.RESET,
                     danger = true,
                     enabled = !state.busy,
@@ -423,9 +426,9 @@ import org.oms.signer.session.normalizeCardLabel
         AccountType.P2SH_P2WSH -> "P2SH-P2WSH"
     }
     val modeLabel = if (wallet.accountType == AccountType.P2WSH) {
-        if (wallet.pendingMultisig) "多签 · 待配置" else "多签"
+        if (wallet.pendingMultisig) CardText.get(R.string.card_manage_multisig_pending) else CardText.get(R.string.card_manage_multisig)
     } else {
-        "单签"
+        CardText.get(R.string.card_manage_singlesig)
     }
     Row(
         Modifier
@@ -450,7 +453,7 @@ import org.oms.signer.session.normalizeCardLabel
         }
         if (wallet.network != currentNetwork) {
             StatusBadge(
-                if (wallet.network == AppNetwork.SIGNET) "Signet" else "主网",
+                if (wallet.network == AppNetwork.SIGNET) "Signet" else CardText.get(R.string.card_manage_mainnet),
                 color = if (wallet.network == AppNetwork.SIGNET) SignetOchre else NeutralFg,
                 backgroundColor = if (wallet.network == AppNetwork.SIGNET) SignetBg else NeutralBg,
             )
@@ -460,13 +463,13 @@ import org.oms.signer.session.normalizeCardLabel
 }
 
 internal fun CardIdentityRecord.sourceLabel(): String = when (source) {
-    CardIdentityRecordSource.BACKUP -> "历史导入记录"
-    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 写入" else "本机初始化"
-    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> "首次核对保存"
+    CardIdentityRecordSource.BACKUP -> CardText.get(R.string.card_manage_imported_record)
+    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_manage_local_nfc) else CardText.get(R.string.card_manage_local_setup)
+    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> CardText.get(R.string.card_manage_verified_source)
 }
 
 internal fun CardIdentityRecord.sourceListLabel(): String = when (source) {
-    CardIdentityRecordSource.BACKUP -> "历史导入"
-    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机写入" else "本机初始化"
-    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> "首次核对保存"
+    CardIdentityRecordSource.BACKUP -> CardText.get(R.string.card_manage_imported)
+    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_manage_local_write) else CardText.get(R.string.card_manage_local_setup)
+    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> CardText.get(R.string.card_manage_verified_source)
 }

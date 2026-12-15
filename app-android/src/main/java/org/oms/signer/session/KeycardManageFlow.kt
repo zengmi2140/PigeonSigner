@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardResetException
@@ -81,7 +84,7 @@ class KeycardManageFlow internal constructor(
             card.hasIdentity && hasPendingReset(card.identityPublicKey)
         } catch (_: Exception) {
             publish(KeycardManageView(stage = KeycardManageStage.STOPPED, verifying = false,
-                notice = "无法读取待核查记录，已停止。请勿重置或使用卡片。"))
+                notice = CardText.get(R.string.card_manage_reset_unreadable)))
             return
         }
         publish(KeycardManageView(stage = KeycardManageStage.STATE, card = card,
@@ -145,7 +148,7 @@ class KeycardManageFlow internal constructor(
                 val key = card.identityPublicKey
                 val pending = try { card.hasIdentity && hasPendingReset(key) } catch (_: Exception) {
                     publish(view.copy(stage = KeycardManageStage.STOPPED, verifying = false,
-                        notice = "无法读取待核查记录，已停止。请勿重置或使用卡片。"))
+                        notice = CardText.get(R.string.card_manage_reset_unreadable)))
                     return@run
                 }
                 publish(view.copy(stage = KeycardManageStage.STATE, card = card,
@@ -166,13 +169,13 @@ class KeycardManageFlow internal constructor(
             result.onSuccess { readback ->
                 try { host.clearPendingReset(identity) } catch (_: Exception) {
                     publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = true, verifying = false,
-                        notice = "无法解除待核查记录，请再次只读核查。"))
+                        notice = CardText.get(R.string.card_manage_pending_clear_failed)))
                     return@run
                 }
                 publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = false, verifying = false,
                     card = view.card?.copy(pinSet = readback.pinSet, hasWallet = readback.hasWallet),
-                    notice = if (readback.blank) "已读到未设置 PIN 和钱包的状态，待核查标记已解除。"
-                    else "卡片仍报告已设置，未核实重置卡片。再次重置须重新识别并确认；不会自动重发。"))
+                    notice = if (readback.blank) CardText.get(R.string.card_manage_blank_read)
+                    else CardText.get(R.string.card_manage_configured_after_reset)))
             }.onFailure { failure ->
                 publish(view.copy(stage = KeycardManageStage.STATE, verifying = false,
                     notice = manageErrorMessage(failure)))
@@ -192,13 +195,13 @@ class KeycardManageFlow internal constructor(
 }
 
 internal fun manageErrorMessage(failure: Throwable): String = when (failure) {
-    is SessionException.CardAppletUnavailable -> "未找到兼容的 Keycard Applet。"
-    is SessionException.CardUnsupportedVersion -> "此卡版本不受支持。"
-    is SessionException.CardChannelFailed -> "卡片连接中断或超时，请移开卡片后重试。"
-    is SessionException.InvalidCardIdentity -> "卡片身份或握手不符合预期，已停止。"
-    is CardResetException.NoIdentity -> "卡片没有身份，请先初始化身份。"
-    is CardResetException.UnsupportedCapability -> "这张卡没有声明重置卡片能力。"
-    is CardResetException.IdentityMismatch -> "卡片身份与记录不符，未发送重置命令。"
-    is CardResetException.ChannelFailed -> "卡片连接中断或超时，请检查卡片状态。"
-    else -> "无法安全识别卡片，已停止。"
+    is SessionException.CardAppletUnavailable -> CardText.get(R.string.card_manage_no_keycard)
+    is SessionException.CardUnsupportedVersion -> CardText.get(R.string.card_manage_unsupported_version)
+    is SessionException.CardChannelFailed -> CardText.get(R.string.card_manage_channel_lost)
+    is SessionException.InvalidCardIdentity -> CardText.get(R.string.card_manage_handshake_failed)
+    is CardResetException.NoIdentity -> CardText.get(R.string.card_manage_no_identity)
+    is CardResetException.UnsupportedCapability -> CardText.get(R.string.card_manage_no_certificate)
+    is CardResetException.IdentityMismatch -> CardText.get(R.string.card_manage_record_mismatch)
+    is CardResetException.ChannelFailed -> CardText.get(R.string.card_manage_reset_connection_lost)
+    else -> CardText.get(R.string.card_manage_identity_unavailable)
 }

@@ -140,6 +140,20 @@ private fun tap(flow: CardResetFlow, host: ResetHost, removeBeforeReply: Boolean
 }
 
 fun main() {
+    for (english in listOf(true, false)) {
+        org.oms.signer.i18n.installCardLanguage(english)
+        val outcomes = CardResetOutcome.entries.map(::cardResetOutcomeMessage)
+        check(outcomes.all { it.isNotBlank() } && outcomes.distinct().size == outcomes.size)
+        val unknown = cardResetOutcomeMessage(CardResetOutcome.RESULT_UNKNOWN)
+        check((if (english) "Reset result unknown" else "重置结果未知") in unknown)
+        check((if (english) "Keep your backup" else "保留备份") in unknown)
+        for (id in listOf(
+            org.oms.signer.R.string.card_manage_keycard_reset_warning,
+            org.oms.signer.R.string.card_manage_satochip_reset_warning,
+        )) {
+            check((if (english) "cannot be undone" else "无法撤销") in org.oms.signer.i18n.CardText.get(id))
+        }
+    }
     // The public recovery marker must exist before the first reset command can run.
     val durableHost = ResetHost()
     val durableBase = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)

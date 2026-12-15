@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 
@@ -12,7 +14,7 @@ internal fun SessionController.showKeycardRegistryImpl() {
             it.copy(
                 records = emptyList(),
                 selected = null,
-                error = "无法读取「我的卡片」记录，请检查设备存储后重试。",
+                error = CardText.get(R.string.card_access_records_unreadable),
                 associatedWallets = null,
                 deleteBlockedExpandWallets = false,
                 crossNetworkNotice = null,
@@ -52,12 +54,12 @@ internal fun SessionController.rebuildCardRegistryImpl() {
                 requireNotNull(keycardRegistry).reset()
                 showKeycardRegistry()
             } catch (_: Exception) {
-                updateCardRegistry { it.copy(error = "无法重建「我的卡片」记录，请检查设备存储后重试。") }
+                updateCardRegistry { it.copy(error = CardText.get(R.string.card_access_records_rebuild_error)) }
             }
         }
     }
     if (cardRegistryProtected) deviceAuthenticator.authenticate(
-        "重建「我的卡片」记录", "请验证锁屏凭据后重建这台手机的卡片记录。", rebuild,
+        CardText.get(R.string.card_access_records_rebuild), CardText.get(R.string.card_access_records_auth), rebuild,
     ) else rebuild(DeviceAuthResult.AUTHENTICATED)
 }
 
@@ -101,7 +103,7 @@ private fun SessionController.queryAssociatedWalletsFor(record: CardIdentityReco
     return runCatching {
         checker(record.model, record.keyHex)
     }.getOrElse {
-        AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+        AssociatedWalletsLookup.Unavailable(CardText.get(R.string.common_unlock_linked))
     }
 }
 
@@ -123,10 +125,10 @@ internal fun SessionController.openLinkedWalletImpl(summary: LinkedWalletSummary
     val current = state.value
     if (!available() || current.page != HostPage.KEYCARD_DETAIL) return
     if (summary.network != current.homeNetwork) {
-        val targetLabel = if (summary.network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
+        val targetLabel = if (summary.network == AppNetwork.SIGNET) CardText.get(R.string.common_signet) else CardText.get(R.string.account_network_bitcoin)
         updateCardRegistry {
             it.copy(
-                crossNetworkNotice = "该钱包属于 $targetLabel，请先在「设置 → 比特币网络」切换后再管理或移除。",
+                crossNetworkNotice = CardText.get(R.string.card_access_network_switch, targetLabel),
             )
         }
         return
@@ -146,17 +148,17 @@ internal fun SessionController.renameKeycardRecordImpl(newLabel: String) {
     val selected = state.value.cardRegistry.selected ?: return
     if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
     val normalized = normalizeCardLabel(newLabel) ?: run {
-        updateCardRegistry { it.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
+        updateCardRegistry { it.copy(error = CardText.get(R.string.card_access_name_invalid, CARD_LABEL_MAX_LENGTH)) }
         return
     }
-    if (!canWriteSelectedCard(selected, "设备未设置安全锁屏，尚未修改卡片名称。")) return
+    if (!canWriteSelectedCard(selected, CardText.get(R.string.card_access_rename_locked))) return
     try {
         val registry = requireNotNull(keycardRegistry)
         val updated = registry.rename(selected.key, selected.model, normalized)
         val records = registry.readAll()
         updateCardRegistry { it.copy(selected = updated, records = records, error = null) }
     } catch (_: Exception) {
-        updateCardRegistry { it.copy(error = "无法修改卡片名称，请检查设备存储后重试。") }
+        updateCardRegistry { it.copy(error = CardText.get(R.string.card_access_rename_error)) }
     }
 }
 
@@ -171,7 +173,7 @@ internal fun SessionController.refreshCardAssociatedWalletsImpl(): AssociatedWal
                 it.copy(
                     associatedWallets = lookup,
                     deleteBlockedExpandWallets = true,
-                    error = "仍有 ${lookup.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                    error = CardText.quantity(R.plurals.card_access_linked_wallets, lookup.wallets.size, lookup.wallets.size),
                 )
             } else {
                 it.copy(
@@ -209,13 +211,13 @@ internal fun SessionController.deleteKeycardRecordImpl() {
                 it.copy(
                     associatedWallets = latestLookup,
                     deleteBlockedExpandWallets = true,
-                    error = "仍有 ${latestLookup.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                    error = CardText.quantity(R.plurals.card_access_linked_wallets, latestLookup.wallets.size, latestLookup.wallets.size),
                 )
             }
             return
         }
     }
-    if (!canWriteSelectedCard(selected, "设备未设置安全锁屏，尚未移除本机记录。")) return
+    if (!canWriteSelectedCard(selected, CardText.get(R.string.card_access_remove_locked))) return
     val guard = guardedCardDelete
     if (guard != null) {
         when (val result = guard(selected) { requireNotNull(keycardRegistry).delete(selected.key, selected.model) }) {
@@ -224,7 +226,7 @@ internal fun SessionController.deleteKeycardRecordImpl() {
                 it.copy(
                     associatedWallets = AssociatedWalletsLookup.Ready(result.wallets),
                     deleteBlockedExpandWallets = true,
-                    error = "仍有 ${result.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                    error = CardText.quantity(R.plurals.card_access_linked_wallets, result.wallets.size, result.wallets.size),
                 )
             }
             is GuardedCardWriteResult.Unavailable -> updateCardRegistry {
@@ -234,7 +236,7 @@ internal fun SessionController.deleteKeycardRecordImpl() {
                 )
             }
             GuardedCardWriteResult.WriteFailed -> updateCardRegistry {
-                it.copy(error = "无法移除本机记录，请检查设备存储后重试。")
+                it.copy(error = CardText.get(R.string.card_access_remove_error))
             }
         }
         return
@@ -248,7 +250,7 @@ internal fun SessionController.deleteKeycardRecordImpl() {
                 it.copy(
                     associatedWallets = fallbackLookup,
                     deleteBlockedExpandWallets = true,
-                    error = "仍有 ${fallbackLookup.wallets.size} 个本机钱包关联此卡，请先在「我的钱包」中移除对应钱包后再移除卡片。",
+                    error = CardText.quantity(R.plurals.card_access_linked_wallets, fallbackLookup.wallets.size, fallbackLookup.wallets.size),
                 )
             }
         } else {
@@ -256,7 +258,7 @@ internal fun SessionController.deleteKeycardRecordImpl() {
                 requireNotNull(keycardRegistry).delete(selected.key, selected.model)
                 showKeycardRegistry()
             } catch (_: Exception) {
-                updateCardRegistry { it.copy(error = "无法移除本机记录，请检查设备存储后重试。") }
+                updateCardRegistry { it.copy(error = CardText.get(R.string.card_access_remove_error)) }
             }
         }
     }

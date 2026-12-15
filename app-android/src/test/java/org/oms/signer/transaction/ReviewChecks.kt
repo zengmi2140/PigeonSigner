@@ -45,6 +45,7 @@ private fun publicAccountFromWords(
 }
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     val matrix = DataInputStream(FileInputStream("build/generated/binding-fixtures/reviews.bin"))
     val cases = matrix.readInt()
     var multiUnverifiedBytes: ByteArray? = null

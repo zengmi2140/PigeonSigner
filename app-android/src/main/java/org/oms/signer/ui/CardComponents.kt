@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import org.oms.signer.i18n.CardText
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -57,7 +58,7 @@ import org.oms.signer.session.cardSessionLabel
     val clamped = active.coerceIn(1, steps.size)
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            contentDescription = "$descriptionPrefix：第 $clamped 步，共 ${steps.size} 步：${steps.joinToString("、")}。"
+            contentDescription = CardText.get(R.string.card_access_steps, descriptionPrefix, clamped, steps.size, steps.joinToString(CardText.get(R.string.common_list_separator)))
         },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -78,7 +79,6 @@ import org.oms.signer.session.cardSessionLabel
                     style = AppText.Caption.copy(
                         fontWeight = if (index == clamped - 1) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    maxLines = 2,
                     textAlign = TextAlign.Center,
                     color = color,
                 )
@@ -88,21 +88,21 @@ import org.oms.signer.session.cardSessionLabel
 }
 
 @Composable internal fun CardWorkflowProgress(active: Int) {
-    StepProgressBar(listOf("识别卡片", "准备密钥", "写入卡片"), active, "初始化进度")
+    StepProgressBar(listOf(CardText.get(R.string.common_identify), CardText.get(R.string.card_access_prepare), CardText.get(R.string.card_access_write)), active, CardText.get(R.string.card_access_setup_progress))
 }
 
 @Composable internal fun CardTapStepProgress(active: Int) {
-    StepProgressBar(listOf("识别卡片", "选择账户", "输入 PIN"), active, "贴卡步骤")
+    StepProgressBar(listOf(CardText.get(R.string.common_identify), CardText.get(R.string.card_access_choose_account), CardText.get(R.string.card_access_enter_pin)), active, CardText.get(R.string.card_access_tap_steps))
 }
 
 @Composable internal fun KeycardSetupStepHint(active: Int) {
-    StepProgressBar(listOf("身份", "PIN / PUK", "钱包"), active, "新卡设置路线")
+    StepProgressBar(listOf(CardText.get(R.string.card_access_identity), "PIN / PUK", CardText.get(R.string.card_manage_wallet)), active, CardText.get(R.string.card_access_new_steps))
 }
 
 @Composable internal fun FingerprintBadgeCard(
     fingerprint: String,
     sourceLabel: String? = null,
-    caption: String = "8 位钱包指纹",
+    caption: String = CardText.get(R.string.card_access_fingerprint),
     light: Boolean = false,
 ) {
     val bgBrush = if (light) {
@@ -358,9 +358,9 @@ private val CardTapEasing = CubicBezierEasing(0.34f, 0.08f, 0.20f, 1f)
         }
     }
     val description = when (placement) {
-        CardTapPlacement.APPROACH -> "贴卡示意：正在监听 NFC，请将卡片靠近手机背面"
-        CardTapPlacement.ATTACHED -> "贴卡示意：保持卡片贴合"
-        CardTapPlacement.READY -> "贴卡示意：准备就绪，点击下方按钮开始贴卡"
+        CardTapPlacement.APPROACH -> CardText.get(R.string.card_access_listening)
+        CardTapPlacement.ATTACHED -> CardText.get(R.string.card_access_keep_still)
+        CardTapPlacement.READY -> CardText.get(R.string.card_access_ready)
     }
     Box(
         Modifier.fillMaxWidth().height(134.dp).semantics(mergeDescendants = true) {
@@ -424,7 +424,7 @@ private val CardTapEasing = CubicBezierEasing(0.34f, 0.08f, 0.20f, 1f)
             if (index > 0) Hairline()
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                    contentDescription = "第 ${index + 1} 条：$item"
+                    contentDescription = CardText.get(R.string.card_access_item, index + 1, item)
                 }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

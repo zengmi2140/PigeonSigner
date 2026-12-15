@@ -74,6 +74,12 @@ val inputs = UiMessage.Plural(
 - Compose 调用方用 `stringResource` 解析标题、按钮、提示及描述。`Primary`、`Quiet`、`Ghost`、`ListRow` 接收独立的 `tag`。控件标识不包含钱包名称、账户数据或译文。测试使用 `UiActions.clickTag(tag, expected)` 定位并核对文案。
 - 顶栏 `barTitle` 与钱包档案服务通过当前 Activity 提供的资源解析函数获取文案。多签配置错误用 `ScanFailure.Policy` 传递资源标识，扫码器的消息由 `ScanFailure.Scanner` 承接。卡片、扫码与交易页面接入时复用这些入口。只有新建档案时生成默认名称，重开档案直接读取原名称。
 
+### 卡片与凭据
+
+- 识别、信任及会话提示用 `strings_card_access.xml`，开卡与恢复用 `strings_card_init.xml`，卡片记录、凭据和重置用 `strings_card_manage.xml`。卡片与交易共享的 `HostError` 由 `CardErrors.kt` 统一映射到 `strings_card_errors.xml`。调用方传入错误及实际卡型，通过 `hostErrorTitle`、`hostErrorMessage` 和 `cardErrorAction` 显示，动作按 `CardErrorActionKind` 分派。
+- 主进程和会话进程分别在 Activity 创建时绑定当前语言的 Android 资源。`CardText` 使用 `UiMessages` 解析公开文案，不保存 Activity。JVM 用例通过 `installCardLanguage` 注入同一套 XML。可传公开卡片名称、版本、键盘按键标签、已允许公开的长度或位置等，禁止传用户输入值。已知尝试次数使用数量资源，未报告次数、已锁定和写入结果未知各自独立处理。
+- 英文按比特币钱包习惯表达。用 `Back up recovery phrase` 提醒备份，`Restore wallet` 表示恢复已有钱包，`Tap the same card` 强调必须使用同一张卡。写入中断须明确是否已发出命令、哪些信息仍待核对和允许执行的下一步。用中文原文逐项撰写、复核，私有文案不得上传外部翻译服务。
+
 ## 新增语言
 
 1. 确定语言自称、BCP 47 标签、脚本和地区匹配规则。通过语言注册表和系统声明注册，等翻译及验收齐备后随包启用。业务分支继续使用同一消息接口。

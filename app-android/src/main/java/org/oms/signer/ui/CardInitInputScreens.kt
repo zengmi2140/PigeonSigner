@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -91,10 +94,10 @@ internal class WordGridState(
                     val entered = position < grid.entered
                     val highlighted = position == current && grid.entered <= grid.target
                     val status = when {
-                        position == grid.editing -> "正在修改"
-                        entered -> "已输入，点按修改"
-                        highlighted -> "当前输入"
-                        else -> "未输入"
+                        position == grid.editing -> CardText.get(R.string.card_init_editing)
+                        entered -> CardText.get(R.string.card_init_filled)
+                        highlighted -> CardText.get(R.string.card_init_active)
+                        else -> CardText.get(R.string.card_init_empty)
                     }
                     val bgColor = when {
                         highlighted -> Color(0xfffffbeb)
@@ -118,7 +121,7 @@ internal class WordGridState(
                         .background(bgColor)
                         .then(borderModifier)
                         .clickable(enabled = grid.enabled && entered) { grid.edit(position) }
-                        .clearAndSetSemantics { contentDescription = "第 ${position + 1} 词，$status" }) {
+                        .clearAndSetSemantics { contentDescription = CardText.get(R.string.card_init_word_status, position + 1, status) }) {
                         Canvas(Modifier.fillMaxSize()) {
                             val numPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                 color = android.graphics.Color.rgb(0x64, 0x74, 0x8b)
@@ -203,10 +206,10 @@ internal class WordEntryControls(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("助记词长度", style = AppText.BodyStrong, color = DeepInk)
+                    Text(CardText.get(R.string.card_init_phrase_length), style = AppText.BodyStrong, color = DeepInk)
                     Box(Modifier.width(148.dp)) {
                         Segmented(
-                            listOf("12 词", "24 词"),
+                            listOf(CardText.get(R.string.card_init_words_12), CardText.get(R.string.card_init_words_24)),
                             if (controls.target == 24) 1 else 0,
                             enabled = controls.enabled && controls.pendingTarget == null,
                         ) { controls.requestTarget(if (it == 1) 24 else 12) }
@@ -217,10 +220,10 @@ internal class WordEntryControls(
             }
             notice?.let { HintCard(it, kind = noticeKind) }
             if (controls.pendingTarget != null) {
-                Sub("已输入超过 12 个词，切换为 ${controls.pendingTarget} 词将清空已输入的助记词，是否继续？")
+                Sub(CardText.get(R.string.card_init_switch_length, controls.pendingTarget))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
-                    Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
+                    Chip(CardText.get(R.string.card_init_clear_and_switch), Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
+                    Chip(CardText.get(R.string.card_init_keep_entries), Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
                 }
                 if (!compact) Spacer(Modifier.weight(1f))
             } else {
@@ -228,13 +231,13 @@ internal class WordEntryControls(
                 Box(gridHeight.fillMaxWidth().verticalScroll(scroll)) { EnteredWordGrid(grid, words) }
                 if (controls.editing != null) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Tiny("正在修改第 ${controls.editing + 1} 词", Modifier.weight(1f))
-                        Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+                        Tiny(CardText.get(R.string.card_init_editing_index, controls.editing + 1), Modifier.weight(1f))
+                        Chip(CardText.get(R.string.card_init_cancel_edit), enabled = controls.enabled, onClick = controls.cancelEdit)
                     }
                 }
                 if (controls.complete && hideKeypadOnComplete) {
                     Text(
-                        "${controls.target} 个单词已填满，点按任意词格可修改",
+                        CardText.get(R.string.card_init_all_filled, controls.target),
                         Modifier.fillMaxWidth(),
                         style = AppText.Caption,
                         color = TextSecondary,
@@ -267,7 +270,7 @@ internal class WordEntryControls(
                         for (row in candidates.take(6).withIndex().chunked(3)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
-                                    "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
+                                    CardText.quantity(R.plurals.card_init_candidate, keys.prefixLength, ordinal + 1, keys.position + 1, keys.prefixLength), keys.enabled) {
                                     keys.select(words.indexOf(word), keys.inputRevision)
                                 }
                                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -279,10 +282,10 @@ internal class WordEntryControls(
         }
         AlphaKeys(
             rowKeys = qwerty,
-            leading = { KeyboardKey(it, "撤销", "撤销上一词", keys.enabled && keys.undoEnabled, function = true, onClick = keys.undo) },
-            trailing = { KeyboardKey(it, "⌫", "删除字母", keys.enabled && keys.prefixLength > 0, function = true, onClick = keys.delete) },
+            leading = { KeyboardKey(it, CardText.get(R.string.card_init_undo), CardText.get(R.string.card_init_undo_word), keys.enabled && keys.undoEnabled, function = true, onClick = keys.undo) },
+            trailing = { KeyboardKey(it, "⌫", CardText.get(R.string.card_init_delete_letter), keys.enabled && keys.prefixLength > 0, function = true, onClick = keys.delete) },
         ) { modifier, letter ->
-            KeyboardKey(modifier, letter.toString(), "字母 $letter", keys.enabled && keys.canType(letter)) {
+            KeyboardKey(modifier, letter.toString(), CardText.get(R.string.card_init_letter, letter.toString()), keys.enabled && keys.canType(letter)) {
                 keys.type(letter)
             }
         }
@@ -348,7 +351,7 @@ internal class PassphraseKeys(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("共 $length 个字符", style = AppText.Caption, color = TextSecondary)
+            Text(CardText.quantity(R.plurals.card_init_total_characters, length, length), style = AppText.Caption, color = TextSecondary)
             Box(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -358,7 +361,7 @@ internal class PassphraseKeys(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
-                    if (revealed) "隐藏明文" else "显示明文核对",
+                    if (revealed) CardText.get(R.string.card_init_hide_plaintext) else CardText.get(R.string.card_init_review_plaintext),
                     style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
                     color = TextPrimary,
                 )
@@ -367,7 +370,7 @@ internal class PassphraseKeys(
         Spacer(Modifier.height(2.dp))
         PassphraseReviewGrid(length, revision, revealed, read)
     }
-    Tiny("空格以 ␣ 标记，不可见字符与组合标记显示码点。标记不会写入密码短语。")
+    Tiny(CardText.get(R.string.card_init_invisible_characters))
 }
 
 @Composable internal fun ColumnScope.PassphraseKeypad(keys: PassphraseKeys) {
@@ -378,10 +381,10 @@ internal class PassphraseKeys(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Tiny("${keys.length} 个字符")
+        Tiny(CardText.quantity(R.plurals.card_init_characters, keys.length, keys.length))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (keys.length > 0 || keys.unicodeDigits > 0) {
-                Chip("清空", enabled = keys.enabled, onClick = keys.clear)
+                Chip(CardText.get(R.string.card_init_clear), enabled = keys.enabled, onClick = keys.clear)
             }
         }
     }
@@ -390,32 +393,32 @@ internal class PassphraseKeys(
             val upper = mode == 1
             AlphaKeys(
                 rowKeys = if (upper) qwerty.map { it.uppercase() } else qwerty,
-                leading = { KeyboardKey(it, "⇧", if (upper) "切换小写" else "切换大写", keys.enabled, function = true) { mode = 1 - mode } },
-                trailing = { KeyboardKey(it, "⌫", "删除字符", keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar) },
+                leading = { KeyboardKey(it, "⇧", if (upper) CardText.get(R.string.card_init_lowercase) else CardText.get(R.string.card_init_uppercase), keys.enabled, function = true) { mode = 1 - mode } },
+                trailing = { KeyboardKey(it, "⌫", CardText.get(R.string.card_init_delete_character), keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar) },
             ) { modifier, letter ->
-                KeyboardKey(modifier, letter.toString(), "键 $letter", keys.enabled) { keys.typeScalar(letter.code) }
+                KeyboardKey(modifier, letter.toString(), CardText.get(R.string.card_init_key, letter.toString()), keys.enabled) { keys.typeScalar(letter.code) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyboardKey(Modifier.weight(1.2f), "123/#", "切换数字与符号", keys.enabled, function = true) { mode = 2 }
-                KeyboardKey(Modifier.weight(2.4f), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
-                KeyboardKey(Modifier.weight(1.4f), "Unicode", "切换高级字符", keys.enabled, function = true) { mode = 3 }
+                KeyboardKey(Modifier.weight(1.2f), "123/#", CardText.get(R.string.card_init_symbols), keys.enabled, function = true) { mode = 2 }
+                KeyboardKey(Modifier.weight(2.4f), CardText.get(R.string.card_init_space), CardText.get(R.string.card_init_space_key), keys.enabled, function = true) { keys.typeScalar(' '.code) }
+                KeyboardKey(Modifier.weight(1.4f), "Unicode", CardText.get(R.string.card_init_advanced), keys.enabled, function = true) { mode = 3 }
             }
         }
         2 -> {
             KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(8), keys)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyboardKey(Modifier.weight(1.2f), "ABC", "切换字母", keys.enabled, function = true) { mode = 0 }
-                KeyboardKey(Modifier.weight(2.0f), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
-                KeyboardKey(Modifier.weight(1.0f), "⌫", "删除字符", keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar)
-                KeyboardKey(Modifier.weight(1.3f), "Unicode", "切换高级字符", keys.enabled, function = true) { mode = 3 }
+                KeyboardKey(Modifier.weight(1.2f), "ABC", CardText.get(R.string.card_init_alphabet), keys.enabled, function = true) { mode = 0 }
+                KeyboardKey(Modifier.weight(2.0f), CardText.get(R.string.card_init_space), CardText.get(R.string.card_init_space_key), keys.enabled, function = true) { keys.typeScalar(' '.code) }
+                KeyboardKey(Modifier.weight(1.0f), "⌫", CardText.get(R.string.card_init_delete_character), keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar)
+                KeyboardKey(Modifier.weight(1.3f), "Unicode", CardText.get(R.string.card_init_advanced), keys.enabled, function = true) { mode = 3 }
             }
         }
         3 -> {
-            Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${keys.unicodeDigits}/6 位。")
+            Tiny(CardText.get(R.string.card_init_codepoint_hint, keys.unicodeDigits))
             for (row in "0123456789ABCDEF".chunked(6)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (symbol in row) {
-                        KeyboardKey(Modifier.weight(1f), symbol.toString(), "码点 $symbol", keys.enabled && keys.unicodeDigits < 6) {
+                        KeyboardKey(Modifier.weight(1f), symbol.toString(), CardText.get(R.string.card_init_codepoint_digit, symbol.toString()), keys.enabled && keys.unicodeDigits < 6) {
                             keys.typeUnicodeDigit(symbol.digitToInt(16))
                         }
                     }
@@ -423,10 +426,10 @@ internal class PassphraseKeys(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyboardKey(Modifier.weight(1f), "ABC", "切换字母", keys.enabled, function = true) { mode = 0 }
-                KeyboardKey(Modifier.weight(1f), "123/#", "切换数字与符号", keys.enabled, function = true) { mode = 2 }
-                Chip("删除一位码点", Modifier.weight(1.2f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
-                Chip("确认码点", Modifier.weight(1.2f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
+                KeyboardKey(Modifier.weight(1f), "ABC", CardText.get(R.string.card_init_alphabet), keys.enabled, function = true) { mode = 0 }
+                KeyboardKey(Modifier.weight(1f), "123/#", CardText.get(R.string.card_init_symbols), keys.enabled, function = true) { mode = 2 }
+                Chip(CardText.get(R.string.card_init_codepoint_delete), Modifier.weight(1.2f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
+                Chip(CardText.get(R.string.card_init_codepoint_confirm), Modifier.weight(1.2f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
             }
         }
     }
@@ -436,8 +439,8 @@ internal class PassphraseKeys(
     for (row in rows) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (symbol in row) {
-                val name = if (symbol == ' ') "空格" else symbol.toString()
-                KeyboardKey(Modifier.weight(1f), name, "键 $name", keys.enabled, function = symbol == ' ') { keys.typeScalar(symbol.code) }
+                val name = if (symbol == ' ') CardText.get(R.string.card_init_space) else symbol.toString()
+                KeyboardKey(Modifier.weight(1f), name, CardText.get(R.string.card_init_function_key, name), keys.enabled, function = symbol == ' ') { keys.typeScalar(symbol.code) }
             }
             repeat(8 - row.length) { Spacer(Modifier.weight(1f)) }
         }

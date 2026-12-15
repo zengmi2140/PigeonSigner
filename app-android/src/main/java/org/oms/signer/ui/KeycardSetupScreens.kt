@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import org.oms.signer.card.NfcAvailability
@@ -23,12 +26,12 @@ import org.oms.signer.session.SessionController
         head = if (view.stage in centerStages && view.stage != KeycardSetupStage.STOPPED) ({ KeycardSetupStepHint(1) }) else null,
         foot = {
             when (view.stage) {
-                KeycardSetupStage.WARNING -> Primary("贴卡写入", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
-                KeycardSetupStage.PENDING -> Primary("贴卡只读核对", enabled = enabled, onClick = session.keycardSetup::checkPending)
-                KeycardSetupStage.REVIEW -> Primary("确认记住这张卡", enabled = !state.busy) {
+                KeycardSetupStage.WARNING -> Primary(CardText.get(R.string.card_manage_tap_write), enabled = enabled, onClick = session.keycardSetup::confirmWrite)
+                KeycardSetupStage.PENDING -> Primary(CardText.get(R.string.card_manage_tap_check), enabled = enabled, onClick = session.keycardSetup::checkPending)
+                KeycardSetupStage.REVIEW -> Primary(CardText.get(R.string.card_manage_confirm_save_card), enabled = !state.busy) {
                     session.keycardSetup.confirmRegistration()
                 }
-                KeycardSetupStage.SUCCESS -> Primary("继续设置 PIN / PUK", onClick = session::leaveKeycardSetup)
+                KeycardSetupStage.SUCCESS -> Primary(CardText.get(R.string.card_manage_continue_pin), onClick = session::leaveKeycardSetup)
                 else -> Unit
             }
         },
@@ -38,57 +41,57 @@ import org.oms.signer.session.SessionController
         }
         when (view.stage) {
             KeycardSetupStage.WARNING -> {
-                Title("写入卡片身份", center = true)
-                Sub("为这张空白 Keycard 写入不可更改的身份信息，请在无人旁观的私密离线环境贴卡完成。", center = true)
+                Title(CardText.get(R.string.card_manage_write_identity), center = true)
+                Sub(CardText.get(R.string.card_manage_setup_blank), center = true)
                 Disclosure(
-                    "关于身份私钥传输",
+                    CardText.get(R.string.card_manage_identity_transfer),
                     listOf(
-                        "身份私钥在首次写入时经 NFC 明文发送，请确认卡片物理来源与操作环境可信。",
-                        "写入前无法确定卡里是否已有 PIN 或钱包，写后核对无法发现明文被窃听。",
+                        CardText.get(R.string.card_manage_identity_risk),
+                        CardText.get(R.string.card_manage_prewrite_uncertain),
                     ),
                 )
             }
             KeycardSetupStage.WAIT_WRITE -> TapWaiting(
                 message = "",
-                title = "贴卡写入身份",
-                instruction = "贴在手机背面感应区，完成前请勿移开。",
+                title = CardText.get(R.string.card_manage_tap_identity),
+                instruction = CardText.get(R.string.card_manage_hold_back),
                 animate = state.foreground && !state.endConfirmation,
             )
             KeycardSetupStage.PENDING -> {
                 HeroBadge(IconKind.WARNING, HintKind.WARNING)
-                Title("核对上次写入", center = true)
-                Sub("写入途中连接中断，请贴回同一张卡只读核对状态，不会重复写入身份。", center = true)
+                Title(CardText.get(R.string.card_manage_verify_previous), center = true)
+                Sub(CardText.get(R.string.card_manage_write_interrupted), center = true)
             }
             KeycardSetupStage.WAIT_RECOVERY -> TapWaiting(
                 message = "",
-                title = "核对上次写入",
-                instruction = "写入途中连接中断，请贴回同一张卡只读核对状态，不会重复写入身份。",
+                title = CardText.get(R.string.card_manage_verify_previous),
+                instruction = CardText.get(R.string.card_manage_write_interrupted),
                 animate = state.foreground && !state.endConfirmation,
             )
             KeycardSetupStage.REVIEW -> {
-                Title("确认记住卡片", center = true)
+                Title(CardText.get(R.string.card_manage_confirm_record), center = true)
                 if (view.oldSettings) {
-                    HintCard("卡片报告已有 PIN 或钱包。新身份已写入且未改动原有设置，请确认这是你的卡片。", kind = HintKind.WARNING)
+                    HintCard(CardText.get(R.string.card_manage_existing_pin), kind = HintKind.WARNING)
                 } else {
-                    Sub("身份已写入并通过握手验证，确认后保存到「我的卡片」。", center = true)
+                    Sub(CardText.get(R.string.card_manage_identity_verified), center = true)
                 }
                 CardIdentityStatusCard(
                     name = "Keycard 4.0",
                     rows = listOf(
-                        Triple("卡片身份", "已写入", HintKind.SUCCESS),
-                        Triple("握手验证", "通过", HintKind.SUCCESS),
-                        Triple("本机记录", "确认后保存", null),
+                        Triple(CardText.get(R.string.card_manage_identity), CardText.get(R.string.card_manage_written), HintKind.SUCCESS),
+                        Triple(CardText.get(R.string.card_manage_handshake), CardText.get(R.string.card_manage_passed), HintKind.SUCCESS),
+                        Triple(CardText.get(R.string.card_manage_local_record), CardText.get(R.string.card_manage_save_after_confirm), null),
                     ),
                 )
             }
             KeycardSetupStage.SUCCESS -> {
                 HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
-                Title("已记住这张卡", center = true)
-                Sub("卡片身份已保存到本机「我的卡片」。", center = true)
+                Title(CardText.get(R.string.card_manage_remembered), center = true)
+                Sub(CardText.get(R.string.card_manage_identity_saved), center = true)
             }
             KeycardSetupStage.STOPPED -> {
                 HeroBadge(IconKind.WARNING, HintKind.DANGER)
-                Title("本次操作已停止", center = true)
+                Title(CardText.get(R.string.card_manage_stopped), center = true)
             }
         }
         view.notice?.let { HintCard(it, kind = HintKind.DANGER) }

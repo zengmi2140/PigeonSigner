@@ -74,6 +74,7 @@ private fun checkDefaultAccountQr(data: AccountExportView, expectedType: String)
 }
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     val permittedSignetLiterals = mapOf(
         "session/SessionCardRegistry.kt" to listOf("if (summary.network == AppNetwork.SIGNET)"),
         "session/SessionTransactions.kt" to listOf("scannedNetwork == AppNetwork.SIGNET", "activeNetwork == AppNetwork.SIGNET"),

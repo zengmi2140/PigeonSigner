@@ -61,6 +61,7 @@ private fun p2wpkhAccountFromWordsFile(file: File): PublicWalletAccount = CardIn
 }
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     val (cardRegistry, cardBinding) = signingTestRegistry()
 

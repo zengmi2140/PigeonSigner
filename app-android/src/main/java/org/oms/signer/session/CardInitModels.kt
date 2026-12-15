@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText
+
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
@@ -109,57 +112,58 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 }
 
 internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
-    CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请退出后重试。"
-    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与本次生成的不一致。本轮输入已清空。请对照纸质备份查看原词，或重新输入。"
-    CardInitProblem.INVALID_CHECKSUM -> "助记词校验未通过。请对照纸质备份检查词和顺序，点按单词即可修改。"
-    CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
-    CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
-    CardInitProblem.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
-    CardInitProblem.PASSPHRASE_MISMATCH -> "两次输入的密码短语不一致，已清除。请重新输入两次。"
-    CardInitProblem.INVALID_PIN -> if (model == CardModel.KEYCARD4) "PIN 必须是 6 位数字，请重新输入。"
-        else "PIN 必须是 4 到 16 位数字，请重新输入。"
-    CardInitProblem.PIN_MISMATCH -> "两次输入的新 PIN 不一致，已清除。请重新设置。"
-    CardInitProblem.WRONG_PIN -> if (notice.detail >= 0) "卡片拒绝了这个 PIN，没有自动重试。剩余 ${notice.detail} 次机会；次数用完卡片会锁定。"
-        else "卡片拒绝了这个 PIN，没有自动重试。"
-    CardInitProblem.PIN_BLOCKED -> "卡片报告 PIN 已锁定。请停止尝试；本应用不提供解锁。"
+    CardInitProblem.RANDOM_UNAVAILABLE -> CardText.get(R.string.card_init_random_unavailable)
+    CardInitProblem.BACKUP_MISMATCH -> CardText.get(R.string.card_init_backup_mismatch)
+    CardInitProblem.INVALID_CHECKSUM -> CardText.get(R.string.card_init_invalid_checksum)
+    CardInitProblem.INVALID_WORD -> CardText.get(R.string.card_init_invalid_word)
+    CardInitProblem.INVALID_CODEPOINT -> CardText.get(R.string.card_init_invalid_codepoint)
+    CardInitProblem.INVALID_PASSPHRASE -> CardText.get(R.string.card_init_invalid_passphrase)
+    CardInitProblem.PASSPHRASE_MISMATCH -> CardText.get(R.string.card_init_passphrase_mismatch)
+    CardInitProblem.INVALID_PIN -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_init_invalid_keycard_pin)
+        else CardText.get(R.string.card_init_invalid_pin)
+    CardInitProblem.PIN_MISMATCH -> CardText.get(R.string.card_init_pin_mismatch)
+    CardInitProblem.WRONG_PIN -> if (notice.detail >= 0)
+        CardText.quantity(R.plurals.card_init_pin_attempts, notice.detail, notice.detail)
+        else CardText.get(R.string.card_init_pin_rejected)
+    CardInitProblem.PIN_BLOCKED -> CardText.get(R.string.card_init_pin_blocked)
     CardInitProblem.CARD_STATE_CHANGED -> if (model == CardModel.KEYCARD4)
-        "卡片状态与预期不符：可能尚未设置 PIN，或已有钱包。本次没有发送 PIN 或助记词。"
-        else "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
-    CardInitProblem.CHANNEL_LOST -> if (model == CardModel.KEYCARD4) "卡片连接中断。请重新贴同一张卡继续；会先核对卡片身份信息。"
-        else "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份信息。"
-    CardInitProblem.ALREADY_SEEDED -> if (model == CardModel.KEYCARD4) "卡片已有钱包，拒绝写入，也不会覆盖。"
-        else "卡片已有种子，拒绝写入。"
-    CardInitProblem.PARTIAL_SETUP -> "SETUP 结果不明且卡片仍显示未设置，已停止。不会重发 SETUP，也不会轮试 PIN；请用外部工具诊断这张卡。"
-    CardInitProblem.READBACK_MISMATCH -> "卡片读回的账户与备份派生的不一致。请不要使用这张卡。"
-    CardInitProblem.IDENTITY_FAILED -> "卡片身份核验失败，没有写入种子，通道已关闭。"
-    CardInitProblem.WALLET_NOT_WRITTEN -> "只读核对显示卡片仍没有钱包。本次没有重发助记词；如需继续，请重新开始流程。"
-    CardInitProblem.APPLET_UNAVAILABLE -> if (model == CardModel.KEYCARD4) "没有检测到兼容的 Keycard Applet，没有发送 PIN。"
-        else "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
+        CardText.get(R.string.card_init_keycard_state_changed)
+        else CardText.get(R.string.card_init_state_changed)
+    CardInitProblem.CHANNEL_LOST -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_init_retry_keycard)
+        else CardText.get(R.string.card_init_retry_satochip)
+    CardInitProblem.ALREADY_SEEDED -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_init_keycard_seeded)
+        else CardText.get(R.string.card_init_already_seeded)
+    CardInitProblem.PARTIAL_SETUP -> CardText.get(R.string.card_init_partial_setup)
+    CardInitProblem.READBACK_MISMATCH -> CardText.get(R.string.card_init_readback_mismatch)
+    CardInitProblem.IDENTITY_FAILED -> CardText.get(R.string.card_init_identity_failed)
+    CardInitProblem.WALLET_NOT_WRITTEN -> CardText.get(R.string.card_init_wallet_not_written)
+    CardInitProblem.APPLET_UNAVAILABLE -> if (model == CardModel.KEYCARD4) CardText.get(R.string.card_init_missing_keycard)
+        else CardText.get(R.string.card_init_missing_satochip)
     CardInitProblem.UNSUPPORTED_VERSION -> if (model == CardModel.KEYCARD4)
-        "卡片 Applet 版本或安全通道不受支持（需要 Keycard Applet 4.0 或 4.0.1），没有发送 PIN。"
-        else "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
-    CardInitProblem.VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
-    CardInitProblem.NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
-    CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
-    CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"
-    CardInitProblem.RISK_DECLINED -> "没有确认风险提示，没有写入种子。"
-    CardInitProblem.SETUP_RESULT_UNKNOWN -> "卡片设置命令已发送，结果未知，卡片可能已被修改。请停止操作并使用外部工具诊断；没有发送种子。"
-    CardInitProblem.INTERNAL -> "当前操作未成功。请退出后重新开始。"
+        CardText.get(R.string.card_init_unsupported_keycard)
+        else CardText.get(R.string.card_init_unsupported_satochip)
+    CardInitProblem.VERSION_MISMATCH -> CardText.get(R.string.card_init_version_mismatch)
+    CardInitProblem.NFC_DISABLED -> CardText.get(R.string.card_init_nfc_disabled)
+    CardInitProblem.TWO_FACTOR -> CardText.get(R.string.card_init_two_factor)
+    CardInitProblem.SECURITY_FAILURE -> CardText.get(R.string.card_init_security_failure)
+    CardInitProblem.RISK_DECLINED -> CardText.get(R.string.card_init_risk_declined)
+    CardInitProblem.SETUP_RESULT_UNKNOWN -> CardText.get(R.string.card_init_setup_unknown)
+    CardInitProblem.INTERNAL -> CardText.get(R.string.card_init_internal_error)
 }
 
 internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (outcome) {
     CardInitOutcome.SEED_NOT_SENT -> if (model == CardModel.KEYCARD4)
-        "可以确认本流程没有向卡片写入钱包；卡片上已执行的命令不会撤销。"
-        else "可以确认本流程没有向卡片写入种子。卡片可能已停在“已设置、未写种子”状态，继续时需要本次设置的 PIN。"
+        CardText.get(R.string.card_init_keycard_not_sent)
+        else CardText.get(R.string.card_init_seed_not_sent)
     CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP -> if (model == CardModel.KEYCARD4)
-        "助记词已经发送一次，但没有完成读回或读回不符。必须保留助记词备份；请贴卡只读核对账户，不要重写。"
-        else "种子写入命令已经发出，但没有完成读回，结果未知。必须保留助记词备份；重新打开后卡片若显示已有种子，请用卡片模式导出账户与备份核对。"
-    CardInitOutcome.READBACK_MATCHED -> "卡片读回的账户与备份派生的一致。"
-    null -> "还没有与卡片通信。"
+        CardText.get(R.string.card_init_keycard_write_unknown)
+        else CardText.get(R.string.card_init_seed_write_unknown)
+    CardInitOutcome.READBACK_MATCHED -> CardText.get(R.string.card_init_readback_matched)
+    null -> CardText.get(R.string.card_init_not_started)
 }
 
 /** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
-internal const val CARD_INIT_CANCEL_NOTE = "取消或退出只停止手机上的当前流程，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"
+internal val CARD_INIT_CANCEL_NOTE: String get() = CardText.get(R.string.card_init_cancel_note)
 internal enum class CardSetupRecoveryStep { RESTART_SEED, CHECK_SEED, UNKNOWN_SEED, KEYCARD_IDENTITY, UNKNOWN_SETUP }
 
 /** Only public data needed to reopen an interrupted hardware-card operation. */

@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -420,7 +422,7 @@ internal fun SessionController.cancelCardResetImpl() {
     handle.cancel()
     update { it.copy(busy = true, cardReset = CardResetView(stage = CardResetStage.STOPPED,
         outcome = org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN,
-        notice = "正在停止操作，请等待卡片连接关闭。")) }
+        notice = CardText.get(R.string.card_access_stopping))) }
     scope.launch {
         try {
             val outcome = operations.withLock { withContext(Dispatchers.Default) { handle.outcome() } }

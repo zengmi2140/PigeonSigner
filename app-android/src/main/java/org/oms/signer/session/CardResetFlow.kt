@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardResetException
@@ -149,11 +152,11 @@ class CardResetFlow internal constructor(
                             SatochipResetTargetCheck.ALREADY_BLANK -> Unit
                             SatochipResetTargetCheck.MISMATCH -> {
                                 channel.close()
-                                throw SatochipTargetCheckException("这张卡片不是「${target.displayName}」，已拒绝重置；请贴回目标卡片。")
+                                throw SatochipTargetCheckException(CardText.get(R.string.card_manage_wrong_reset_card, target.displayName))
                             }
                             SatochipResetTargetCheck.FAILED -> {
                                 channel.close()
-                                throw SatochipTargetCheckException("无法核验目标卡片身份，已拒绝重置；请确认贴回「${target.displayName}」后重试。")
+                                throw SatochipTargetCheckException(CardText.get(R.string.card_manage_wrong_reset_identity, target.displayName))
                             }
                         }
                     }
@@ -192,7 +195,7 @@ class CardResetFlow internal constructor(
             inFlight = false
             val outcome = session?.cancel() ?: view.outcome
             publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
-                notice = "未能可靠确认卡片已移开，本次操作已停止。请移开卡片后退出；不会自动重发。"))
+                notice = CardText.get(R.string.card_manage_unconfirmed_identity)))
         }
     }
 
@@ -205,7 +208,7 @@ class CardResetFlow internal constructor(
         activeChannel = null
         val outcome = session?.cancel() ?: view.outcome
         publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
-            notice = "NFC 等待或连接已停止。请移开卡片并退出，不会自动继续重置。"))
+            notice = CardText.get(R.string.card_manage_nfc_stopped)))
     }
 
     /** Revocation is separate from destruction so it can interrupt a blocked native call. */
@@ -248,17 +251,17 @@ class CardResetFlow internal constructor(
                 session = runCatching { create() }.getOrNull()
                 if (session == null) {
                     publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, tapToken = taps,
-                        backupConfirmed = false, notice = "无法重新准备重置。请返回卡片工具。"))
+                        backupConfirmed = false, notice = CardText.get(R.string.card_manage_reset_unavailable)))
                     return
                 }
                 publish(CardResetView(model = view.model, targetLabel = view.targetLabel,
-                    tapToken = taps, notice = "重置授权已撤销。请重新贴卡识别并确认。"))
+                    tapToken = taps, notice = CardText.get(R.string.card_manage_reset_revoked)))
             }
             CardResetOutcome.VERIFIED_BLANK -> publish(view.copy(stage = CardResetStage.RESULT,
                 outcome = outcome, waitingForTap = false, tapToken = taps))
             else -> publish(view.copy(stage = CardResetStage.VERIFY, outcome = outcome,
                 waitingForTap = false, tapToken = taps, backupConfirmed = false, removed = true,
-                notice = "重置已停止。请贴回原卡只读检查结果。"))
+                notice = CardText.get(R.string.card_manage_reset_stopped)))
         }
     }
 
@@ -320,7 +323,7 @@ class CardResetFlow internal constructor(
         publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), model = resolved ?: view.model,
             totalSteps = progress.totalSteps.toInt(), outcome = progress.outcome,
             alreadyBlank = progress.step == CardResetStep.ALREADY_BLANK,
-            notice = if (progress.step == CardResetStep.NOT_BLANK) "卡片仍已设置，尚未核实重置卡片。可再次只读检查，或结束后重新识别；不会自动续擦。" else null))
+            notice = if (progress.step == CardResetStep.NOT_BLANK) CardText.get(R.string.card_manage_still_configured) else null))
     }
 
     private fun ready(): Boolean {
@@ -331,23 +334,23 @@ class CardResetFlow internal constructor(
 }
 
 internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
-    is PendingResetUnavailable -> "无法保存待核查记录，或已有记录尚未核查。本次没有发送重置命令。"
-    is CardResetException.TargetUnavailable -> "卡片没有可用的固定标签标识，无法在本机重置卡片。没有发送重置命令。"
-    is CardResetException.TargetChanged -> "卡片标签标识已变化，本次操作已停止；没有向这个标签发送重置命令。请勿换卡。"
-    is CardResetException.AppletUnavailable -> "未找到兼容的 Satochip Applet。"
-    is CardResetException.UnsupportedVersion -> "此卡版本或配置不受支持，未开始重置。"
-    is CardResetException.VersionMismatch -> "卡片版本与所选版本不符，未开始重置。"
-    is CardResetException.NfcDisabled -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
-    is CardResetException.TwoFactorEnabled -> "此卡开启了 2FA，当前重置卡片功能不支持。"
-    is CardResetException.InvalidResponse -> "卡片响应或重置计数不符合预期，本次操作已停止；不会自动重发。"
-    is CardResetException.ChannelFailed -> "卡片连接中断或超时，操作结果可能未知；请先检查卡片状态，不要重复擦卡。"
-    else -> "本次操作未成功，已停止。请检查卡片状态或退出。"
+    is PendingResetUnavailable -> CardText.get(R.string.card_manage_pending_save_failed)
+    is CardResetException.TargetUnavailable -> CardText.get(R.string.card_manage_no_tag_id)
+    is CardResetException.TargetChanged -> CardText.get(R.string.card_manage_tag_changed)
+    is CardResetException.AppletUnavailable -> CardText.get(R.string.card_manage_no_satochip)
+    is CardResetException.UnsupportedVersion -> CardText.get(R.string.card_manage_unsupported_config)
+    is CardResetException.VersionMismatch -> CardText.get(R.string.card_manage_version_mismatch)
+    is CardResetException.NfcDisabled -> CardText.get(R.string.card_manage_nfc_disabled)
+    is CardResetException.TwoFactorEnabled -> CardText.get(R.string.card_manage_two_factor)
+    is CardResetException.InvalidResponse -> CardText.get(R.string.card_manage_invalid_response)
+    is CardResetException.ChannelFailed -> CardText.get(R.string.card_manage_connection_lost)
+    else -> CardText.get(R.string.card_manage_operation_failed)
 }
 
 internal fun cardResetOutcomeMessage(outcome: CardResetOutcome): String = when (outcome) {
-    CardResetOutcome.NOT_SENT -> "本次没有发送重置命令。"
-    CardResetOutcome.COUNTDOWN_STARTED -> "已开始卡内重置计数，结束不会撤销已执行的操作。请保留备份并检查卡片状态。"
-    CardResetOutcome.RESET_REPORTED -> "卡片报告重置完成，但后续只读核实尚未完成。请保留备份并检查卡片状态。"
-    CardResetOutcome.VERIFIED_BLANK -> "已读到未设置状态。"
-    CardResetOutcome.RESULT_UNKNOWN -> "卡片可能已经被修改，重置结果未知。请保留备份并检查卡片。"
+    CardResetOutcome.NOT_SENT -> CardText.get(R.string.card_manage_reset_not_sent)
+    CardResetOutcome.COUNTDOWN_STARTED -> CardText.get(R.string.card_manage_countdown_started)
+    CardResetOutcome.RESET_REPORTED -> CardText.get(R.string.card_manage_reset_reported)
+    CardResetOutcome.VERIFIED_BLANK -> CardText.get(R.string.card_manage_verified_blank)
+    CardResetOutcome.RESULT_UNKNOWN -> CardText.get(R.string.card_manage_reset_unknown)
 }

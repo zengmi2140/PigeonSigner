@@ -6,6 +6,7 @@ import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.bindings.SessionException
 
 fun main() {
+    org.oms.signer.i18n.installCardLanguage()
     val matrix = listOf(
         SessionException.CardAppletUnavailable() to HostError.CARD_APPLET_UNAVAILABLE,
         SessionException.CardUninitialized() to HostError.CARD_UNINITIALIZED,
@@ -80,5 +81,26 @@ fun main() {
 
     check(hostErrorFor(SessionException.InvalidPassphrase(), cardContext = false) == HostError.INVALID_PASSPHRASE)
     check(hostErrorMessage(HostError.INVALID_PASSPHRASE, CardModel.SATOCHIP_V0_12).contains("密码短语"))
+    org.oms.signer.i18n.installCardLanguage(english = true)
+    try {
+        for (error in HostError.entries) {
+            check(hostErrorTitle(error).isNotBlank()) { error.name }
+            for (model in listOf(CardModel.KEYCARD4, CardModel.SATOCHIP_V0_16)) {
+                val message = hostErrorMessage(error, model)
+                check(message.isNotBlank() && !Regex("[\u4e00-\u9fff]").containsMatchIn(message)) { error.name }
+            }
+        }
+        val locked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
+        check("12-digit PUK" in locked && "cannot be unlocked from that entry" in locked)
+        val otherLocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.SATOCHIP_V0_16)
+        check("does not support PUK unlock" in otherLocked && "Reset card" in otherLocked)
+        val unknown = hostErrorMessage(HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN, CardModel.KEYCARD4)
+        check("state is unknown" in unknown && "read-only" in unknown && "one verification" in unknown)
+        check(cardErrorAction(HostError.CARD_PIN_BLOCKED)?.label == "Stop trying and exit")
+        check(cardSigningPrompt(resume = true, sessionPin = true).contains("No PIN"))
+        check(cardNfcMessage(NfcReaderStatus.UNSUPPORTED_TAG).contains("connection was closed"))
+    } finally {
+        org.oms.signer.i18n.installCardLanguage()
+    }
     println("PASS: card error matrix, safe action policy, NFC availability and seed error copy")
 }

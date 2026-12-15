@@ -891,6 +891,7 @@ private fun checkLegacyCardSlots() {
 }
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     checkLegacyCardSlots()
     val file = MemoryRegistryFile()
     val mac = TestCardIdentityCrypto()

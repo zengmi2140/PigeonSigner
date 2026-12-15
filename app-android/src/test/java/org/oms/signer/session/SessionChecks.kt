@@ -12,6 +12,7 @@ import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.handleSessionBackPress
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     check(!sessionContentReady(false, HostPage.HOME, false, false))
     check(!sessionContentReady(true, HostPage.HOME, true, true))
     check(sessionContentReady(true, HostPage.CARD_FIRST_TAP, true, true))

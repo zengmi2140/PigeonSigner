@@ -1,5 +1,6 @@
 package org.oms.signer
 
+import org.oms.signer.i18n.CardText
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.Context
@@ -310,10 +311,10 @@ internal class SessionHandoff(
                 val keyHex = data.readString()?.takeIf { it.length == 66 } ?: return false
                 if (data.dataAvail() != 0) return false
                 val lookup = if (!canUseCardStorage() || cardAccessLocked || query == null) {
-                    AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+                    AssociatedWalletsLookup.Unavailable(CardText.get(R.string.common_unlock_linked))
                 } else {
                     runCatching { query(WalletSignerBinding(keyHex, model)) }
-                        .getOrElse { AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。") }
+                        .getOrElse { AssociatedWalletsLookup.Unavailable(CardText.get(R.string.common_check_linked)) }
                 }
                 reply.writeAssociatedWallets(lookup)
                 true
@@ -561,12 +562,12 @@ internal fun queryAssociatedWalletsFromParent(parent: IBinder, binding: WalletSi
         data.writeInt(cardModelCode(binding.cardModel))
         data.writeString(binding.cardIdentityPublicKeyHex.lowercase())
         if (!parent.transact(CARD_ASSOCIATED_WALLETS, data, reply, 0)) {
-            AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+            AssociatedWalletsLookup.Unavailable(CardText.get(R.string.common_check_linked))
         } else {
             reply.readAssociatedWallets()
         }
     } catch (_: Exception) {
-        AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+        AssociatedWalletsLookup.Unavailable(CardText.get(R.string.common_check_linked))
     } finally {
         data.recycle()
         reply.recycle()
@@ -623,7 +624,7 @@ private fun Parcel.readAssociatedWallets(): AssociatedWalletsLookup {
         }
         AssociatedWalletsLookup.Ready(items)
     } else {
-        AssociatedWalletsLookup.Unavailable(readString() ?: "无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+        AssociatedWalletsLookup.Unavailable(readString() ?: CardText.get(R.string.common_unlock_linked))
     }
 }
 

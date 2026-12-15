@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.session.cardPinWarning
+import org.oms.signer.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,8 +71,8 @@ import org.oms.signer.session.satochipIdentityMessage
     onCancel: () -> Unit,
     onDisposeCancel: () -> Unit = onCancel,
     submitEnabled: Boolean = true,
-    title: String = "输入卡片 PIN",
-    submitLabel: String = "确认并贴卡",
+    title: String = CardText.get(R.string.card_access_enter_card_pin),
+    submitLabel: String = CardText.get(R.string.card_access_confirm_tap),
     customRange: IntRange? = null,
     credentialLabel: String = "PIN",
     fixedSlots: Int? = null,
@@ -104,7 +107,7 @@ import org.oms.signer.session.satochipIdentityMessage
     }
     if (submitted) {
         Page(centerBody = true, head = head, foot = {
-            Quiet("取消") {
+            Quiet(CardText.get(R.string.common_cancel)) {
                 input.close()
                 length = 0
                 onCancel()
@@ -123,7 +126,7 @@ import org.oms.signer.session.satochipIdentityMessage
                 Canvas(
                     Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp)
                         .height(if (dotRows.size == 1) 16.dp else 30.dp)
-                        .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
+                        .semantics { contentDescription = CardText.get(R.string.card_access_length, credentialLabel, length) },
                 ) {
                     val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
                     val gap = (if (largeDots) 14.dp else 10.dp).toPx()
@@ -151,19 +154,19 @@ import org.oms.signer.session.satochipIdentityMessage
                 for (first in 1..7 step 3) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (digit in first until first + 3) {
-                            KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled, pinStyle = true) {
+                            KeyboardKey(Modifier.weight(1f), digit.toString(), CardText.get(R.string.card_access_digit, digit), digitsEnabled, pinStyle = true) {
                                 addDigit(digit)
                             }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true, pinStyle = true) {
+                    KeyboardKey(Modifier.weight(1f), CardText.get(R.string.common_clear), CardText.get(R.string.card_access_clear_credential, credentialLabel), editingEnabled, function = true, pinStyle = true) {
                         input.clear()
                         length = input.length
                     }
-                    KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled, pinStyle = true) { addDigit(0) }
-                    KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true, pinStyle = true) {
+                    KeyboardKey(Modifier.weight(1f), "0", CardText.get(R.string.card_access_digit_zero), digitsEnabled, pinStyle = true) { addDigit(0) }
+                    KeyboardKey(Modifier.weight(1f), "⌫", CardText.get(R.string.card_access_delete_digit, credentialLabel), editingEnabled, function = true, pinStyle = true) {
                         input.backspace()
                         length = input.length
                     }
@@ -182,18 +185,18 @@ import org.oms.signer.session.satochipIdentityMessage
     ) {
         if (targetCard != null) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                StatusBadge("目标卡片：$targetCard", color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
+                StatusBadge(CardText.get(R.string.card_access_target, targetCard), color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
             }
             CardActionTitle(title, center = true)
             val lengths = input.lengths
             val lengthHint = if (lengths.first == lengths.last) "${lengths.first}" else "${lengths.first}–${lengths.last}"
-            CardInstruction("输入 $lengthHint 位数字，贴卡核对同卡后验证", center = true)
+            CardInstruction(CardText.get(R.string.card_access_pin_hint, lengthHint), center = true)
             val dotRows = pinDotRows(length, fixedSlots)
             val largeDots = dotRows.size == 1 && dotRows.single() <= 6
             Canvas(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)
                     .height(if (dotRows.size == 1) 16.dp else 30.dp)
-                    .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
+                    .semantics { contentDescription = CardText.get(R.string.card_access_length, credentialLabel, length) },
             ) {
                 val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
                 val gap = (if (largeDots) 14.dp else 10.dp).toPx()
@@ -225,8 +228,8 @@ internal fun pinDotRows(length: Int, fixedSlots: Int? = null): List<Int> {
 /** Placement animation never changes the actual NFC state. */
 @Composable internal fun ColumnScope.TapWaiting(
     message: String,
-    title: String = "贴卡",
-    instruction: String = "把卡片贴在手机背面感应区，完成前请勿移开。",
+    title: String = CardText.get(R.string.card_access_tap),
+    instruction: String = CardText.get(R.string.card_access_hold),
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
@@ -242,7 +245,7 @@ internal fun pinDotRows(length: Int, fixedSlots: Int? = null): List<Int> {
     }
 }
 
-private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网"
+private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) CardText.get(R.string.account_network_bitcoin) else CardText.get(R.string.common_signet)
 
 @Composable internal fun KeycardIdentityScreen(
     state: HostState,
@@ -257,48 +260,48 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             blankGuide.model == CardModel.KEYCARD4 -> {
                 val kc = blankGuide.keycardState
                 when {
-                    blankGuide.keycardPendingReset -> "存在上次重置卡片的待核查记录，请先贴卡只读核查。"
-                    kc == null || !kc.hasIdentity -> "尚未写入卡片身份，需依次完成身份写入、PIN／PUK 与钱包设置。"
-                    !kc.pinSet -> "已具备卡片身份，尚未设置 PIN／PUK 与钱包。"
-                    else -> "已设置 PIN，尚未创建或导入钱包。"
+                    blankGuide.keycardPendingReset -> CardText.get(R.string.card_access_reset_pending)
+                    kc == null || !kc.hasIdentity -> CardText.get(R.string.card_access_needs_identity)
+                    !kc.pinSet -> CardText.get(R.string.card_access_needs_credentials)
+                    else -> CardText.get(R.string.card_access_needs_wallet)
                 }
             }
             blankGuide.satochipState == org.oms.signer.bindings.CardInitCardState.NEEDS_SEED ->
-                "已设置 PIN，尚未写入钱包助记词。"
-            else -> "尚未设置 PIN 与钱包助记词。"
+                CardText.get(R.string.card_access_needs_phrase)
+            else -> CardText.get(R.string.card_access_needs_pin)
         }
         val canInitialize = state.accountSelection?.fixedAccount == null &&
             !session.hasImportedEnrollmentPolicy()
         Page(foot = {
             if (canInitialize) {
                 Primary(
-                    if (blankGuide.keycardPendingReset) "前往贴卡只读核查" else "开始初始化",
+                    if (blankGuide.keycardPendingReset) CardText.get(R.string.card_access_check_read_only) else CardText.get(R.string.card_access_initialize),
                     enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 ) { session.startInitFromBlankCard(words) }
             }
-            Ghost(if (canInitialize) "取消" else "返回", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+            Ghost(if (canInitialize) CardText.get(R.string.common_cancel) else CardText.get(R.string.common_back), enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             val partiallyInitialized = blankGuide.keycardState?.hasIdentity == true ||
                 blankGuide.satochipState == org.oms.signer.bindings.CardInitCardState.NEEDS_SEED
-            Title(if (partiallyInitialized) "这张卡片尚未完成初始化" else "发现未初始化新卡", center = true)
+            Title(if (partiallyInitialized) CardText.get(R.string.card_access_incomplete) else CardText.get(R.string.card_access_blank_found), center = true)
             Sub(when {
-                !canInitialize -> "这张 $familyName 卡还没有钱包。请返回，从添加钱包或卡片工具初始化。"
-                state.enrollingWallet -> "检测到这是一张尚未初始化的 $familyName 新卡，是否立即初始化并创建钱包？"
-                else -> "检测到这是一张尚未初始化的 $familyName 新卡，是否立即开始初始化？"
+                !canInitialize -> CardText.get(R.string.card_access_wallet_missing, familyName)
+                state.enrollingWallet -> CardText.get(R.string.card_access_create_now, familyName)
+                else -> CardText.get(R.string.card_access_initialize_now, familyName)
             })
             CardIdentityStatusCard(
                 cardSessionLabel(blankGuide.model),
-                rows = listOf(Triple("当前状态", when {
-                    blankGuide.keycardPendingReset -> "待核查"
-                    partiallyInitialized -> "待完成初始化"
-                    else -> "空白新卡"
+                rows = listOf(Triple(CardText.get(R.string.card_access_status), when {
+                    blankGuide.keycardPendingReset -> CardText.get(R.string.card_access_pending)
+                    partiallyInitialized -> CardText.get(R.string.card_access_partial)
+                    else -> CardText.get(R.string.card_access_blank)
                 }, if (blankGuide.keycardPendingReset) HintKind.WARNING else null)),
             )
             Sub(stageSummary, center = true)
             if (blankGuide.keycardPendingReset) {
-                HintCard("上次重置卡片的结果未知，继续使用前须先贴同一张卡只读核查。", kind = HintKind.DANGER)
+                HintCard(CardText.get(R.string.card_access_reset_unknown), kind = HintKind.DANGER)
             } else {
-                Tiny("本次只做了只读识别，未发送 PIN，也未修改卡片。", center = true)
+                Tiny(CardText.get(R.string.card_access_read_only), center = true)
             }
         }
         return
@@ -308,18 +311,18 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         (selectedFamily == null || state.enrollingWallet)
     if (state.cardSession.probeFailed && !state.cardSession.waitingForTap) {
         Page(foot = {
-            Primary("重新贴卡", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+            Primary(CardText.get(R.string.common_tap_again), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::retryCardProbeTap)
             if (canChooseVersion) {
-                Quiet("手动选择卡片型号", enabled = !state.busy, onClick = session::showCardVersionFallback)
+                Quiet(CardText.get(R.string.common_manual_select), enabled = !state.busy, onClick = session::showCardVersionFallback)
             }
-            Ghost(if (selectedFamily == null) "取消" else "返回选择卡型", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+            Ghost(if (selectedFamily == null) CardText.get(R.string.common_cancel) else CardText.get(R.string.card_access_back_family), enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
-            Title("未能自动识别卡片", center = true)
-            Sub(state.cardSession.message ?: "未检测到受支持的 Satochip 或 Keycard 应用，请将卡片贴稳后重试。", center = true)
+            Title(CardText.get(R.string.card_access_auto_failed), center = true)
+            Sub(state.cardSession.message ?: CardText.get(R.string.card_access_no_supported), center = true)
             if (canChooseVersion) {
-                Tiny("仍无法识别时，可手动选择卡片型号。", center = true)
+                Tiny(CardText.get(R.string.card_access_manual_hint), center = true)
             }
         }
         return
@@ -338,32 +341,32 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     val wizard = !verifyOnly
     Page(centerBody = state.cardSession.waitingForTap, head = if (wizard && !state.savedProfile) ({ CardTapStepProgress(1) }) else null, foot = {
         if (verifyOnly && !state.cardSession.waitingForTap) {
-            Primary("完成", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+            Primary(CardText.get(R.string.common_done), enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         } else {
             if (canConfirm) {
-                Primary("选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                Primary(CardText.get(R.string.card_access_choose_account), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::confirmCardIdentity)
             }
             if (!verifyOnly && state.cardSession.canAcceptRisk) {
-                Primary("确认继续", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                Primary(CardText.get(R.string.card_access_confirm_continue), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::acceptUnknownCardRisk)
             }
             if (satochip012Unregistered) {
-                Primary("继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                Primary(CardText.get(R.string.card_access_continue_pin), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::acceptUnregisteredSatochip012Fallback)
             }
-            Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk || satochip012Unregistered)) "取消" else "返回",
+            Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk || satochip012Unregistered)) CardText.get(R.string.common_cancel) else CardText.get(R.string.common_back),
                 onClick = session::cancelCardIdentityFlow)
         }
     }) {
         if (state.cardSession.waitingForTap) {
-            val prompt = "把卡片贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。"
+            val prompt = CardText.get(R.string.card_access_hold_no_pin)
             TapWaiting(
                 message = "",
                 title = when (selectedFamily) {
-                CardFamily.SATOCHIP -> "贴卡识别 Satochip"
-                CardFamily.KEYCARD -> "贴卡识别 Keycard"
-                null -> if (wizard) "贴卡识别" else "贴卡核验"
+                CardFamily.SATOCHIP -> CardText.get(R.string.card_access_identify_satochip)
+                CardFamily.KEYCARD -> CardText.get(R.string.card_access_identify_keycard)
+                null -> if (wizard) CardText.get(R.string.common_tap) else CardText.get(R.string.card_access_tap_verify)
             },
                 instruction = prompt,
                 animate = state.foreground && !state.endConfirmation,
@@ -373,86 +376,86 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             val modelLabel = cardSessionLabel(model)
             if (verifyOnly) {
                 val techDetails = buildList {
-                    add("卡片型号：${org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel}")
-                    matchedRecord?.let { add("保存来源：${it.sourceLabel()}") }
+                    add(CardText.get(R.string.card_access_model, org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel))
+                    matchedRecord?.let { add(CardText.get(R.string.card_access_source, it.sourceLabel())) }
                     if (keycard) {
                         val certLabel = when (keycardStatus) {
-                            KeycardIdentityStatus.TEST_CERTIFICATE -> "测试证书"
-                            KeycardIdentityStatus.UNKNOWN_ISSUER -> "未知签发者（无内置出厂校验）"
-                            KeycardIdentityStatus.REGISTERED -> "已登记"
-                            else -> "未确认"
+                            KeycardIdentityStatus.TEST_CERTIFICATE -> CardText.get(R.string.card_access_test_certificate)
+                            KeycardIdentityStatus.UNKNOWN_ISSUER -> CardText.get(R.string.card_access_issuer_unverified)
+                            KeycardIdentityStatus.REGISTERED -> CardText.get(R.string.card_access_registered)
+                            else -> CardText.get(R.string.card_access_unconfirmed)
                         }
-                        add("证书状态：$certLabel")
+                        add(CardText.get(R.string.card_access_certificate, certLabel))
                     } else {
-                        add("证书状态：无出厂硬件证书链")
+                        add(CardText.get(R.string.card_access_certificate_absent))
                     }
                     state.cardSession.verifiedKey?.let { key ->
-                        add("卡片身份信息：\n${key.chunked(22).joinToString("\n")}")
+                        add(CardText.get(R.string.card_access_identity_value, key.chunked(22).joinToString("\n")))
                     }
                 }
                 if (registered) {
                     HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
-                    Title("已认出：${matchedRecord?.displayName ?: modelLabel}", center = true)
+                    Title(CardText.get(R.string.card_access_recognized, matchedRecord?.displayName ?: modelLabel), center = true)
                     matchedRecord?.let { record ->
                         Sub("${cardSessionLabel(record.model)} · ${record.sourceLabel()}", center = true)
                     }
                 } else {
                     HeroBadge(IconKind.ALERT_CIRCLE, HintKind.WARNING)
-                    Title("本机未记录的卡片", center = true)
-                    HintCard("这台手机还没有保存过这张卡片。", kind = HintKind.WARNING)
+                    Title(CardText.get(R.string.card_access_unrecorded), center = true)
+                    HintCard(CardText.get(R.string.card_access_unsaved), kind = HintKind.WARNING)
                 }
-                Disclosure("查看卡片身份信息", techDetails)
-                Tiny("只读核验：这一步不需要输入 PIN，也不会修改卡片。", center = true)
+                Disclosure(CardText.get(R.string.card_access_view_identity), techDetails)
+                Tiny(CardText.get(R.string.card_access_read_only_hint), center = true)
             } else {
                 if (unregisteredWalletCard) {
-                    Title("确认这是你的卡片", center = true)
-                    Sub("请确认这张 $modelLabel 是你本人准备的卡片。", center = true)
+                    Title(CardText.get(R.string.card_access_confirm_ownership), center = true)
+                    Sub(CardText.get(R.string.card_access_confirm_prepared, modelLabel), center = true)
                     val certificate = when {
-                        keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE -> "测试证书"
-                        keycard -> "未知签发者"
-                        else -> "无出厂硬件证书链"
+                        keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE -> CardText.get(R.string.card_access_test_certificate)
+                        keycard -> CardText.get(R.string.card_access_unknown_issuer)
+                        else -> CardText.get(R.string.card_access_no_chain)
                     }
                     val tone = if (satochip012Unregistered) HintKind.DANGER else HintKind.WARNING
                     val riskText = when {
                         satochip012Unregistered ->
-                            "Satochip 0.12 需先验证 PIN 才能读取卡片身份。首次 PIN 会在核验身份前发出，请确认环境安全。"
+                            CardText.get(R.string.card_access_pin_first)
                         keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE ->
-                            "此卡使用测试证书，且尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
-                        keycard -> "本应用不验证出厂证书，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
-                        else -> "$modelLabel 无出厂证书链，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。"
+                            CardText.get(R.string.card_access_test_warning)
+                        keycard -> CardText.get(R.string.card_access_factory_warning)
+                        else -> CardText.get(R.string.card_access_chain_warning, modelLabel)
                     }
                     HintCard(riskText, kind = tone)
                     val techDetails = buildList {
-                        add("卡片型号：${org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel}")
-                        add("证书状态：$certificate")
-                        add("我的卡片：未保存")
+                        add(CardText.get(R.string.card_access_model, org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel))
+                        add(CardText.get(R.string.card_access_certificate, certificate))
+                        add(CardText.get(R.string.card_access_not_saved))
                         state.cardSession.verifiedKey?.let { key ->
-                            add("卡片身份信息：\n${key.chunked(22).joinToString("\n")}")
+                            add(CardText.get(R.string.card_access_identity_value, key.chunked(22).joinToString("\n")))
                         } ?: if (satochip012Unregistered) {
-                            add("卡片身份信息：Satochip 0.12 需验证 PIN 后才可读取")
+                            add(CardText.get(R.string.card_access_identity_pin))
                         } else Unit
                     }
-                    Disclosure("查看卡片身份信息", techDetails)
+                    Disclosure(CardText.get(R.string.card_access_view_identity), techDetails)
                 } else if (canConfirm) {
                     CardIdentityStatusCard(
                         matchedRecord?.displayName ?: modelLabel,
                         subtitle = modelLabel.takeIf { matchedRecord != null },
                         rows = buildList {
-                            matchedRecord?.let { add(Triple("保存来源", it.sourceLabel(), null)) }
+                            matchedRecord?.let { add(Triple(CardText.get(R.string.card_access_source_label), it.sourceLabel(), null)) }
                             val publicKey = state.cardSession.verifiedKey ?: matchedRecord?.keyHex
                             publicKey?.let {
-                                add(Triple("卡片身份", it.take(12).chunked(4).joinToString(" ") + "…", null))
+                                add(Triple(CardText.get(R.string.card_access_identity_label), it.take(12).chunked(4).joinToString(" ") + "…", null))
                             }
-                            add(Triple("本机记录", "已保存到我的卡片", null))
+                            add(Triple(CardText.get(R.string.card_access_local_record), CardText.get(R.string.card_access_saved), null))
                         },
                     )
-                    Tiny("可先移开卡片，选好账户并输入 PIN 后再贴回同一张卡。", center = true)
+                    Tiny(CardText.get(R.string.card_access_remove_for_now), center = true)
                 } else {
-                    Title("本机未记录的卡片", center = true)
+                    Title(CardText.get(R.string.card_access_unrecorded), center = true)
                     Sub(state.cardSession.message ?: if (keycard) {
-                        keycardStatus?.let(::keycardIdentityMessage) ?: "本次未能读取到可验证的卡片身份。"
+                        keycardStatus?.let(::keycardIdentityMessage) ?: CardText.get(R.string.card_access_unverified_identity)
                     } else {
-                        satochipStatus?.let(::satochipIdentityMessage) ?: "本次未能读取到可验证的卡片身份。"
+                        satochipStatus?.let(::satochipIdentityMessage) ?: CardText.get(R.string.card_access_unverified_identity)
                     }, center = true)
                 }
             }
@@ -521,7 +524,7 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     val boundCardName = state.cardSession.matchedRecord?.displayName
     val targetCard = boundCardName ?: cardSessionLabel(model)
-    val holdCard = "请将「$targetCard」贴在手机背面感应区，完成前请勿移开。"
+    val holdCard = CardText.get(R.string.card_access_hold_target, targetCard)
     val tapMessage = if (!nfcReady) cardEntryMessage(nfcState.availability, model).orEmpty()
         else if (nfcState.status == NfcReaderStatus.IDLE || nfcState.status == NfcReaderStatus.SCANNING) ""
         else cardNfcMessage(nfcState.status)
@@ -530,27 +533,25 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     val signing = hasWallet && !accountChange
     if (!firstUse && state.cardSession.wrongCardRetry) {
         val cardLabel = boundCardName ?: cardSessionLabel(model)
-        val walletLabel = state.walletName?.takeIf { it.isNotBlank() } ?: "当前钱包"
+        val walletLabel = state.walletName?.takeIf { it.isNotBlank() } ?: CardText.get(R.string.card_access_current_wallet)
         Page(centerBody = true, foot = {
-            Primary("换卡重贴", enabled = !state.busy && nfcReady, onClick = session::retryWrongCardTap)
-            Ghost(if (state.transaction.signProgress != null) "返回" else "返回交易审核",
+            Primary(CardText.get(R.string.card_access_switch_card), enabled = !state.busy && nfcReady, onClick = session::retryWrongCardTap)
+            Ghost(if (state.transaction.signProgress != null) CardText.get(R.string.common_back) else CardText.get(R.string.card_access_back_review),
                 enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             BigMark(Mark.BAD)
-            CardActionTitle("这不是「$cardLabel」", center = true)
-            CardInstruction("刚才贴上的卡片与「$walletLabel」不匹配（未发送 PIN，已审核的交易保留）。", center = true)
+            CardActionTitle(CardText.get(R.string.card_access_wrong_card, cardLabel), center = true)
+            CardInstruction(CardText.get(R.string.card_access_wrong_wallet, walletLabel), center = true)
         }
         return
     }
     @Composable fun ColumnScope.Context() {
         state.cardSession.remainingPinTries?.let { rem ->
-            val warning = if (rem > 0) "PIN 不正确，还剩 $rem 次尝试机会（耗尽后卡片将锁定）"
-            else "PIN 不正确，卡片已拒绝本次请求（耗尽后卡片将锁定）"
-            HintCard(warning, kind = if (rem in 1..2) HintKind.WARNING else HintKind.DANGER)
+            HintCard(cardPinWarning(rem), kind = if (rem in 1..2) HintKind.WARNING else HintKind.DANGER)
         }
-        if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardSession.targetAccount}，需要重新贴卡。")
+        if (accountChange) Sub(CardText.get(R.string.card_access_change_account, networkName(state.homeNetwork), state.cardSession.targetAccount))
         else if (!signing && !firstUse && state.savedProfile && boundCardName != null) {
-            Sub("请贴近「$boundCardName」")
+            Sub(CardText.get(R.string.card_access_tap_named, boundCardName))
         }
         state.cardSession.message?.let { Sub(it) }
         if (!nfcReady) cardEntryMessage(nfcState.availability, model)?.let { Sub(it) }
@@ -558,19 +559,19 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     }
     if (!firstUse && hasWallet && state.cardSession.sessionPin) {
         if (state.cardSession.waitingForTap) {
-            Page(centerBody = true, foot = { Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
+            Page(centerBody = true, foot = { Quiet(CardText.get(R.string.common_cancel), enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
                 TapWaiting(
-                    message = if (nfcReady) "本次续签无需重输 PIN。" else tapMessage,
-                    title = if (state.busy) "正在核对卡片" else "贴回同一张卡",
+                    message = if (nfcReady) CardText.get(R.string.card_access_resume_pin) else tapMessage,
+                    title = if (state.busy) CardText.get(R.string.card_access_checking) else CardText.get(R.string.card_access_same_card),
                     instruction = holdCard,
                     animate = state.foreground && !state.endConfirmation)
             }
         } else {
             Page(centerBody = true, foot = {
-                Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
+                Primary(CardText.get(R.string.card_access_tap_continue), enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
             }) {
-                TapWaiting("", title = "贴回同一张卡", placement = CardTapPlacement.READY, instruction = holdCard)
-                Tiny("本次续签无需重输 PIN。", center = true)
+                TapWaiting("", title = CardText.get(R.string.card_access_same_card), placement = CardTapPlacement.READY, instruction = holdCard)
+                Tiny(CardText.get(R.string.card_access_resume_pin), center = true)
                 Context()
             }
         }
@@ -585,26 +586,26 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
             onDisposeCancel = session::cancelPendingCardPin,
             submitEnabled = nfcReady,
             targetCard = targetCard,
-            submitLabel = if (signing) "贴卡签名" else "确认并贴卡",
+            submitLabel = if (signing) CardText.get(R.string.card_access_tap_sign) else CardText.get(R.string.card_access_confirm_tap),
             head = if (firstUse && !state.savedProfile) ({ CardTapStepProgress(3) }) else null,
             notice = {
                 Context()
                 if (canReselectCardAccount(state, model, firstUse))
-                    Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
+                    Quiet(CardText.get(R.string.card_access_reselect), enabled = !state.busy, onClick = session::reselectCardAccount)
                 if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) {
                     HintCard(
-                        "Satochip 0.12 要先验证 PIN，才能核对卡片身份。请在私密环境使用自己的卡。",
+                        CardText.get(R.string.card_access_private_pin),
                         details = cardTrustDisclosure(model),
                         kind = HintKind.DANGER,
-                        detailsLabel = "为什么要先验证 PIN",
+                        detailsLabel = CardText.get(R.string.card_access_why_pin),
                     )
                 }
             },
             waiting = {
                 TapWaiting(
                     message = tapMessage,
-                    title = if (state.busy) "正在核对卡片" else "请将「$targetCard」贴在手机背面",
-                    instruction = "贴在手机背面感应区，完成前请勿移开。",
+                    title = if (state.busy) CardText.get(R.string.card_access_checking) else CardText.get(R.string.card_access_hold_named, targetCard),
+                    instruction = CardText.get(R.string.card_access_keep_hold),
                     animate = state.foreground && !state.endConfirmation)
             },
         )
@@ -619,52 +620,52 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     Page(foot = {
         Primary(
             when {
-                pendingMultisig -> "保存钱包并继续"
-                state.enrollingWallet -> "保存钱包"
-                else -> "进入临时钱包"
+                pendingMultisig -> CardText.get(R.string.account_wallet_save_policy_and_continue)
+                state.enrollingWallet -> CardText.get(R.string.account_wallet_save)
+                else -> CardText.get(R.string.card_access_enter_temporary)
             },
             enabled = !state.busy,
             onClick = session::confirmCardWalletFingerprint,
         )
         if (state.enrollingWallet) {
             Ghost(
-                "仅本次临时使用",
+                CardText.get(R.string.account_wallet_temporary_use),
                 enabled = !state.busy,
                 onClick = session::confirmTemporaryCardWallet,
             )
         }
-        Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+        Quiet(CardText.get(R.string.common_cancel), enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
         FingerprintBadgeCard(state.cardSession.fingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
         SubtleCard(spacing = 0.dp) {
-            KeyValue("网络", networkName(state.homeNetwork), mono = false)
+            KeyValue(CardText.get(R.string.account_network_label), networkName(state.homeNetwork), mono = false)
             if (pendingMultisig) {
                 Hairline()
-                KeyValue("地址类型", accountTypeName(AccountType.P2WSH), mono = false)
+                KeyValue(CardText.get(R.string.account_address_type_label), accountTypeName(AccountType.P2WSH), mono = false)
             }
             Hairline()
-            KeyValue("账户", "#${state.cardSession.targetAccount ?: 0u}", mono = false)
+            KeyValue(CardText.get(R.string.card_access_account), "#${state.cardSession.targetAccount ?: 0u}", mono = false)
             reference?.let {
                 Hairline()
-                KeyValue("派生路径", it.path)
+                KeyValue(CardText.get(R.string.account_derivation_path_label), it.path)
             }
         }
         reference?.let {
             SubtleCard(spacing = 8.dp) {
-                StackedMonoValue("账户 xpub", it.xpub)
+                StackedMonoValue(CardText.get(R.string.account_xpub_label), it.xpub)
                 if (showUnverifiedReceiveAddress) {
                     it.firstReceiveAddress?.let { address ->
                         Hairline()
-                        StackedMonoValue("收款地址 0", address)
+                        StackedMonoValue(CardText.get(R.string.account_receive_address_zero_label), address)
                     }
                 }
             }
         }
         if (pendingMultisig) {
-            Tiny("多签收款地址将在导入共同签名者配置后生成。", center = true)
+            Tiny(CardText.get(R.string.card_access_multisig_address), center = true)
         }
         if (!registered) {
-            Tiny("钱包归属尚未核验。请与观察钱包或备份核对。", center = true)
+            Tiny(CardText.get(R.string.card_access_ownership), center = true)
         }
         state.cardSession.message?.let { HintCard(it, kind = HintKind.DANGER) }
     }

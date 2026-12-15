@@ -240,11 +240,12 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     }
 }
 
-@Composable internal fun DangerPrimary(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+@Composable internal fun DangerPrimary(text: String, enabled: Boolean = true, description: String? = null, tag: String? = null, onClick: () -> Unit) {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description),
+        modifier = Modifier.actionModifier().heightIn(min = 48.dp).describe(description)
+            .then(if (tag == null) Modifier else Modifier.testTag(tag)),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -937,10 +938,12 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
     checked: Boolean,
     label: String,
     enabled: Boolean = true,
+    tag: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         Modifier
+            .then(if (tag == null) Modifier else Modifier.testTag(tag))
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(AppShape.Large)

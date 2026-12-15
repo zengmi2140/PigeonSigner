@@ -73,6 +73,7 @@ private fun identifyOnce(flow: KeycardManageFlow, host: ManageHost) {
 }
 
 fun main() {
+    org.oms.signer.i18n.installCardLanguage()
     val port = ManagePort()
     val host = ManageHost()
     var pending = false

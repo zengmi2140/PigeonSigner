@@ -1652,7 +1652,41 @@ private fun interruptedSeedRecovery(words: List<String>) {
     }
 }
 
+private fun checkBilingualInitCopy() {
+    for (english in listOf(false, true)) {
+        org.oms.signer.i18n.installCardLanguage(english)
+        for (problem in CardInitProblem.entries) {
+            for (model in CardModel.entries) {
+                for (detail in listOf(-1, 0, 1, 2, 3)) {
+                    val message = cardInitNoticeMessage(CardInitNotice(problem, detail), model)
+                    check(message.isNotBlank() && !message.contains("%1$"))
+                }
+            }
+        }
+        val single = cardInitNoticeMessage(CardInitNotice(CardInitProblem.WRONG_PIN, 1))
+        val multiple = cardInitNoticeMessage(CardInitNotice(CardInitProblem.WRONG_PIN, 2))
+        val unknown = cardInitNoticeMessage(CardInitNotice(CardInitProblem.WRONG_PIN, -1))
+        val keycardUnknown = cardInitOutcomeMessage(CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP, CardModel.KEYCARD4)
+        check((if (english) "read-only" else "只读") in keycardUnknown)
+        check((if (english) "Do not write again" else "不要重写") in keycardUnknown)
+        if (english) {
+            check(single.contains("1 attempt remaining"))
+            check(multiple.contains("2 attempts"))
+            check(unknown.contains("No automatic retry") && !unknown.contains("attempts remain"))
+            val unknownWrite = cardInitOutcomeMessage(CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)
+            check(unknownWrite.contains("backup", ignoreCase = true))
+        } else {
+            check(single.contains("剩余 1 次"))
+            check(multiple.contains("剩余 2 次"))
+            check(!unknown.contains("剩余"))
+        }
+    }
+    org.oms.signer.i18n.installCardLanguage(false)
+}
+
 fun main() {
+    org.oms.signer.i18n.installCardLanguage()
+    checkBilingualInitCopy()
     startupUseChecks()
     interruptedSeedRecovery(File("src/main/assets/bip39-english.txt").readLines())
     val modelPorts = FakePorts()

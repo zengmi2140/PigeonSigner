@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardCredentialAction
@@ -174,7 +177,7 @@ class CardPinManageFlow internal constructor(
                 CardPinManageView(
                     stage = CardPinManageStage.STOPPED,
                     registryDamaged = true,
-                    notice = "本机「我的卡片」清单读取失败或校验受损，无法安全核对卡片身份。请先前往「我的卡片」检查后再操作。",
+                    notice = CardText.get(R.string.card_manage_registry_error),
                 ),
             )
             return
@@ -190,7 +193,7 @@ class CardPinManageFlow internal constructor(
                 publish(
                     CardPinManageView(
                         stage = CardPinManageStage.STOPPED,
-                        notice = "该卡片已从本机「我的卡片」移除，请返回确认后再操作。",
+                        notice = CardText.get(R.string.card_manage_removed),
                     ),
                 )
                 return
@@ -269,7 +272,7 @@ class CardPinManageFlow internal constructor(
                     view.copy(
                         stage = CardPinManageStage.STOPPED,
                         waitingForTap = false,
-                        notice = "已取消未登记卡的首次 PIN 修改，未发送任何凭据。",
+                        notice = CardText.get(R.string.card_manage_unsaved_cancelled),
                     ),
                 )
             }
@@ -307,13 +310,13 @@ class CardPinManageFlow internal constructor(
             val current = port ?: return false
             val probe = view.probe
             if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "当前 PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_old_pin_length)))
                 return false
             }
             try {
                 current.stageOldPin(bytes)
             } catch (_: SessionException.InvalidPin) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "当前 PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_old_pin_length)))
                 return false
             } catch (failure: Exception) {
                 publish(
@@ -344,13 +347,13 @@ class CardPinManageFlow internal constructor(
             if (!ready() || view.stage != CardPinManageStage.ENTER_PUK) return false
             val current = port ?: return false
             if (bytes.size != 12) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "请输入完整的 12 位数字 PUK。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_complete_puk)))
                 return false
             }
             try {
                 current.stagePuk(bytes)
             } catch (_: SessionException.CardInvalidPuk) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "请输入完整的 12 位数字 PUK。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_complete_puk)))
                 return false
             } catch (failure: Exception) {
                 publish(
@@ -382,19 +385,19 @@ class CardPinManageFlow internal constructor(
             val current = port ?: return false
             val probe = view.probe
             if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "新 PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_invalid_new_pin)))
                 return false
             }
             try {
                 current.stageNewPin(bytes)
             } catch (_: SessionException.InvalidPin) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "新 PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_invalid_new_pin)))
                 return false
             } catch (_: SessionException.CardSamePin) {
                 publish(
                     view.copy(
                         pinRevision = view.pinRevision + 1,
-                        notice = "新 PIN 不能与当前 PIN 相同，请更换其他 PIN。",
+                        notice = CardText.get(R.string.card_manage_pin_weak),
                     ),
                 )
                 return false
@@ -402,7 +405,7 @@ class CardPinManageFlow internal constructor(
                 publish(
                     view.copy(
                         pinRevision = view.pinRevision + 1,
-                        notice = "新 PIN 不能与当前 12 位 PUK 的前 6 位相同，请更换其他 6 位数字。",
+                        notice = CardText.get(R.string.card_manage_pin_reuse),
                     ),
                 )
                 return false
@@ -442,7 +445,7 @@ class CardPinManageFlow internal constructor(
                         stage = CardPinManageStage.ENTER_NEW_PIN,
                         waitingForTap = false,
                         pinRevision = view.pinRevision + 1,
-                        notice = "两次输入的新 PIN 不一致，已清零重填；请重新输入新 PIN。",
+                        notice = CardText.get(R.string.card_manage_new_pin_mismatch),
                     ),
                 )
                 return false
@@ -502,13 +505,13 @@ class CardPinManageFlow internal constructor(
             val current = port ?: return false
             val probe = view.probe
             if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_invalid_pin_length)))
                 return false
             }
             try {
                 current.stageVerifyNewPin(bytes)
             } catch (_: SessionException.InvalidPin) {
-                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardText.get(R.string.card_manage_invalid_pin_length)))
                 return false
             } catch (failure: Exception) {
                 publish(
@@ -607,7 +610,7 @@ class CardPinManageFlow internal constructor(
                                 probe = null,
                                 matchedCardLabel = null,
                                 identityVerified = false,
-                                notice = "这不是「${expected.displayName}」，未发送任何凭据，请换回对应卡片重试。",
+                                notice = CardText.get(R.string.card_manage_wrong_card, expected.displayName),
                             ),
                         )
                         return
@@ -644,13 +647,15 @@ class CardPinManageFlow internal constructor(
                         pukTriesRemaining = value.check.pukTriesRemaining ?: existing.pukTriesRemaining,
                         supportsPukUnblock = existing.model == CardModel.KEYCARD4 && value.check.pinBlocked,
                     )
-                    val msg = buildString {
-                        append("只读检查完成：当前 PIN ")
-                        append(if (value.check.pinBlocked) "已锁定" else "未锁定")
-                        value.check.pinTriesRemaining?.let { append("，PIN 剩余 $it 次") }
-                        value.check.pukTriesRemaining?.let { append("，PUK 剩余 $it 次") }
-                        append("。此检查无法确认新 PIN 是否生效。")
+                    val counters = buildString {
+                        value.check.pinTriesRemaining?.let { append(CardText.quantity(R.plurals.card_manage_pin_counter, it.toInt(), it)) }
+                        value.check.pukTriesRemaining?.let { append(CardText.quantity(R.plurals.card_manage_puk_counter, it.toInt(), it)) }
                     }
+                    val msg = CardText.get(
+                        R.string.card_manage_read_only_pin,
+                        CardText.get(if (value.check.pinBlocked) R.string.card_manage_locked else R.string.card_manage_unlocked),
+                        counters,
+                    )
                     publish(
                         view.copy(
                             stage = CardPinManageStage.UNKNOWN_OUTCOME,
@@ -685,7 +690,7 @@ class CardPinManageFlow internal constructor(
                         notice = when (stageAtTap) {
                             CardPinManageStage.TAP_SUBMIT -> null
                             CardPinManageStage.UNKNOWN_OUTCOME ->
-                                "未能核对卡片状态。请贴回刚才那张卡再检查。"
+                                CardText.get(R.string.card_manage_check_failed)
                             else -> pinManageError(failure, view.probe?.model)
                         },
                     ),
@@ -766,7 +771,7 @@ class CardPinManageFlow internal constructor(
                 true
             }
             CardPinManageStage.UNKNOWN_OUTCOME -> {
-                publish(view.copy(notice = "请记住这次设置的新 PIN，再选择「退出核对」。"))
+                publish(view.copy(notice = CardText.get(R.string.card_manage_remember_pin)))
                 true
             }
             CardPinManageStage.TAP_IDENTIFY,
@@ -814,8 +819,8 @@ class CardPinManageFlow internal constructor(
         val noticeText = when {
             nextStage == view.stage && !view.waitingForTap -> view.notice
             nextStage == CardPinManageStage.UNKNOWN_OUTCOME -> null
-            progress?.mutationRejected == true -> "卡片拒绝了这次操作。请先查看剩余尝试次数。"
-            nextStage == CardPinManageStage.CARD_OVERVIEW -> "本次未提交 PIN 变更。已清除本次输入。"
+            progress?.mutationRejected == true -> CardText.get(R.string.card_manage_action_declined)
+            nextStage == CardPinManageStage.CARD_OVERVIEW -> CardText.get(R.string.card_manage_pin_not_submitted)
             else -> view.notice
         }
         publish(
@@ -937,26 +942,26 @@ class CardPinManageFlow internal constructor(
 
 internal fun pinManageError(failure: Throwable, model: CardModel?): String = when (failure) {
     is SessionException.CardWrongPin -> if (failure.remaining == 0.toUByte()) {
-        "PIN 不正确，剩余尝试次数已耗尽，卡片 PIN 现已锁定。"
+        CardText.get(R.string.card_manage_pin_exhausted)
     } else {
-        "PIN 不正确，还剩 ${failure.remaining} 次尝试机会（耗尽后卡片将锁定）；临时输入已清除。"
+        CardText.quantity(R.plurals.card_manage_wrong_pin_cleared, failure.remaining.toInt(), failure.remaining)
     }
     is SessionException.CardWrongPuk -> if (failure.remaining == 0.toUByte()) {
-        "PUK 错误，剩余尝试次数已耗尽，无法再通过 PUK 解锁。"
+        CardText.get(R.string.card_manage_puk_exhausted)
     } else {
-        "PUK 错误，还剩 ${failure.remaining} 次尝试机会；请核对纸质备份。"
+        CardText.quantity(R.plurals.card_manage_wrong_puk, failure.remaining.toInt(), failure.remaining)
     }
     is SessionException.InvalidCardIdentity ->
-        "当前贴上的卡片未在本机有效登记，或与前一步核对过的卡不一致。已停止通信，未发送任何凭据。"
+        CardText.get(R.string.card_manage_wrong_identity)
     is SessionException.CardAppletUnavailable -> when (model) {
-        CardModel.KEYCARD4 -> "没有检测到兼容的 Keycard 芯片应用，连接已关闭。"
+        CardModel.KEYCARD4 -> CardText.get(R.string.card_manage_missing_applet)
         CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 ->
-            "没有检测到兼容的 Satochip 芯片应用，连接已关闭。"
-        null -> "没有检测到兼容的 Satochip 或 Keycard 芯片应用，连接已关闭。"
+            CardText.get(R.string.card_manage_missing_keycard)
+        null -> CardText.get(R.string.card_manage_missing_satochip)
     }
     is SessionException -> hostErrorMessage(
         hostErrorFor(failure, cardContext = true),
         model ?: CardModel.SATOCHIP_V0_12,
     )
-    else -> "贴卡或通信未能完成，暂存凭据已安全清除，请重试。"
+    else -> CardText.get(R.string.card_manage_tap_failed)
 }

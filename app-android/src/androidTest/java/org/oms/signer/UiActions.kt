@@ -38,6 +38,11 @@ class UiActions(private val test: Instrumentation) {
         return null
     }
 
+    fun awaitTagEnabled(tag: String, expected: String, enabled: Boolean) {
+        seek(expected)
+        await { tagged(root(), tag, expected)?.isEnabled == enabled }
+    }
+
     fun clickTag(tag: String, expected: String) {
         seek(expected)
         await { tagged(root(), tag, expected) != null }

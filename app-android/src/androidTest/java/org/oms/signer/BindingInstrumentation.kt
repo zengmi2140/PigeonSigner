@@ -15,6 +15,7 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.bindingVersion
 
 class BindingInstrumentation : HostInstrumentation() {
+    private var cardLanguageSuite = false
     private var languageExpected: String? = null
     private var lifecycleSuite = false
     private var coldSuite = false
@@ -70,6 +71,7 @@ class BindingInstrumentation : HostInstrumentation() {
         multisigSuite = arguments?.getString("suite") == "multisig"
         cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
         if (arguments?.getString("suite") == "noticeprefs") startupPreferenceScenario = arguments.getString("scenario") ?: "unconfirmed"
+        cardLanguageSuite = arguments?.getString("suite") == "cardlanguage"
         startupUiSuite = arguments?.getString("suite") == "startupui"
         entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
         keycardRegistrySuite = arguments?.getString("suite") == "keycardregistry"
@@ -407,6 +409,7 @@ class BindingInstrumentation : HostInstrumentation() {
             }
             if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder(targetContext)); finish(Activity.RESULT_OK, result); return }
+            if (cardLanguageSuite) { result.putString("result", checkCardLanguageUi(this)); finish(Activity.RESULT_OK, result); return }
             if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this, walletActionsOnly)); finish(Activity.RESULT_OK, result); return }
             walletPersistenceArgs?.let { args ->
                 result.putString("result", checkWalletPersistenceU3(this, args))

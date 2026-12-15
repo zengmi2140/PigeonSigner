@@ -12,6 +12,7 @@ import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.*
 
 fun main() = runBlocking {
+    org.oms.signer.i18n.installCardLanguage()
     val codecs = FfiConverterTypeQrCodec.handleMap.size
     val observers = FfiConverterTypeTransactionObserver.handleMap.size
     repeat(100) {

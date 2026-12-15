@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,12 +61,12 @@ private object PublicGlyphBlocks {
             .heightIn(min = 56.dp, max = 128.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .clearAndSetSemantics { contentDescription = "已输入 $length 个字符" },
+            .clearAndSetSemantics { contentDescription = CardText.quantity(R.plurals.card_init_entered_characters, length, length) },
         contentAlignment = Alignment.Center,
     ) {
         if (length == 0) {
             Text(
-                "未输入 · 0 个字符",
+                CardText.get(R.string.card_init_empty_passphrase),
                 style = AppText.Secondary,
                 color = TextTertiary,
                 textAlign = TextAlign.Center,
@@ -112,12 +115,12 @@ private object PublicGlyphBlocks {
                                 .background(Color(0xfff5f7fa))
                                 .padding(vertical = 7.dp, horizontal = 4.dp)
                                 .clearAndSetSemantics {
-                                    contentDescription = if (revealed) "第 ${position + 1} 位字符已显示" else "第 ${position + 1} 位字符已隐藏"
+                                    contentDescription = if (revealed) CardText.get(R.string.card_init_character_visible, position + 1) else CardText.get(R.string.card_init_character_hidden, position + 1)
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text("第 ${position + 1} 位", style = AppText.Caption, color = TextSecondary)
+                            Text(CardText.get(R.string.card_init_character_index, position + 1), style = AppText.Caption, color = TextSecondary)
                             Canvas(Modifier.fillMaxWidth().height(22.dp)) {
                                 val point = if (revealed) read(position, revision) else 0x2022
                                 if (point in 0..0x10ffff && point !in 0xd800..0xdfff) {

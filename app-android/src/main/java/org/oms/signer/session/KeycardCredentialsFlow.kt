@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.KeycardCredentialSetup
@@ -243,12 +246,12 @@ class KeycardCredentialsFlow internal constructor(
             when (stage) {
                 KeycardCredentialStage.WAIT_WRITE -> result.onSuccess {
                     publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
-                        notice = "PIN 和 PUK 已发送。请贴回同一张卡，只读检查设置结果。"))
+                        notice = CardText.get(R.string.card_manage_credentials_sent)))
                     wait(KeycardCredentialStage.WAIT_CHECK)
                 }.onFailure { failure ->
                     if (current.attempted()) {
                         publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
-                            notice = "写入结果未知。请贴卡只读核对，不会再次发送凭据。"))
+                            notice = CardText.get(R.string.card_manage_write_unknown)))
                         wait(KeycardCredentialStage.WAIT_CHECK)
                     } else {
                         stopWith(failure)
@@ -262,13 +265,13 @@ class KeycardCredentialsFlow internal constructor(
                         publish(view.copy(stage = KeycardCredentialStage.REVIEW, status = status,
                             pukAvailable = credentialsAvailable,
                             verifyAvailable = credentialsAvailable || (recovery && !verificationMayHaveRun && status.pinTries > 0u),
-                            notice = if (verificationMayHaveRun) "上次 PIN 验证结果未知，本次不会再次验证。" else null))
+                            notice = if (verificationMayHaveRun) CardText.get(R.string.card_manage_verification_unknown) else null))
                     } else {
-                        stopWithNotice("卡片仍未设置 PIN。本次没有重发；如需继续，请重新开始并核对卡片。", status)
+                        stopWithNotice(CardText.get(R.string.card_manage_no_pin), status)
                     }
                 }.onFailure {
                     publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
-                        notice = "核对未完成，没有发送凭据。请重新贴卡只读核对。"))
+                        notice = CardText.get(R.string.card_manage_verification_incomplete)))
                 }
                 KeycardCredentialStage.WAIT_VERIFY -> result.onSuccess {
                     discardCredentials(current)
@@ -291,15 +294,15 @@ class KeycardCredentialsFlow internal constructor(
                         }
                         is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized -> {
                             if (recovery) {
-                                stopWithNotice("无法在这张卡上完成验证。本次不会再次验证。")
+                                stopWithNotice(CardText.get(R.string.card_manage_unavailable))
                                 return@onFailure
                             }
                             val credentialsAvailable = isPukAvailable()
                             publish(view.copy(stage = KeycardCredentialStage.WAIT_VERIFY,
                                 pukAvailable = credentialsAvailable, verifyAvailable = credentialsAvailable,
-                                notice = "没有发送 PIN：卡片不是本次识别的卡或状态不符。请重新贴同一张卡。"))
+                                notice = CardText.get(R.string.card_manage_no_pin_sent)))
                         }
-                        else -> stopWithNotice("验证未完成，PIN 可能已经发送过一次，不再重试。")
+                        else -> stopWithNotice(CardText.get(R.string.card_manage_new_pin_not_verified))
                     }
                 }
             }
@@ -318,22 +321,22 @@ class KeycardCredentialsFlow internal constructor(
             current?.cancel()
             if (current?.attempted() == true) {
                 publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK, waitingForTap = false,
-                    pukAvailable = isPukAvailable(), notice = "写入结果可能未知。请贴卡只读核对，不会再次发送凭据。"))
+                    pukAvailable = isPukAvailable(), notice = CardText.get(R.string.card_manage_write_check_credentials)))
                 wait(KeycardCredentialStage.WAIT_CHECK)
             } else {
                 if (!wasInFlight) discardCredentials(current)
                 publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
                     pukAvailable = false, verifyAvailable = false,
-                    notice = "本次没有发送 PIN 或 PUK。"))
+                    notice = CardText.get(R.string.card_manage_credentials_not_sent)))
             }
         } else if (view.stage == KeycardCredentialStage.WAIT_VERIFY && wasInFlight) {
             verificationMayHaveRun = true
             current?.cancel()
             publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
                 pukAvailable = false, verifyAvailable = false,
-                notice = "验证已取消，PIN 可能已经发送过一次，不再重试。"))
+                notice = CardText.get(R.string.card_manage_verification_cancelled)))
         } else {
-            publish(view.copy(waitingForTap = false, notice = "本次贴卡已取消，没有发送凭据。可以重新贴卡继续。"))
+            publish(view.copy(waitingForTap = false, notice = CardText.get(R.string.card_manage_tap_cancelled)))
         }
     }
 
@@ -368,7 +371,7 @@ class KeycardCredentialsFlow internal constructor(
             else if (current != null) KeycardCredentialStage.PIN else view.stage
         publish(view.copy(stage = next, waitingForTap = false, tapToken = taps,
             pinRevision = view.pinRevision + 1, pukLength = 0, pukAvailable = false,
-            verifyAvailable = false, notice = if (attempted) "请贴回原卡，只读核对设置结果。" else view.notice))
+            verifyAvailable = false, notice = if (attempted) CardText.get(R.string.card_manage_retap_original) else view.notice))
     }
 
     /** Caller revokes immediately and disposes after the worker drains. */
@@ -422,16 +425,16 @@ class KeycardCredentialsFlow internal constructor(
 }
 
 internal fun credentialError(failure: Throwable): String = when (failure) {
-    is SessionException.InvalidCardIdentity -> "这张卡不是本次识别的卡，或身份核验失败。本次没有发送任何凭据。"
-    is SessionException.CardAlreadyInitialized -> "卡片已经设置过 PIN。本步骤不会覆盖，也不会发送凭据。"
-    is SessionException.CardUninitialized -> "卡片尚未设置 PIN，无法验证。"
-    is SessionException.CardWrongPin -> "PIN 不正确，剩余 ${failure.remaining} 次尝试。"
-    is SessionException.CardPinBlocked -> "PIN 已锁定，请使用 PUK 解锁。"
-    is SessionException.InvalidPin -> "PIN 必须是 6 位数字。"
-    is SessionException.PinMismatch -> "两次 PIN 不一致，请重新输入。"
-    is SessionException.CardChannelFailed -> "贴卡中断，结果可能未知。"
-    is SessionException.CardAppletUnavailable -> "没有识别到 Keycard Applet。"
-    is SessionException.CardUnsupportedVersion -> "卡片 Applet 版本不受支持。"
-    is SessionException.CardSecurityFailure -> "卡片安全通道校验失败。"
-    else -> "操作未完成。"
+    is SessionException.InvalidCardIdentity -> CardText.get(R.string.card_manage_different_card)
+    is SessionException.CardAlreadyInitialized -> CardText.get(R.string.card_manage_configured)
+    is SessionException.CardUninitialized -> CardText.get(R.string.card_manage_missing_credentials)
+    is SessionException.CardWrongPin -> CardText.quantity(R.plurals.card_manage_wrong_pin, failure.remaining.toInt(), failure.remaining)
+    is SessionException.CardPinBlocked -> CardText.get(R.string.card_manage_locked_with_puk)
+    is SessionException.InvalidPin -> CardText.get(R.string.card_manage_pin_format)
+    is SessionException.PinMismatch -> CardText.get(R.string.card_manage_pin_mismatch)
+    is SessionException.CardChannelFailed -> CardText.get(R.string.card_manage_tap_interrupted)
+    is SessionException.CardAppletUnavailable -> CardText.get(R.string.card_manage_keycard_not_found)
+    is SessionException.CardUnsupportedVersion -> CardText.get(R.string.card_manage_applet)
+    is SessionException.CardSecurityFailure -> CardText.get(R.string.card_manage_insecure_channel)
+    else -> CardText.get(R.string.card_manage_incomplete)
 }

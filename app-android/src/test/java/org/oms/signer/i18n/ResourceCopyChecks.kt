@@ -54,3 +54,38 @@ fun checkPublicCopy() {
     expect(R.string.common_list_view, "列表视图", "List view")
     expect(R.string.common_policy_invalid, "多签配置无效，请重新扫描。", "Invalid multisig setup. Scan again.")
 }
+
+private fun pluralCatalog(folder: String): Map<Pair<String, String>, String> = buildMap {
+    val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+    for (file in checkNotNull(File("src/main/res/$folder").listFiles()).filter { it.extension == "xml" }) {
+        val groups = builder.parse(file).getElementsByTagName("plurals")
+        for (i in 0 until groups.length) {
+            val group = groups.item(i) as org.w3c.dom.Element
+            val items = group.getElementsByTagName("item")
+            for (j in 0 until items.length) {
+                val item = items.item(j) as org.w3c.dom.Element
+                put(group.getAttribute("name") to item.getAttribute("quantity"), item.textContent)
+            }
+        }
+    }
+}
+
+private val pluralNames by lazy { R.plurals::class.java.fields.associate { it.getInt(null) to it.name } }
+private val chinesePlurals by lazy { pluralCatalog("values-b+zh+Hans") }
+private val englishPlurals by lazy { pluralCatalog("values") }
+
+fun installCardLanguage(english: Boolean = false) = CardText.bind(object : UiMessageResources {
+    private fun render(template: String, args: Array<out Any>): String {
+        val value = template.replace("\\n", "\n").replace("\\'", "'").removeSurrounding("\"")
+        return if (args.isEmpty()) value else value.format(java.util.Locale.ROOT, *args)
+    }
+
+    override fun getString(resourceId: Int, arguments: Array<out Any>): String =
+        render(if (english) englishString(resourceId) else chineseString(resourceId), arguments)
+
+    override fun getPlural(resourceId: Int, quantity: Int, arguments: Array<out Any>): String {
+        val templates = if (english) englishPlurals else chinesePlurals
+        val category = if (english && quantity == 1) "one" else "other"
+        return render(templates.getValue(pluralNames.getValue(resourceId) to category), arguments)
+    }
+})

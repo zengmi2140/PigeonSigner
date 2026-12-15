@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -155,8 +157,8 @@ internal fun SessionController.applyCardTapResult(result: CardTapResult) {
                     waitingForTap = false,
                     pinRevision = it.cardSession.pinRevision + 1,
                     message = if (failure is SessionException.InvalidAccount)
-                        "此卡不支持所选账户类型，请重新选择账户。"
-                    else "账户读取未完成；请重新输入 PIN 并贴卡。",
+                        CardText.get(R.string.card_access_unsupported_account)
+                    else CardText.get(R.string.card_access_read_incomplete),
                 ),
                 error = if (failure is SessionException.InvalidAccount) null else errorFor(failure),
             )
@@ -315,7 +317,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                                 rejection = RejectionView("signing_rejected",
                                     if (failure is SessionException.CardWalletMismatch)
                                         hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
-                                    else status?.reason ?: "本次签名已结束，请重新导入交易。"),
+                                    else status?.reason ?: CardText.get(R.string.card_access_signing_ended)),
                             ),
                             cardSession = it.cardSession.copy(
                                 sessionPin = sessionPin,
@@ -338,8 +340,8 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                                 wrongCardRetry = savedWrongCard,
                                 message = when {
                                     savedWrongCard || rem != null -> null
-                                    sessionPin -> "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
-                                    else -> "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
+                                    sessionPin -> CardText.get(R.string.card_access_resume_authorization)
+                                    else -> CardText.get(R.string.card_access_repeat_authorization)
                                 },
                             ),
                         )
@@ -619,7 +621,7 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
                             transaction = it.transaction.copy(
                                 review = null,
                                 reviewConfirmed = false,
-                                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                                rejection = RejectionView("signing_rejected", status.reason ?: CardText.get(R.string.card_access_signature_rejected)),
                             ),
                             cardSession = it.cardSession.copy(sessionPin = false),
                             busy = false,
@@ -680,7 +682,7 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
                 cardIdentify = state.value.cardIdentify?.copy(
                     waitingForTap = false,
                     tapToken = token,
-                    notice = "贴卡未完成，请重新贴卡或手动选择版本。",
+                    notice = CardText.get(R.string.card_access_tap_version),
                 ),
             )
         }
@@ -705,9 +707,9 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
                     canAcceptRisk = false,
                     probeFailed = autoDetect,
                     message = when {
-                        cs.selectedFamily != null -> "贴卡未完成，请重新贴卡或返回选择卡型。"
-                        autoDetect -> "贴卡未完成，请重新贴卡或手动选择卡型。"
-                        else -> "贴卡未完成，请返回后重试。"
+                        cs.selectedFamily != null -> CardText.get(R.string.card_access_tap_family)
+                        autoDetect -> CardText.get(R.string.card_access_tap_manual)
+                        else -> CardText.get(R.string.card_access_tap_back)
                     },
                 ),
                 busy = false,

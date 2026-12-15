@@ -520,7 +520,9 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguages.wrap(newBase))
+        val localized = AppLanguages.wrap(newBase)
+        org.oms.signer.i18n.CardText.bind(localized.resources)
+        super.attachBaseContext(localized)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

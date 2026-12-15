@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -426,7 +428,7 @@ internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRea
                 it.copy(
                     keycardIdentityStatus = null,
                     canAcceptRisk = false,
-                    message = "本次身份核验已失效，请返回后重新贴卡。",
+                    message = CardText.get(R.string.card_access_identity_expired),
                 )
             }
         }
@@ -445,7 +447,7 @@ internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRea
             it.copy(
                 satochipIdentityStatus = null,
                 canAcceptRisk = false,
-                message = "本次身份核验已失效，请返回后重新贴卡。",
+                message = CardText.get(R.string.card_access_identity_expired),
             )
         }
     }
@@ -487,7 +489,7 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                     canAcceptRisk = false,
                     waitingForTap = false,
                     probeFailed = true,
-                    message = "未能完成 Keycard 身份探测，请重新贴卡或返回。",
+                    message = CardText.get(R.string.card_access_probe_keycard),
                 )
             }
         }, work = {
@@ -507,7 +509,7 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                 catch (_: Exception) {
                     probe.cancel()
                     probe.close()
-                    updateCardSession { it.copy(waitingForTap = false, message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。") }
+                    updateCardSession { it.copy(waitingForTap = false, message = CardText.get(R.string.card_access_record_missing)) }
                     return@submitCardFlow
                 }
             } else null
@@ -551,7 +553,7 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                 pinAllowed = false,
                 keycardIdentityStatus = null,
                 canAcceptRisk = false,
-                message = "本次身份核验已结束，请返回后重新贴卡。",
+                message = CardText.get(R.string.card_access_identity_ended),
             )
         }
     }, work = {
@@ -593,7 +595,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                     canAcceptRisk = false,
                     waitingForTap = false,
                     probeFailed = true,
-                    message = "未能完成 Satochip 身份探测，请重新贴卡或返回。",
+                    message = CardText.get(R.string.card_access_probe_satochip),
                 )
             }
         }, work = {
@@ -617,7 +619,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                 } catch (_: Exception) {
                     probe.cancel()
                     probe.close()
-                    updateCardSession { it.copy(waitingForTap = false, message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。") }
+                    updateCardSession { it.copy(waitingForTap = false, message = CardText.get(R.string.card_access_record_missing)) }
                     return@submitCardFlow
                 }
             } else null
@@ -699,7 +701,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                 pinAllowed = false,
                 satochipIdentityStatus = null,
                 canAcceptRisk = false,
-                message = "本次身份核验已结束，请返回后重新贴卡。",
+                message = CardText.get(R.string.card_access_identity_ended),
             )
         }
     }, work = {
@@ -745,7 +747,7 @@ internal fun SessionController.expireCardConfirmation() {
                 matchedRecord = null,
                 canAcceptRisk = false,
                 waitingForTap = false,
-                message = "本次身份核验已失效，请返回后重新贴卡。",
+                message = CardText.get(R.string.card_access_identity_expired),
             ),
         )
     }
@@ -818,7 +820,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         blankGuide = null,
                         message = if (family != null && failure is SessionException.CardAppletUnavailable) {
                             val name = if (family == CardFamily.SATOCHIP) "Satochip" else "Keycard"
-                            "没有找到受支持的 $name Applet。请重新贴卡或返回选择卡型。"
+                            CardText.get(R.string.card_access_unsupported_applet, name)
                         } else identifyFailureMessage(failure),
                     )
                 }
@@ -834,7 +836,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                 it.copy(
                     waitingForTap = false,
                     probeFailed = true,
-                    message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
+                    message = CardText.get(R.string.card_access_binding_mismatch),
                 )
             }
             return@launch
@@ -891,7 +893,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         probeFailed = false,
                         keycardIdentityStatus = null,
                         satochipIdentityStatus = null,
-                        message = "这张 Keycard 尚未写入卡片身份，暂无可核验的卡片记录。",
+                        message = CardText.get(R.string.card_access_identity_missing),
                     )
                 }
                 return@launch
@@ -902,7 +904,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                     it.copy(
                         waitingForTap = false,
                         probeFailed = true,
-                        message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
+                        message = CardText.get(R.string.card_access_binding_mismatch),
                     )
                 }
                 return@launch
@@ -917,7 +919,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         it.copy(
                             waitingForTap = false,
                             autoDetect = false,
-                            message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。",
+                            message = CardText.get(R.string.card_access_record_missing),
                         )
                     }
                     return@launch
@@ -955,7 +957,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                     probeFailed = false,
                     keycardIdentityStatus = null,
                     satochipIdentityStatus = null,
-                    message = "这张 ${cardSessionLabel(detectedModel)} 尚未完成初始化设置，暂无可核验的身份记录。",
+                    message = CardText.get(R.string.card_access_setup_incomplete, cardSessionLabel(detectedModel)),
                 )
             }
             return@launch
@@ -966,7 +968,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                 it.copy(
                     waitingForTap = false,
                     probeFailed = true,
-                    message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
+                    message = CardText.get(R.string.card_access_binding_mismatch),
                 )
             }
             return@launch
@@ -981,7 +983,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                     it.copy(
                         waitingForTap = false,
                         autoDetect = false,
-                        message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。",
+                        message = CardText.get(R.string.card_access_record_missing),
                     )
                 }
                 return@launch

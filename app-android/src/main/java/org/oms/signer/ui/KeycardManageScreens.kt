@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import org.oms.signer.i18n.CardText
+import org.oms.signer.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -12,12 +15,12 @@ import org.oms.signer.session.KeycardManageStage
 import org.oms.signer.session.SessionController
 
 private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
-    NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。"
-    NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭，请开启后重新开始。"
-    NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的卡片。"
-    NfcReaderStatus.CONNECTION_FAILED -> "连接失败，请移开卡片后重试。"
-    NfcReaderStatus.CONNECTING -> "已发现卡片，正在连接。"
-    NfcReaderStatus.CONNECTED -> "正在读取卡片状态。"
+    NfcReaderStatus.UNAVAILABLE -> CardText.get(R.string.card_manage_no_nfc)
+    NfcReaderStatus.NFC_DISABLED -> CardText.get(R.string.card_manage_nfc_off)
+    NfcReaderStatus.UNSUPPORTED_TAG -> CardText.get(R.string.card_manage_unsupported_tag)
+    NfcReaderStatus.CONNECTION_FAILED -> CardText.get(R.string.card_manage_connection_failed)
+    NfcReaderStatus.CONNECTING -> CardText.get(R.string.card_manage_connecting)
+    NfcReaderStatus.CONNECTED -> CardText.get(R.string.card_manage_reading_card)
     NfcReaderStatus.IDLE, NfcReaderStatus.SCANNING -> ""
 }
 
@@ -35,56 +38,56 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
         when (view.stage) {
             KeycardManageStage.IDENTIFY -> {
                 if (!view.waitingForTap) {
-                    Primary("贴卡识别", enabled = enabled, onClick = flow::waitForTap)
+                    Primary(CardText.get(R.string.card_manage_tap_identify), enabled = enabled, onClick = flow::waitForTap)
                 }
-                Quiet("返回卡片工具", enabled = !state.busy, onClick = session::leaveKeycardManage)
+                Quiet(CardText.get(R.string.card_manage_back_tools), enabled = !state.busy, onClick = session::leaveKeycardManage)
             }
             KeycardManageStage.STATE -> {
                 if (state.keycardResetIntent) {
                     if (card?.hasIdentity == true) {
                         if (view.pendingReset) {
-                            Primary("贴卡只读核查", enabled = enabled && !view.waitingForTap,
+                            Primary(CardText.get(R.string.card_manage_tap_inspect), enabled = enabled && !view.waitingForTap,
                                 onClick = flow::verifyPendingReset)
                         } else if (card.factoryReset) {
-                            Primary("确认重置卡片", enabled = enabled, onClick = session::manageKeycardReset)
+                            Primary(CardText.get(R.string.card_manage_reset_title), enabled = enabled, onClick = session::manageKeycardReset)
                         }
                     }
-                    Quiet("返回卡片工具", enabled = !state.busy && !view.waitingForTap, onClick = session::leaveKeycardManage)
+                    Quiet(CardText.get(R.string.card_manage_back_tools), enabled = !state.busy && !view.waitingForTap, onClick = session::leaveKeycardManage)
                     return@Page
                 }
                 if (card?.hasIdentity == false) {
-                    Primary("写入卡片身份", enabled = enabled, onClick = session::manageKeycardInitializeIdentity)
+                    Primary(CardText.get(R.string.card_manage_write_identity), enabled = enabled, onClick = session::manageKeycardInitializeIdentity)
                 }
                 if (card?.hasIdentity == true) {
                     if (view.pendingReset) {
-                        Primary("贴卡只读核查", enabled = enabled && !view.waitingForTap,
+                        Primary(CardText.get(R.string.card_manage_tap_inspect), enabled = enabled && !view.waitingForTap,
                             onClick = flow::verifyPendingReset)
                     } else {
                         when {
-                            !card.pinSet -> Primary("设置 PIN / PUK", enabled = enabled,
+                            !card.pinSet -> Primary(CardText.get(R.string.card_manage_set_credentials), enabled = enabled,
                                 onClick = session::manageKeycardCredentials)
-                            !card.hasWallet -> Primary("创建或导入钱包", enabled = enabled,
+                            !card.hasWallet -> Primary(CardText.get(R.string.card_manage_create_or_import), enabled = enabled,
                                 onClick = { session.manageKeycardWallet(words) })
-                            else -> Primary("使用已有钱包", enabled = enabled,
+                            else -> Primary(CardText.get(R.string.card_manage_existing_wallet), enabled = enabled,
                                 onClick = session::manageKeycardUseWallet)
                         }
                     }
                 }
-                Quiet("返回卡片工具", enabled = !state.busy && !view.waitingForTap, onClick = session::leaveKeycardManage)
+                Quiet(CardText.get(R.string.card_manage_back_tools), enabled = !state.busy && !view.waitingForTap, onClick = session::leaveKeycardManage)
             }
-            KeycardManageStage.STOPPED -> Primary("返回卡片工具", enabled = !state.busy,
+            KeycardManageStage.STOPPED -> Primary(CardText.get(R.string.card_manage_back_tools), enabled = !state.busy,
                 onClick = session::leaveKeycardManage)
         }
     }) {
         when (view.stage) {
             KeycardManageStage.IDENTIFY -> {
                 if (view.waitingForTap) {
-                    TapWaiting(manageTapMessage(nfc), title = "贴卡识别",
-                        instruction = "先读取卡片状态；不输入 PIN，也不修改卡片。",
+                    TapWaiting(manageTapMessage(nfc), title = CardText.get(R.string.card_manage_tap_identify),
+                        instruction = CardText.get(R.string.card_manage_read_status),
                         animate = state.foreground && !state.endConfirmation)
                 } else {
-                    TapWaiting("", title = "贴卡识别", placement = CardTapPlacement.READY, animate = false,
-                        instruction = "先读取卡片状态；不输入 PIN，也不修改卡片。")
+                    TapWaiting("", title = CardText.get(R.string.card_manage_tap_identify), placement = CardTapPlacement.READY, animate = false,
+                        instruction = CardText.get(R.string.card_manage_read_status))
                 }
                 if (nfc.availability != NfcAvailability.ENABLED) {
                     org.oms.signer.session.cardEntryMessage(nfc.availability, null)?.let {
@@ -95,7 +98,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
             KeycardManageStage.STATE -> {
                 if (card == null) {
                     HeroBadge(IconKind.WARNING, HintKind.DANGER)
-                    CardInstruction("没有读到卡片状态。", center = true)
+                    CardInstruction(CardText.get(R.string.card_manage_status_missing), center = true)
                 } else {
                     val step = when {
                         !card.hasIdentity -> 1
@@ -108,33 +111,33 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                             view.pendingReset && card.hasIdentity -> {
                                 CardIdentityStatusCard(
                                     name = "Keycard 4.0",
-                                    subtitle = "身份 ${identityHint(card.identityPublicKey)}",
+                                    subtitle = CardText.get(R.string.card_manage_identity_caption, identityHint(card.identityPublicKey)),
                                     rows = listOf(
-                                        Triple("上次重置", "结果未知", HintKind.DANGER),
-                                        Triple("当前操作", "待只读核查", HintKind.WARNING),
+                                        Triple(CardText.get(R.string.card_manage_last_reset), CardText.get(R.string.card_manage_result_unknown), HintKind.DANGER),
+                                        Triple(CardText.get(R.string.card_manage_action), CardText.get(R.string.card_manage_pending_check), HintKind.WARNING),
                                     ),
                                 )
-                                HintCard("上次重置卡片中途中断，请先贴回同一张卡只读核查状态。", kind = HintKind.DANGER)
+                                HintCard(CardText.get(R.string.card_manage_reset_interrupted), kind = HintKind.DANGER)
                             }
                             !card.hasIdentity -> {
                                 CardIdentityStatusCard(
                                     name = "Keycard 4.0",
-                                    subtitle = "空白卡 · 无身份信息",
+                                    subtitle = CardText.get(R.string.card_manage_blank),
                                     rows = listOf(
-                                        Triple("卡片身份", "未写入", HintKind.WARNING),
-                                        Triple("PIN", "未设置", null),
-                                        Triple("钱包", "未创建", null),
+                                        Triple(CardText.get(R.string.card_manage_identity), CardText.get(R.string.card_manage_not_written), HintKind.WARNING),
+                                        Triple("PIN", CardText.get(R.string.card_manage_not_set), null),
+                                        Triple(CardText.get(R.string.card_manage_wallet), CardText.get(R.string.card_manage_not_created), null),
                                     ),
                                 )
                             }
                             else -> {
                                 CardIdentityStatusCard(
                                     name = "Keycard 4.0",
-                                    subtitle = "身份 ${identityHint(card.identityPublicKey)}",
+                                    subtitle = CardText.get(R.string.card_manage_identity_caption, identityHint(card.identityPublicKey)),
                                     rows = listOf(
-                                        Triple("卡片身份", "已写入", HintKind.SUCCESS),
-                                        Triple("PIN", if (card.pinSet) "已设置" else "未设置", if (card.pinSet) HintKind.SUCCESS else null),
-                                        Triple("钱包", if (card.hasWallet) "已有" else "未创建", if (card.hasWallet) HintKind.SUCCESS else null),
+                                        Triple(CardText.get(R.string.card_manage_identity), CardText.get(R.string.card_manage_written), HintKind.SUCCESS),
+                                        Triple("PIN", if (card.pinSet) CardText.get(R.string.card_manage_configured_label) else CardText.get(R.string.card_manage_not_set), if (card.pinSet) HintKind.SUCCESS else null),
+                                        Triple(CardText.get(R.string.card_manage_wallet), if (card.hasWallet) CardText.get(R.string.card_manage_exists) else CardText.get(R.string.card_manage_not_created), if (card.hasWallet) HintKind.SUCCESS else null),
                                     ),
                                 )
                             }
@@ -144,7 +147,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
             }
             KeycardManageStage.STOPPED -> {
                 HeroBadge(IconKind.WARNING, HintKind.DANGER)
-                Title("本次识别已停止", center = true)
+                Title(CardText.get(R.string.card_manage_identification_stopped), center = true)
             }
         }
         view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
