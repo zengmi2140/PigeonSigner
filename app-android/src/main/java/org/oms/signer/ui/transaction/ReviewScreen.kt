@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
@@ -107,9 +111,9 @@ import org.oms.signer.ui.WarningBg
 import org.oms.signer.ui.WarningOutline
 import org.oms.signer.ui.rememberAppHaptics
 import org.oms.signer.ui.accountScriptLabel
+import org.oms.signer.i18n.CardText
 
-internal const val REVIEW_SLIDE_LABEL = "滑动确认交易"
-internal const val REVIEW_SCROLL_HINT = "向下滚动查看完整内容后确认"
+internal const val REVIEW_SLIDE_TAG = "review_slide_to_sign"
 
 internal fun reviewReachedBottom(bodyLaidOut: Boolean, scrollValue: Int, maxValue: Int): Boolean =
     bodyLaidOut && maxValue != Int.MAX_VALUE && scrollValue == maxValue
@@ -135,11 +139,19 @@ internal fun buildReviewSummaryCard(
     review: ReviewSnapshot,
     unverifiedMultisig: Boolean,
 ): ReviewSummaryCardModel {
-    val paymentSummary = if (review.payments.isEmpty()) "0 笔对外转出（仅找零）" else "${review.payments.size} 笔对外转出"
+    val paymentSummary = if (review.payments.isEmpty()) {
+        CardText.get(R.string.review_zero_payments_change_only)
+    } else {
+        CardText.quantity(R.plurals.review_outgoing_payments_count, review.payments.size, review.payments.size)
+    }
     val changeSummary = when {
-        unverifiedMultisig -> "多签未导入配置，无法验证找零"
-        review.change.isNotEmpty() -> "含 ${review.change.size} 笔已验证找零"
-        else -> "无找零输出"
+        unverifiedMultisig -> CardText.get(R.string.review_unverified_multisig_change)
+        review.change.isNotEmpty() -> CardText.quantity(
+            R.plurals.review_verified_change_count_plural,
+            review.change.size,
+            review.change.size,
+        )
+        else -> CardText.get(R.string.review_no_change)
     }
     val breakdown = "$paymentSummary · $changeSummary"
     val verifiedSpendBtc = review.totalSpendBtc
@@ -148,21 +160,25 @@ internal fun buildReviewSummaryCard(
         val inputBtc = review.inputSat.toString().padStart(9, '0')
             .let { "${it.dropLast(8)}.${it.takeLast(8)}" }
         ReviewSummaryCardModel(
-            title = "本次总转出（含手续费）",
+            title = CardText.get(R.string.review_total_outflow_including_fee),
             primaryBtc = verifiedSpendBtc,
             primarySatsText = "$verifiedSpendSats sats",
-            feeSummaryText = "${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
+            feeSummaryText = CardText.get(R.string.review_fee_summary, review.feeSatFormatted, review.feeRate),
             unverifiedFeeWarning = null,
             breakdownText = breakdown,
-            consumedInputsText = "${review.inputCount} 笔 · 共 $inputBtc BTC",
+            consumedInputsText = CardText.get(
+                R.string.review_inputs_summary,
+                CardText.quantity(R.plurals.review_summary_input_count, review.inputCount.toInt(), review.inputCount.toInt()),
+                inputBtc,
+            ),
         )
     } else {
         ReviewSummaryCardModel(
-            title = "对外付款合计（不含手续费）",
+            title = CardText.get(R.string.review_total_payments_excluding_fee),
             primaryBtc = review.totalPaymentBtc,
             primarySatsText = "${review.totalPaymentSatFormatted} sats",
             feeSummaryText = null,
-            unverifiedFeeWarning = "申报矿工费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
+            unverifiedFeeWarning = CardText.get(R.string.review_fee_reported, review.feeSatFormatted, review.feeRate),
             breakdownText = breakdown,
             consumedInputsText = null,
         )
@@ -204,12 +220,60 @@ internal class SlideConfirmTracker {
 }
 
 internal fun reviewLockTimeText(review: ReviewSnapshot): String? =
-    review.lockTime.takeIf { it != 0u }?.let { "时间锁 (nLockTime)：$it" }
+    review.lockTime.takeIf { it != 0u }?.let { CardText.get(R.string.review_time_lock, it) }
 
-internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: String): String =
-    if (review.feeVerified && (code == "high_fee" || code == "high_fee_rate") && review.feePercent != null) {
-        "$message。手续费占已核验总支出的 ${review.feePercent}。"
-    } else message
+internal fun reviewSigningThresholdText(inputCount: Int, threshold: UInt): String =
+    CardText.get(
+        R.string.review_signing_input_threshold,
+        CardText.quantity(R.plurals.review_inputs_count, inputCount, inputCount),
+        CardText.quantity(R.plurals.review_signatures_count, threshold.toInt(), threshold),
+    )
+
+// WarningView carries a stable code, but the public count, index or threshold is
+// only present in its message. These values never influence the signing decision.
+internal fun reviewWarningText(
+    review: ReviewSnapshot,
+    code: String,
+    message: String,
+    unverifiedMultisig: Boolean = false,
+): String {
+    fun number(pattern: String) = Regex(pattern).find(message)?.groupValues?.get(1)
+    val feePercent = review.feePercent
+    return when (code) {
+        "unverified_input_amounts" -> CardText.get(R.string.review_warning_unverified_inputs)
+        "foreign_inputs" -> {
+            val count = number("([0-9]+)")?.toIntOrNull()
+            if (count == null) CardText.get(R.string.review_warning_generic)
+            else CardText.quantity(
+                if (unverifiedMultisig) R.plurals.review_foreign_inputs_multisig_warning
+                else R.plurals.review_foreign_inputs_warning,
+                count,
+                count,
+            )
+        }
+        "high_fee", "high_fee_rate" -> {
+            val isRate = code == "high_fee_rate"
+            val threshold = number(if (isRate) "([0-9]+[.]?[0-9]*) sat/vB" else "([0-9]+[.]?[0-9]*)%")
+            val warning = when {
+                threshold == null && isRate -> CardText.get(R.string.review_warning_high_fee_rate_generic)
+                threshold == null -> CardText.get(R.string.review_warning_high_fee_generic)
+                isRate -> CardText.get(R.string.review_warning_high_fee_rate, threshold)
+                else -> CardText.get(R.string.review_warning_high_fee, threshold)
+            }
+            if (review.feeVerified && feePercent != null) {
+                CardText.get(
+                    R.string.review_warning_fee_with_share,
+                    warning,
+                    CardText.get(R.string.review_fee_percent_of_verified_spend, feePercent),
+                )
+            } else warning
+        }
+        "change_index_far" -> number("#([0-9]+)")?.toIntOrNull()?.let {
+            CardText.get(R.string.review_warning_change_index_far, it)
+        } ?: CardText.get(R.string.review_warning_generic)
+        else -> CardText.get(R.string.review_warning_generic)
+    }
+}
 
 @Composable fun ReviewScreen(state: HostState, session: SessionController) {
     val review = state.transaction.review ?: return
@@ -244,13 +308,15 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     val cardName = state.cardSession.matchedRecord?.displayName
         ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
     val walletPillLeft = if (state.savedProfile) {
-        val wName = state.walletName?.takeIf { it.isNotBlank() } ?: "已保存钱包"
-        "付款：$wName"
+        val wName = state.walletName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.review_saved_wallet_fallback)
+        stringResource(R.string.review_wallet_payment_saved, wName)
     } else {
-        "付款：临时钱包"
+        stringResource(R.string.review_wallet_payment_temporary)
     }
-    val walletPillRight = if (state.savedProfile) "使用「$cardName」" else "「$cardName」· 离开即清空"
-    val networkName = if (review.network == AppNetwork.SIGNET) "Signet" else "主网"
+    val walletPillRight = if (state.savedProfile) stringResource(R.string.review_signing_with_card, cardName)
+    else stringResource(R.string.review_card_cleared_when_leaving, cardName)
+    val networkName = if (review.network == AppNetwork.SIGNET) stringResource(R.string.settings_network_signet)
+    else stringResource(R.string.account_network_bitcoin)
     Page(
         bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true },
         head = {
@@ -264,13 +330,17 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(walletPillLeft, color = DeepInk, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold))
-                Text(walletPillRight, color = TextSecondary, style = AppText.Caption)
+                Text(walletPillLeft, Modifier.weight(1f), color = DeepInk, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold))
+                Text(walletPillRight, Modifier.weight(1f), textAlign = TextAlign.End, color = TextSecondary, style = AppText.Caption)
             }
         },
         foot = {
             if (!hasScrolledToBottom && pageScroll.maxValue > 0) {
-                Tiny(REVIEW_SCROLL_HINT, center = true)
+                Tiny(
+                    stringResource(R.string.review_scroll_full_transaction),
+                    modifier = Modifier.testTag("review_scroll_full_transaction"),
+                    center = true,
+                )
             }
             SlideToConfirm(
                 enabled = canConfirm,
@@ -278,59 +348,65 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
             )
             Spacer(Modifier.height(4.dp))
-            Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
+            Quiet(
+                stringResource(R.string.review_discard),
+                enabled = !state.busy,
+                tag = "review_discard",
+                onClick = session::discardTransaction,
+            )
         },
     ) {
         ReviewTotalCard(summary, networkName)
         if (state.transaction.unverifiedMultisigScan) {
             SubtleCard {
                 ReviewNotice(
-                    "有限验证：尚未导入多签配置，本机无法确认哪笔是找零。所有输出均按对外付款展示，请逐一核对。",
-                    "关于未导入多签配置",
-                    "多签地址需要全部共同签名者的公钥才能派生，本机当前只有本卡的公开账户。\n\n在多签钱包详情页导入多签配置后，即可自动识别找零并核验输入。如现在继续签名，请在观察钱包上确认哪笔是找零，并与独立可信的信息核对。",
+                    stringResource(R.string.review_multisig_limited_notice),
+                    stringResource(R.string.review_multisig_notice_title),
+                    stringResource(R.string.review_multisig_notice_detail),
                 )
             }
         } else if (review.multisigThreshold != null) {
             SubtleCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
-                    Text("多签钱包策略已验证", color = TextPrimary, style = AppText.Secondary)
+                    Text(stringResource(R.string.review_multisig_policy_verified), color = TextPrimary, style = AppText.Secondary)
                 }
             }
         }
         review.multisigThreshold?.let { threshold ->
-            Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
+            Tiny(reviewSigningThresholdText(review.signedInputs.size, threshold))
         }
         reviewLockTimeText(review)?.let { HintCard(it, kind = HintKind.WARNING) }
         for (warning in review.warnings) {
             if (warning.code == "unverified_input_amounts" && summary.unverifiedFeeWarning != null) continue
-            val message = when (warning.code) {
-                "foreign_inputs" -> if (state.transaction.unverifiedMultisigScan) {
-                    "部分输入的归属未经验证，本机只签署可核对的输入。合并多方输入时，请核对整笔交易。"
-                } else {
-                    "${warning.message}。合并多方输入时，请核对整笔交易。"
-                }
-                else -> reviewWarningText(review, warning.code, warning.message)
-            }
+            val message = reviewWarningText(
+                review,
+                warning.code,
+                warning.message,
+                unverifiedMultisig = state.transaction.unverifiedMultisigScan,
+            )
             HintCard(message, kind = HintKind.WARNING)
         }
         for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
-                OutputHeading("收款方 ${number + 1}", "外部地址 · ${payment.kind}")
-                if (payment.suspectedChange) Tiny("疑似找零（未验证，仍按对外转出展示）")
+                OutputHeading(
+                    stringResource(R.string.review_payment_heading, number + 1),
+                    stringResource(R.string.review_external_address_kind, payment.kind),
+                )
+                if (payment.suspectedChange) Tiny(stringResource(R.string.review_suspected_change_unverified))
                 Amount(payment.amountBtc, payment.amountSatFormatted, large = true)
-                payment.ownReceiveIndex?.let { Tiny("注意：这是本钱包收款地址 #$it（非找零，仍按付款展示）") }
+                payment.ownReceiveIndex?.let { Tiny(stringResource(R.string.review_own_receive_not_change, it.toLong())) }
                 when (val destination = payment.destination) {
                     is PaymentDestination.Address -> {
                         GroupedAddress(destination.address, size = 14.sp)
                         CheckLink(
-                            description = "逐字符核对付款输出 ${payment.output}",
+                            description = stringResource(R.string.review_verify_payment_output, payment.output.toLong()),
                             color = BrandBlue,
                         ) { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
-                        Tiny("附加数据（OP_RETURN）")
-                        Tiny("金额为 0，不会转走比特币。数据上链后公开且无法撤回。若普通转账出现附加数据，请核对来源。")
+                        Tiny(stringResource(R.string.review_data_output))
+                        Tiny(stringResource(R.string.review_op_return_notice))
                         Text(
                             destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
                             fontFamily = FontFamily.Monospace,
@@ -349,12 +425,16 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "找零 · 退回本钱包",
+                        stringResource(R.string.review_change_returned),
+                        Modifier.weight(1f),
                         style = AppText.BodyStrong,
                         color = SuccessFg,
                     )
                     Text(
-                        listOfNotNull("索引 ${change.index}", state.wallet?.accountType?.let { accountScriptLabel(it) }).joinToString(" · "),
+                        listOfNotNull(
+                            stringResource(R.string.review_change_index, change.index.toLong()),
+                            state.wallet?.accountType?.let { accountScriptLabel(it) },
+                        ).joinToString(" · "),
                         Modifier.weight(1f),
                         style = AppText.Caption,
                         color = OfflineGreen,
@@ -364,7 +444,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 Amount(change.amountBtc, change.amountSatFormatted, large = false)
                 GroupedAddress(change.address, size = 14.sp)
                 CheckLink(
-                    description = "逐字符核对找零输出 ${change.output}",
+                    description = stringResource(R.string.review_verify_change_output, change.output.toLong()),
                     color = OfflineGreen,
                 ) { session.showTransactionAddress(change.address, isChange = true) }
             }
@@ -375,7 +455,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
 @Composable private fun ReviewTotalCard(summary: ReviewSummaryCardModel, networkName: String) {
     SubtleCard(spacing = 8.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(summary.title, style = AppText.Secondary, color = TextSecondary)
+            Text(summary.title, Modifier.weight(1f), style = AppText.Secondary, color = TextSecondary)
             Text(networkName, style = AppText.Caption, color = TextSecondary)
         }
         Text(
@@ -393,6 +473,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
             style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace),
             color = TextSecondary,
         )
+        Tiny(summary.breakdownText)
         if (summary.consumedInputsText != null && summary.feeSummaryText != null) {
             Column(
                 Modifier
@@ -403,7 +484,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("消耗输入", style = AppText.Secondary, color = TextSecondary)
+                    Text(stringResource(R.string.review_inputs_consumed), style = AppText.Secondary, color = TextSecondary)
                     Text(
                         summary.consumedInputsText,
                         style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
@@ -411,7 +492,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("网络手续费", style = AppText.Secondary, color = TextSecondary)
+                    Text(stringResource(R.string.review_network_fee), style = AppText.Secondary, color = TextSecondary)
                     Text(
                         summary.feeSummaryText,
                         style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
@@ -422,10 +503,10 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
         }
         summary.unverifiedFeeWarning?.let { warning ->
             ReviewNotice(
-                headline = "手续费未核验 · 请勿重复签名",
+                headline = stringResource(R.string.review_fee_unverified_title),
                 message = warning,
-                question = "关于未核验手续费",
-                detail = "部分观察钱包为缩小二维码体积，在多输入隔离见证交易中未附带前序交易原文。\n\n缺少它时，本机只能显示观察钱包申报的矿工费，无法独立重算。请核对收款地址与手续费；若观察钱包要求对同一笔交易再次签名，请拒绝。\n\n如需每次强制核验，可在「设置」开启「严格手续费核验」，或改用 Taproot 账户。",
+                question = stringResource(R.string.review_unverified_fee_details_title),
+                detail = stringResource(R.string.review_unverified_fee_details),
             )
         }
     }
@@ -478,6 +559,8 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     val reducedMotion = LocalReducedMotion.current
     val haptics = rememberAppHaptics()
     val latestConfirm by rememberUpdatedState(onConfirm)
+    val slideLabel = stringResource(R.string.review_slide_to_sign)
+    val scrollHint = stringResource(R.string.review_scroll_full_transaction)
     val shape = AppShape.Pill
     val thumbSize = 48.dp
     val trackPadding = 4.dp
@@ -518,15 +601,16 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .clip(shape)
             .background(trackBg)
             .border(if (enabled && risky) 1.5.dp else 1.dp, trackBorder, shape)
+            .testTag(REVIEW_SLIDE_TAG)
             .clearAndSetSemantics {
-                contentDescription = REVIEW_SLIDE_LABEL
+                contentDescription = slideLabel
                 if (!enabled) {
                     disabled()
-                    stateDescription = REVIEW_SCROLL_HINT
+                    stateDescription = scrollHint
                 }
             },
         contentAlignment = Alignment.CenterStart,
@@ -544,11 +628,12 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
             )
         }
         Text(
-            REVIEW_SLIDE_LABEL,
+            slideLabel,
             modifier = Modifier.align(Alignment.Center).padding(start = 52.dp, end = 12.dp),
             style = AppText.BodyStrong,
             color = labelColor,
-            maxLines = 1,
+            maxLines = 2,
+            textAlign = TextAlign.Center,
         )
         Box(
             modifier = Modifier
@@ -637,17 +722,24 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
         modifier = Modifier.semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
     ) {
-        Text("核对完整地址 →", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = color)
+        Text(stringResource(R.string.review_verify_full_address), style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = color)
     }
 }
 
 @Composable fun AddressDetailScreen(address: String, isChange: Boolean, onBack: () -> Unit) {
     var expanded by remember(address) { mutableStateOf(false) }
     Sheet(onDismiss = onBack) {
-        Title(if (isChange) "核对找零完整地址" else "核对完整地址", center = true)
+        Title(
+            stringResource(if (isChange) R.string.review_verify_change_address_title else R.string.review_verify_address_title),
+            center = true,
+        )
         GroupedAddress(address, size = 16.sp, center = true)
         TextButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "收起逐字符视图" else "展开逐字符视图", style = AppText.Secondary, color = DeepInk)
+            Text(
+                stringResource(if (expanded) R.string.review_collapse_character_view else R.string.review_expand_character_view),
+                style = AppText.Secondary,
+                color = DeepInk,
+            )
         }
         if (expanded) for (start in address.indices step 4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -662,7 +754,7 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("第 ${index + 1} 位", style = AppText.Caption, color = TextSecondary)
+                            Text(stringResource(R.string.review_address_character_index, index + 1), style = AppText.Caption, color = TextSecondary)
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 address[index].toString(),
@@ -680,19 +772,19 @@ internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: St
             }
             Spacer(Modifier.height(8.dp))
         }
-        Ghost("返回交易审核", onClick = onBack)
+        Ghost(stringResource(R.string.review_back_to_transaction_review), onClick = onBack)
     }
 }
 
 @Composable fun RejectionScreen(state: HostState, session: SessionController) {
     Page(centerBody = true, foot = {
-        Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction)
+        Primary(stringResource(R.string.review_back_to_wallet), enabled = !state.busy, onClick = session::discardTransaction)
     }) {
         HeroBadge(IconKind.FORBIDDEN, HintKind.DANGER)
-        Title("交易未签名", center = true)
+        Title(stringResource(R.string.review_transaction_not_signed), center = true)
         state.transaction.rejection?.let {
             Sub(it.reason, center = true)
-            Sub("请在观察钱包中核对所选账户后重新扫描。", center = true)
+            Sub(stringResource(R.string.review_rescan_account_hint), center = true)
         }
     }
 }

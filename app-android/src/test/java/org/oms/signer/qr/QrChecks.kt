@@ -1,5 +1,6 @@
 package org.oms.signer.qr
 
+import org.oms.signer.i18n.installCardLanguage
 import org.oms.signer.bindings.CodecResult
 import org.oms.signer.bindings.QrFormat
 import org.oms.signer.bindings.QrSession
@@ -11,6 +12,7 @@ import java.io.File
 import java.util.Base64
 
 fun main() {
+    installCardLanguage()
     val records=File("build/generated/qr-fixtures/cases.bin").inputStream().use { raw ->
         java.io.DataInputStream(raw).use { input ->
             List(input.readInt()) {
@@ -73,6 +75,41 @@ fun main() {
         } finally {encoder.end()}
     }
     val sample=records.first().second
+    val previousLocale = java.util.Locale.getDefault()
+    val localeFrames = mutableMapOf<Pair<Boolean, Int>, List<String>>()
+    try {
+        java.util.Locale.setDefault(java.util.Locale.FRANCE)
+        for (english in listOf(false, true)) for (density in listOf(10, 30, 120)) {
+            installCardLanguage(english)
+            val encoder = UrEncoder("crypto-psbt", cborBytes(sample), density)
+            val frames = mutableListOf<String>()
+            var recovered: ByteArray? = null
+            QrSession(QrCodecBridge(setOf("crypto-psbt", "bytes"))).use { scanner ->
+                val generation = scanner.restart(0u)
+                var now = 0uL
+                while (recovered == null && frames.size < encoder.partCount * 4 + 20) {
+                    val frame = encoder.nextPart()
+                    frames += frame
+                    when (val update = scanner.receive(generation, frame, ++now)) {
+                        is QrUpdate.Rejected -> error("localized PSBT QR rejected at density $density: $update")
+                        is QrUpdate.Complete -> recovered = update.bytes
+                        else -> Unit
+                    }
+                }
+            }
+            check(recovered.contentEquals(sample)) { "PSBT payload changed in locale=$english density=$density" }
+            localeFrames[english to density] = frames
+            encoder.close()
+        }
+        for (density in listOf(10, 30, 120)) {
+            check(localeFrames.getValue(false to density) == localeFrames.getValue(true to density)) {
+                "QR frames changed with locale at density $density"
+            }
+        }
+    } finally {
+        java.util.Locale.setDefault(previousLocale)
+        installCardLanguage()
+    }
     fun bbqr(frame:String):CodecResult = QrCodecBridge().also { it.startDecode(QrFormat.BBQR,qrBudget()) }.receivePart(frame)
     check((bbqr("B\$HP0100"+sample.joinToString("") { "%02X".format(it) }) as CodecResult.Complete).bytes.contentEquals(sample))
     for (bad in listOf("B\$2P0000AA","B\$2P0101AA","B\$2J0100AA","B\$HP0100A","B\$2P0100A","B\$2P0100AB","B\$ZP0100AA","B\$2PZZZZAA")) {
@@ -241,6 +278,11 @@ fun main() {
     check(formatQrFrameProgress(0, 1) == "单张静态码")
     check(formatQrFrameProgress(1, 5) == "动态二维码 · 第 1 / 5 帧")
     check(formatQrFrameProgress(4, 5) == "动态二维码 · 第 4 / 5 帧")
+    installCardLanguage(english = true)
+    check(formatQrFrameProgress(1, 1) == "Single static QR code")
+    check(formatQrFrameProgress(1, 5) == "Frame 1 of 5")
+    check(formatQrFrameProgress(5, 5) == "Frame 5 of 5")
+    installCardLanguage()
     val singleDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WPKH)
     val multisigDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WSH)
     check(singleDefault == org.oms.signer.ui.AccountExportMode.UR_ACCOUNT)

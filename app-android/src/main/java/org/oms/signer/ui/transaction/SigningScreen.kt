@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.ReviewSnapshot
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText as TextResources
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
@@ -47,14 +49,29 @@ import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 import org.oms.signer.ui.rememberAppHaptics
 
-internal fun signingProgressText(completed: UInt, total: UInt) = "已完成 $completed / $total 条签名"
+internal fun signingProgressText(completed: UInt, total: UInt) =
+    TextResources.get(R.string.signing_progress, completed, total)
 
 internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boolean): String? =
     review?.takeIf { it.multisigThreshold != null }?.let {
-        val count = "${it.thresholdMetAfterSigning} / ${it.inputCount} 笔输入"
-        if (signingComplete) "${count}已达到多签门限"
-        else "本机签完后，预计 ${count}达到多签门限"
+        val count = TextResources.quantity(
+            R.plurals.signing_threshold_count, it.inputCount.toInt(), it.thresholdMetAfterSigning, it.inputCount,
+        )
+        if (signingComplete) TextResources.get(R.string.signing_threshold_reached, count)
+        else TextResources.get(R.string.signing_threshold_expected, count)
     }
+
+internal fun signingInterruptedText(signReason: String?, remaining: UInt): String {
+    val reason = when (signReason) {
+        "Disconnected" -> TextResources.get(R.string.signing_reason_disconnected)
+        "Timeout" -> TextResources.get(R.string.signing_reason_timeout)
+        "AuthorizationRequired" -> TextResources.get(R.string.signing_reason_authorization)
+        else -> TextResources.get(R.string.signing_reason_unknown)
+    }
+    return if (remaining > 0u) TextResources.quantity(
+        R.plurals.signing_interrupted_remaining, remaining.toInt(), reason, remaining,
+    ) else TextResources.get(R.string.signing_interrupted_saved, reason)
+}
 
 @Composable fun SigningScreen(state: HostState, session: SessionController) {
     val interrupted = state.page == HostPage.INTERRUPTED
@@ -75,31 +92,29 @@ internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boo
             centerBody = true,
             foot = {
                 if (interrupted && review != null) {
-                    Primary("继续签名", enabled = !state.busy) { session.resumeSigning(review.sessionId, review.transactionId) }
-                    Quiet("放弃交易", enabled = !state.busy, onClick = session::showSigningAbandon)
+                    Primary(TextResources.get(R.string.signing_resume), enabled = !state.busy, tag = "signing_resume") {
+                        session.resumeSigning(review.sessionId, review.transactionId)
+                    }
+                    Quiet(
+                        TextResources.get(R.string.signing_discard), enabled = !state.busy,
+                        tag = "signing_discard", onClick = session::showSigningAbandon,
+                    )
                 }
             },
         ) {
             if (interrupted) {
                 HeroBadge(IconKind.PAUSE, HintKind.WARNING)
-                Title("签名已暂停", center = true)
-                val reason = when (state.transaction.signReason) {
-                    "Disconnected" -> "卡片已移开。"
-                    "Timeout" -> "与卡片通信超时。"
-                    "AuthorizationRequired" -> "需要重新授权卡片。"
-                    else -> ""
-                }
+                Title(TextResources.get(R.string.signing_paused_title), center = true)
                 val remaining = if (total > completed) total - completed else 0u
                 Sub(
-                    if (remaining > 0u) "${reason}还差 $remaining 条签名。已完成进度仍保留，贴回同一张卡即可继续。"
-                    else "${reason}已完成进度仍保留，贴回同一张卡即可继续。",
+                    signingInterruptedText(state.transaction.signReason, remaining),
                     center = true,
                 )
             } else {
                 TapWaiting(
                     message = "",
-                    title = "正在签名，请勿移开卡片",
-                    instruction = "每条签名经本机独立核验后写入交易。",
+                    title = TextResources.get(R.string.signing_busy_title),
+                    instruction = TextResources.get(R.string.signing_busy_instruction),
                     placement = CardTapPlacement.ATTACHED,
                     animate = state.foreground && !confirmAbandon,
                 )
@@ -112,7 +127,7 @@ internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boo
                 if (total > 0u) {
                     if (interrupted) {
                         SubtleCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                            KeyValue("已完成签名", "$completed / $total")
+                            KeyValue(TextResources.get(R.string.signing_progress_label), "$completed / $total")
                         }
                     } else {
                         Text(
@@ -145,14 +160,20 @@ internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boo
         }
         if (confirmAbandon) {
             Sheet(onDismiss = session::keepSigning) {
-                Title("放弃这笔未签完的交易？", center = true)
+                Title(TextResources.get(R.string.signing_abandon_title), center = true)
                 Sub(
-                    if (interrupted) "将丢弃当前交易审核与已生成的部分签名，不会改变卡片内的钱包。"
-                    else "将结束本次会话，清除当前交易审核与已生成的部分签名。",
+                    if (interrupted) TextResources.get(R.string.signing_abandon_interrupted)
+                    else TextResources.get(R.string.signing_abandon_active),
                     center = true,
                 )
-                DangerPrimary("放弃交易", onClick = session::confirmSigningAbandon)
-                Quiet("继续签名", onClick = session::keepSigning)
+                DangerPrimary(
+                    TextResources.get(R.string.signing_abandon_confirm),
+                    tag = "signing_abandon_confirm", onClick = session::confirmSigningAbandon,
+                )
+                Quiet(
+                    TextResources.get(R.string.signing_abandon_cancel),
+                    tag = "signing_abandon_cancel", onClick = session::keepSigning,
+                )
             }
         }
     }

@@ -4,6 +4,7 @@ import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import org.oms.signer.R
 import org.oms.signer.session.HostPage
 
 /** No screenshots; injected native fixtures do not count as optical acceptance. */
@@ -58,21 +59,26 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         test.waitForIdleSync()
     }
     val activity=openCardProfileWallet(test)
-    click("扫描交易")
+    val scanTransaction = activity.getString(R.string.common_scan_tx)
+    val scanAgain = activity.getString(R.string.common_scan_again)
+    val back = activity.getString(R.string.common_back)
+    val keepUsing = activity.getString(R.string.common_keep_using)
+    click(scanTransaction)
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && activity.session.state.value.scanCameraRunning}
-    check(node("重新扫描") == null && node("重新开始") == null)
-    test.runOnMainSync { activity.session.scanFailed("测试扫码提示") }
-    await {activity.session.state.value.scanError != null && node("重新扫描") != null}
-    click("重新扫描")
+    check(node(scanAgain) == null && node("重新开始") == null && node("Start over") == null)
+    val scanMessage = activity.getString(R.string.scan_error_address_not_found)
+    test.runOnMainSync { activity.session.scanFailed(scanMessage) }
+    await {activity.session.state.value.scanError != null && node(scanMessage) != null && node(scanAgain) != null}
+    click(scanAgain)
     await {activity.session.state.value.scanCameraRunning && activity.session.state.value.scanError == null}
-    click("返回")
+    click(back)
     await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")
-    check(node("退出本次使用") == null) { "legacy top-bar exit button must stay removed" }
-    click("返回")
+    check(node("退出本次使用") == null && node("Exit this session") == null) { "legacy top-bar exit button must stay removed" }
+    click(back)
     await { activity.session.state.value.endConfirmation }
     check(activity.session.state.value.page==HostPage.WALLET)
-    click("继续使用")
+    click(keepUsing)
     await { !activity.session.state.value.endConfirmation && activity.session.state.value.page==HostPage.WALLET }
     val publicScanner=org.oms.signer.camera.PublicQrScanner()
     val cases=java.io.DataInputStream(test.context.assets.open("cases.bin"))
@@ -85,14 +91,14 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         check(decoded is org.oms.signer.camera.PublicScanResult.Psbt && decoded.bytes.contentEquals(expected))
     } finally {cases.close();publicScanner.close()}
     if(accountSuite)checkAccountUi(test,activity,::click,::await)
-    val summary = "PASS: native candidate discard/transfer; real camera repeated reopen and internal confirmation; explicit passphrase/fingerprint; public camera restart and native transport; optical untested"
+    val summary = "PASS: native candidate discard/transfer; real camera repeated reopen and localized failure recovery; explicit passphrase/fingerprint; public camera restart and native transport; optical untested"
     test.sendStatus(1,Bundle().apply {
         putString("camera_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
     writeSessionStatus(test, CAMERA_STATUS, summary)
     check(activity.session.state.value.page == HostPage.WALLET)
-    click("返回")
+    click(back)
     await { activity.session.state.value.endConfirmation }
     click(org.oms.signer.session.sessionExitCopy(activity.session.state.value).confirmLabel)
     SystemClock.sleep(15000)

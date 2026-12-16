@@ -17,7 +17,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.i18n.CardText
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -76,18 +78,18 @@ fun QrScanPreview(
                     ownsFrame=true
                     deliver(public.scan(image))
                 }
-            } catch(_:Exception) {if(active.get())fail("扫码失败，请重新开始")}
+            } catch(_:Exception) {if(active.get())fail(CardText.get(R.string.scan_error_scan_failed))}
             finally {try {image.close()} finally {if(ownsFrame)frameInFlight.set(false)}}
         }
         worker.scheduleWithFixedDelay({
-            if(active.get() && !terminal.get())try {deliver(public.tick())}catch(_:Exception){fail("扫码失败，请重新开始")}
+            if(active.get() && !terminal.get())try {deliver(public.tick())}catch(_:Exception){fail(CardText.get(R.string.scan_error_scan_failed))}
         },250,250,TimeUnit.MILLISECONDS)
         val future=ProcessCameraProvider.getInstance(context)
         future.addListener({
             if(active.get())try {
                 provider=future.get();preview.surfaceProvider=view.surfaceProvider
                 provider?.bindToLifecycle(lifecycle,CameraSelector.DEFAULT_BACK_CAMERA,preview,analysis)
-            } catch(_:Exception){fail("无法启动相机，请检查权限或关闭其他相机应用后重试")}
+            } catch(_:Exception){fail(CardText.get(R.string.scan_error_camera_start))}
         },{main.post(it)})
         fun release() {
             if(active.getAndSet(false)) {

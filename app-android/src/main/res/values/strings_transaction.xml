@@ -1,0 +1,50 @@
+<resources>
+    <!-- Fixed Location::Display prefix from oms-core, not UI copy. -->
+    <string name="tx_location_pattern" translatable="false">^第 ([0-9]+) 个(输入|输出)</string>
+    <string name="tx_location_input" translatable="false">输入</string>
+    <string name="tx_malformed">Unable to read the PSBT. Check the file or QR code.</string>
+    <string name="tx_unsupported_version">Only PSBT v0 is supported.</string>
+    <string name="tx_v2_field_in_v0">This version 0 PSBT contains fields reserved for version 2.</string>
+    <string name="tx_too_large">The PSBT is too large or has too many inputs or outputs.</string>
+    <string name="tx_no_inputs">This transaction has no inputs.</string>
+    <string name="tx_no_outputs">This transaction has no outputs.</string>
+    <string name="tx_missing_utxo">%1$s is missing the previous output. Its amount cannot be verified.</string>
+    <string name="tx_missing_full_prevtx">%1$s is missing the full previous transaction. Strict fee verification requires it to verify input amounts in this multi-input SegWit transaction.</string>
+    <string name="tx_utxo_mismatch">%1$s refers to an output that does not match the previous transaction.</string>
+    <string name="tx_conflicting_utxo_amounts">The input amounts for this transaction changed during this session. The transaction may have been tampered with. Signing refused.</string>
+    <string name="tx_repeated_unverified_tx">You already signed this transaction in this session. The input amounts were unverified. To protect you from fee manipulation, this device won’t sign it again. If you need to start over, end this session first.</string>
+    <string name="tx_amount_out_of_range">The amount exceeds the total supply of bitcoin.</string>
+    <string name="tx_negative_fee">Total outputs exceed total inputs.</string>
+    <string name="tx_unsupported_sighash">%1$s requests an unsupported sighash type. ECDSA supports only ALL. Taproot supports DEFAULT and ALL.</string>
+    <string name="tx_path_outside_wallet">%1$s is marked as belonging to this wallet, but its derivation path is outside this account’s receive and change branches.</string>
+    <string name="tx_forged_claim">%1$s is marked as belonging to this wallet, but it does not match the wallet descriptor.</string>
+    <string name="tx_duplicate_claim">%1$s lists more than one derivation path for this wallet.</string>
+    <string name="tx_unexpected_script">%1$s has an unexpected script for this account type.</string>
+    <string name="tx_already_finalized">%1$s has already been finalized.</string>
+    <string name="tx_nonzero_op_return">%1$s sends bitcoin to OP_RETURN.</string>
+    <string name="tx_undisplayable_output">%1$s has a script that cannot be displayed as an address.</string>
+    <string name="tx_policy_required">Confirm the multisig wallet setup first.</string>
+    <string name="tx_no_signable_inputs">This device has no more signatures to add.</string>
+    <string name="tx_invalid_partial_signature">%1$s contains a partial signature that is invalid or does not match this wallet policy.</string>
+    <string name="tx_not_owned">This transaction does not belong to the selected wallet.</string>
+    <string name="tx_input">Input %1$s</string>
+    <string name="tx_output">Output %1$s</string>
+    <string name="tx_unlocated">An input or output</string>
+    <string name="tx_rejected">Transaction rejected. Check the PSBT in your watch-only wallet.</string>
+    <string name="tx_wrong_policy">This QR code does not contain a multisig setup. Scan the wallet setup again.</string>
+    <string name="tx_signet">This QR code is for Signet. You’re on Bitcoin mainnet. To switch networks, go back to the home screen and open Settings.</string>
+    <string name="tx_mainnet">This QR code is for Bitcoin mainnet. You’re on Signet. To switch networks, go back to the home screen and open Settings.</string>
+    <string name="tx_session_ended">The signing session has ended.</string>
+    <string name="tx_authorization_required">The card needs to be authorized again.</string>
+    <string name="tx_disconnected">Lost connection to the card.</string>
+    <string name="tx_timeout">The card did not respond in time.</string>
+    <string name="tx_unsupported_request">This card does not support the request.</string>
+    <string name="tx_invalid_derivation_path">Invalid derivation path.</string>
+    <string name="tx_internal_backend_error">An internal error prevented signing.</string>
+    <string name="tx_public_key_mismatch">The derived public key does not match the signing plan.</string>
+    <string name="tx_unsupported_algorithm">This card does not support the requested signature algorithm.</string>
+    <string name="tx_card_refused">The card refused to sign.</string>
+    <string name="tx_item">Signing failed for item %1$s. %2$s</string>
+    <string name="tx_invalid_signature">The signature for item %1$s does not match the expected public key.</string>
+    <string name="tx_missing_signatures">The card reported that signing was complete, but some signatures are missing.</string>
+</resources>

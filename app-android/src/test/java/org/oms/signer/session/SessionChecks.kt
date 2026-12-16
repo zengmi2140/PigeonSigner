@@ -11,8 +11,49 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.handleSessionBackPress
 
+private fun checkTransactionMessages() {
+    for (english in listOf(true, false)) {
+        org.oms.signer.i18n.installCardLanguage(english)
+        val wrongNetwork = checkNotNull(crossNetworkScanMessage(AppNetwork.BITCOIN, AppNetwork.SIGNET))
+        check("Signet" in wrongNetwork && (if (english) "mainnet" else "主网") in wrongNetwork)
+        check(crossNetworkScanMessage(AppNetwork.SIGNET, AppNetwork.SIGNET) == null)
+        val forged = transactionRejection("forged_claim", "第 12 个输出声称属于当前钱包").reason
+        check((if (english) "Output 12" else "第 12 个输出") in forged)
+        val strict = transactionRejection("missing_full_prevtx", "第 3 个输入缺少完整前序交易").reason
+        check((if (english) "Input 3" else "第 3 个输入") in strict)
+        check((if (english) "Strict fee verification" else "严格手续费核验") in strict)
+        val unsupported = transactionRejection("unknown", "unknown").reason
+        check("unknown" !in unsupported)
+        val messages = listOf(
+            "malformed", "unsupported_version", "v2_field_in_v0", "too_large", "no_inputs", "no_outputs",
+            "missing_utxo", "missing_full_prevtx", "utxo_mismatch", "conflicting_utxo_amounts",
+            "repeated_unverified_tx", "amount_out_of_range", "negative_fee", "unsupported_sighash",
+            "path_outside_wallet", "forged_claim", "duplicate_claim", "unexpected_script", "already_finalized",
+            "nonzero_op_return", "undisplayable_output", "policy_required", "no_signable_inputs",
+            "invalid_partial_signature", "not_owned",
+        ).map { code ->
+            val result = transactionRejection(code, "unrecognized native diagnostic")
+            check(result.code == code && result.reason != unsupported)
+            check(result.reason.isNotBlank() && "diagnostic" !in result.reason)
+            check(result.reason.any { it in '一'..'龥' } != english)
+            result.reason
+        }
+        check(messages.distinct().size == messages.size)
+        val repeat = transactionRejection("repeated_unverified_tx", "").reason
+        check((if (english) "won’t sign it again" else "禁止重复签名") in repeat)
+        val tampered = transactionRejection("conflicting_utxo_amounts", "").reason
+        check((if (english) "tampered" else "篡改") in tampered)
+        check("unknown" !in signingRejection("unknown"))
+        check("42" in signingRejection("signature for item 42 does not verify against the expected public key"))
+        val refused = signingRejection("backend refused item 17: device rejected the request")
+        check("17" in refused && (if (english) "refused to sign" else "拒绝签名") in refused)
+        check(signingRejection(null) == signingRejection("unknown"))
+        check(signingRejection("backend error: backend timed out") != signingRejection(null))
+    }
+}
+
 fun main() = runBlocking {
-    org.oms.signer.i18n.installCardLanguage()
+    checkTransactionMessages()
     check(!sessionContentReady(false, HostPage.HOME, false, false))
     check(!sessionContentReady(true, HostPage.HOME, true, true))
     check(sessionContentReady(true, HostPage.CARD_FIRST_TAP, true, true))

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_progress">已完成 %1$d / %2$d 条签名</string>
+    <string name="signing_threshold_expected">本机签完后，预计 %1$s达到多签门限</string>
+    <string name="signing_threshold_reached">%1$s已达到多签门限</string>
+    <string name="signing_resume">继续签名</string>
+    <string name="signing_discard">放弃交易</string>
+    <string name="signing_paused_title">签名已暂停</string>
+    <string name="signing_reason_disconnected">卡片已移开。</string>
+    <string name="signing_reason_timeout">与卡片通信超时。</string>
+    <string name="signing_reason_authorization">需要重新授权卡片。</string>
+    <string name="signing_reason_unknown">签名已中断。</string>
+    <string name="signing_interrupted_saved">%1$s本次会话内的签名进度会保留，贴回同一张卡即可继续。</string>
+    <string name="signing_busy_title">正在签名，请勿移开卡片</string>
+    <string name="signing_busy_instruction">每条签名都会由本机独立验证，通过后才会写入交易。</string>
+    <string name="signing_progress_label">已完成签名</string>
+    <string name="signing_abandon_title">放弃这笔未签完的交易？</string>
+    <string name="signing_abandon_interrupted">将丢弃当前交易审核与已生成的部分签名，不会改变卡片内的钱包。</string>
+    <string name="signing_abandon_active">将结束本次会话，清除当前交易审核与已生成的部分签名。</string>
+    <string name="signing_abandon_confirm">放弃交易</string>
+    <string name="signing_abandon_cancel">继续签名</string>
+    <string name="signed_qr_return_wallet">返回钱包</string>
+    <string name="signed_qr_clear_exit">清空并退出</string>
+    <string name="signed_qr_summary_broadcast">用观察钱包扫描后即可广播交易。</string>
+    <string name="signed_qr_summary_multisig">本卡已签名。请用观察钱包扫码，再交由其他共同签名者继续签名。</string>
+    <string name="signed_qr_title">请用观察钱包扫描此二维码</string>
+    <string name="signed_qr_failed">二维码生成失败。请调整下方二维码密度，或返回钱包重试。</string>
+    <string name="signed_qr_description">签名交易二维码</string>
+    <string name="signed_qr_animated_label">UR PSBT 动态码</string>
+    <string name="signed_qr_frame_progress">第 %1$d / %2$d 帧</string>
+    <string name="signed_qr_settings_open">调节二维码密度与速度</string>
+    <string name="signed_qr_settings_close">收起二维码调节</string>
+    <string name="signed_qr_density_label">单帧密度</string>
+    <string name="signed_qr_density_low">低</string>
+    <string name="signed_qr_density_medium">中</string>
+    <string name="signed_qr_density_high">高</string>
+    <string name="signed_qr_speed_label">切换速度</string>
+    <string name="signed_qr_speed_slow">慢速</string>
+    <string name="signed_qr_speed_standard">标准</string>
+    <string name="signed_qr_speed_fast">快速</string>
+    <string name="signed_qr_resume_playback">继续播放</string>
+    <string name="signed_qr_pause_playback">暂停播放</string>
+    <plurals name="signing_interrupted_remaining">
+        <item quantity="other">%1$s还差 %2$d 条签名。本次会话内的签名进度会保留，贴回同一张卡即可继续。</item>
+    </plurals>
+    <plurals name="signed_qr_summary_partial">
+        <item quantity="other">本机已完成 %1$d 笔输入的签名。请在观察钱包核对其余输入的签名状态。</item>
+    </plurals>
+    <plurals name="signing_threshold_count">
+        <item quantity="other">%1$d / %2$d 笔输入</item>
+    </plurals>
+</resources>

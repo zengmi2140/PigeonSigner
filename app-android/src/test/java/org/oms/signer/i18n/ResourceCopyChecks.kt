@@ -5,7 +5,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.oms.signer.R
 
 /** Read the checked-in strings on the host JVM, where android.content.res.Resources is a stub. */
-private fun catalog(folder: String): Map<String, String> {
+private fun catalog(folder: String, constantsOnly: Boolean = false): Map<String, String> {
     val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
     val directory = File("src/main/res/$folder")
     return buildMap {
@@ -13,13 +13,14 @@ private fun catalog(folder: String): Map<String, String> {
             val strings = builder.parse(source).getElementsByTagName("string")
             for (index in 0 until strings.length) {
                 val node = strings.item(index)
+                if (constantsOnly && node.attributes.getNamedItem("translatable")?.nodeValue != "false") continue
                 put(node.attributes.getNamedItem("name").nodeValue, node.textContent)
             }
         }
     }
 }
 
-private val chinese by lazy { catalog("values-b+zh+Hans") }
+private val chinese by lazy { catalog("values", constantsOnly = true) + catalog("values-b+zh+Hans") }
 private val english by lazy { catalog("values") }
 private val names by lazy { R.string::class.java.fields.associate { it.getInt(null) to it.name } }
 
@@ -53,6 +54,34 @@ fun checkPublicCopy() {
     expect(R.string.common_temporary_wallet, "临时钱包", "Temporary wallet")
     expect(R.string.common_list_view, "列表视图", "List view")
     expect(R.string.common_policy_invalid, "多签配置无效，请重新扫描。", "Invalid multisig setup. Scan again.")
+    expect(R.string.review_suspected_change_unverified, "疑似找零（未验证，仍按对外付款展示）",
+        "Possible change (unverified, shown as an outgoing payment)")
+    formatted(R.string.review_own_receive_not_change, "这是本钱包的收款地址，不是找零，仍按付款展示。地址索引 #27",
+        "This is a receive address in this wallet, not change. It is still shown as a payment. Address index #27", 27)
+    expect(R.string.review_multisig_policy_verified, "多签钱包策略已验证", "Multisig policy verified")
+    check("所有输出均按对外付款展示，请逐一核对" in chineseString(R.string.review_multisig_limited_notice))
+    check("All outputs are shown as payments. Check each one carefully." in englishString(R.string.review_multisig_limited_notice))
+    expect(R.string.review_discard, "放弃交易", "Discard transaction")
+    expect(R.string.signing_resume, "继续签名", "Resume signing")
+    expect(R.string.signing_abandon_cancel, "继续签名", "Continue signing")
+    expect(R.string.signing_abandon_confirm, "放弃交易", "Discard transaction")
+    expect(R.string.review_slide_to_sign, "滑动确认交易", "Slide to confirm")
+    expect(R.string.review_total_outflow_including_fee, "本次总转出（含手续费）", "Total including fee")
+    expect(R.string.review_total_payments_excluding_fee, "对外付款合计（不含手续费）", "Total payments (excluding fee)")
+    expect(R.string.review_fee_unverified_title, "手续费未核验 · 请勿重复签名", "Fee not verified · Do not sign again")
+    formatted(R.string.review_warning_high_fee, "手续费超过对外付款总额的 25%。", "The fee exceeds 25% of the total payments.", "25")
+    formatted(R.string.review_warning_high_fee_rate, "手续费率不低于 30 sat/vB。", "The fee rate is at least 30 sat/vB.", "30")
+    formatted(R.string.review_warning_change_index_far, "找零地址 #137 的派生索引较大。恢复钱包时，可能需要扩大扫描范围。", "Change address #137 is far ahead in the derivation path. You may need to increase the wallet scan range when restoring it.", 137)
+    check(chineseString(R.string.review_warning_fee_with_share).format("手续费超过 25%。", "占比 26%。") ==
+        "手续费超过 25%。占比 26%。")
+    check(englishString(R.string.review_warning_fee_with_share).format("High fee.", "Check the amount.") ==
+        "High fee. Check the amount.")
+    check(chinesePlurals.getValue("review_foreign_inputs_warning" to "other").format(java.util.Locale.CHINA, 2) == "有 2 个输入不属于当前钱包，本机不会为其签名。合并多方输入时，请核对整笔交易。")
+    check(englishPlurals.getValue("review_foreign_inputs_warning" to "one").format(java.util.Locale.US, 1) == "1 input does not belong to this wallet. This signer will not sign it. Check the entire transaction when combining inputs from multiple parties.")
+    check(englishPlurals.getValue("review_foreign_inputs_warning" to "other").format(java.util.Locale.US, 2) == "2 inputs do not belong to this wallet. This signer will not sign them. Check the entire transaction when combining inputs from multiple parties.")
+    check(chinesePlurals.getValue("review_summary_input_count" to "other").format(java.util.Locale.CHINA, 1) == "1 笔")
+    check(chinesePlurals.getValue("review_signatures_count" to "other").format(java.util.Locale.CHINA, 2) == "2 个有效签名")
+    check(englishPlurals.getValue("review_signatures_count" to "one").format(java.util.Locale.US, 1) == "1 valid signature")
 }
 
 private fun pluralCatalog(folder: String): Map<Pair<String, String>, String> = buildMap {

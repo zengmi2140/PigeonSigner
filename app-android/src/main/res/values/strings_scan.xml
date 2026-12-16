@@ -1,0 +1,31 @@
+<resources>
+  <string name="scan_ffi_error_malformed" translatable="false">二维码格式或分片无效</string>
+  <string name="scan_ffi_error_conflict" translatable="false">扫描中格式、消息身份或分片内容改变，请重新开始</string>
+  <string name="scan_ffi_error_too_large" translatable="false">二维码超过资源限制，请重新开始</string>
+  <string name="scan_ffi_error_timeout" translatable="false">扫描超时，请重新开始</string>
+  <string name="scan_ffi_error_stale_generation" translatable="false">旧扫描结果已丢弃</string>
+  <string name="scan_ffi_error_clock_reversed" translatable="false">扫描时钟回退</string>
+  <string name="scan_ffi_error_not_psbt" translatable="false">重组结果不是 PSBT</string>
+  <string name="scan_ffi_error_codec" translatable="false">二维码编解码器失败</string>
+  <string name="scan_ffi_error_unsupported_network" translatable="false">不支持的网络地址</string>
+  <string name="scan_ffi_error_other_text" translatable="false">无法识别此二维码，请扫描交易、地址或多签配置</string>
+  <string name="scan_error_multiple_qr">More than one QR code is visible. Show only one at a time.</string>
+  <string name="scan_error_unreadable_qr">Couldn’t read this QR code.</string>
+  <string name="scan_error_invalid_qr_text">This QR code has invalid text or exceeds the size limit.</string>
+  <string name="scan_error_address_not_found">No Bitcoin address found. Check the QR code and scan again.</string>
+  <string name="scan_error_qr_malformed">The QR code format or one of its parts is invalid.</string>
+  <string name="scan_error_qr_conflict">The QR code changed during scanning. Start scanning again.</string>
+  <string name="scan_error_qr_too_large">This QR code exceeds the scan limits. Start scanning again.</string>
+  <string name="scan_error_qr_timeout">Scanning timed out. Start again.</string>
+  <string name="scan_error_stale_result">This scan result is no longer valid. Scan again.</string>
+  <string name="scan_error_clock_reversed">The scanner time changed unexpectedly. Start scanning again.</string>
+  <string name="scan_error_not_psbt">This QR code doesn’t contain a valid PSBT.</string>
+  <string name="scan_error_codec">The QR code couldn’t be decoded. Try scanning again.</string>
+  <string name="scan_error_network_unsupported">This Bitcoin network isn’t supported.</string>
+  <string name="scan_error_unknown">This QR code couldn’t be recognized. Check it and try again.</string>
+  <string name="scan_error_scan_failed">Scanning failed. Start scanning again.</string>
+  <string name="scan_error_camera_start">Couldn’t start the camera. Check camera permission or close any other app using the camera, then try again.</string>
+  <string name="scan_qr_description">QR code</string>
+  <string name="scan_qr_frame_static">Single static QR code</string>
+  <string name="scan_qr_frame_progress">Frame %1$d of %2$d</string>
+</resources>

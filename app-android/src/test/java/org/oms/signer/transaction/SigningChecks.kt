@@ -27,9 +27,13 @@ import org.oms.signer.session.SessionController
 import org.oms.signer.session.TestCardIdentityCrypto
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
+import org.oms.signer.bindings.SignSnapshot
+import org.oms.signer.bindings.SignState
+import org.oms.signer.session.applyTransactionSigningResult
 import org.oms.signer.session.transactionObserver
 import org.oms.signer.ui.transaction.multisigThresholdText
 import org.oms.signer.ui.transaction.signingProgressText
+import org.oms.signer.ui.transaction.signingInterruptedText
 
 private const val SIGNING_CARD_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
@@ -65,7 +69,8 @@ fun main() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     val (cardRegistry, cardBinding) = signingTestRegistry()
 
-    for (name in listOf("review", "multi")) {
+    for (english in listOf(true, false)) for (name in listOf("review", "multi")) {
+        org.oms.signer.i18n.installCardLanguage(english)
         var exits = 0
         val host = SessionController(dispatcher, { exits++ }, keycardRegistry = cardRegistry)
         suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
@@ -118,11 +123,26 @@ fun main() = runBlocking {
         scan()
         val next = checkNotNull(host.state.value.transaction.review)
         check(next.transactionId != first.transactionId)
+        check(!host.state.value.transaction.reviewConfirmed && host.state.value.transaction.signProgress == null)
         host.startSigning(first.sessionId, first.transactionId)
         check(host.state.value.page == HostPage.REVIEW)
         host.confirmAndSign(next.sessionId, next.transactionId); idle()
         withTimeout(5000) { while (host.state.value.page != HostPage.CARD_REAUTHORIZE || host.state.value.busy) delay(5) }
         check(host.state.value.page == HostPage.CARD_REAUTHORIZE)
+        if (name == "multi") {
+            // Simulate an observer result to exercise session routing without a card.
+            val progress = SignProgress(next.sessionId, next.transactionId, 1u, next.inputCount)
+            host.applyTransactionSigningResult(SignSnapshot(SignState.INTERRUPTED, progress, "Disconnected") to null)
+            check(host.state.value.page == HostPage.INTERRUPTED && !host.state.value.transaction.reviewConfirmed)
+            host.showSigningAbandon()
+            check(host.state.value.transaction.confirmSigningAbandon)
+            host.keepSigning()
+            check(!host.state.value.transaction.confirmSigningAbandon && host.state.value.transaction.signProgress == progress)
+            host.resumeSigning(first.sessionId, first.transactionId); idle()
+            check(host.state.value.page == HostPage.INTERRUPTED)
+            host.resumeSigning(next.sessionId, next.transactionId); idle()
+            check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.transaction.signedPsbt == null)
+        }
         host.endSession()
         withTimeout(10000) { while (exits == 0) delay(1) }
         check(exits == 1 && host.state.value.page == HostPage.ENDED && host.state.value.transaction.signedPsbt == null)
@@ -202,6 +222,40 @@ fun main() = runBlocking {
         "1 / 2 笔输入已达到多签门限")
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(multisigThreshold = null), singleOneProgress)
         .contains("核对其余输入的签名状态"))
+
+    // Compare English and Simplified Chinese signing copy, including singular counts and session-only progress.
+    org.oms.signer.i18n.installCardLanguage(english = true)
+    check(signingProgressText(1u, 1u) == "Signatures: 1 / 1")
+    check(signingInterruptedText("Disconnected", 1u) ==
+        "The card was removed. 1 signature remains. Your progress is saved only for this session. Tap the same card to continue.")
+    check(signingInterruptedText("Timeout", 2u) ==
+        "Timed out while communicating with the card. 2 signatures remain. Your progress is saved only for this session. Tap the same card to continue.")
+    check(signingInterruptedText("AuthorizationRequired", 0u) ==
+        "Card authorization required. Your progress is saved only for this session. Tap the same card to continue.")
+    check(signingInterruptedText("unexpected", 1u).startsWith("Signing was interrupted. 1 signature remains."))
+    val englishThreshold = sampleReview.copy(thresholdMetAfterSigning = 1u)
+    check(multisigThresholdText(englishThreshold, false) ==
+        "After this device signs, 1 / 2 inputs should meet the multisig threshold")
+    check(multisigThresholdText(englishThreshold, true) ==
+        "The multisig threshold has been met for 1 / 2 inputs")
+    check(multisigThresholdText(sampleReview.copy(inputCount = 1u, thresholdMetAfterSigning = 1u), true) ==
+        "The multisig threshold has been met for 1 / 1 input")
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("Return to wallet"))
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("Return to wallet", "Clear and exit"))
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null) ==
+        "Partially signed. Scan with your watch-only wallet, then send the PSBT to the other cosigners.")
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null) ==
+        "Scan with a watch-only wallet to broadcast the transaction.")
+    val singleSignatureReview = sampleReview.copy(multisigThreshold = null, inputCount = 3u)
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(singleSignatureReview, singleOneProgress) ==
+        "This device signed 1 input. Check the remaining inputs in your watch-only wallet.")
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(singleSignatureReview, SignProgress(1u, 1u, 2u, 2u)) ==
+        "This device signed 2 inputs. Check the remaining inputs in your watch-only wallet.")
+    org.oms.signer.i18n.installCardLanguage()
+    check(signingInterruptedText("Disconnected", 1u) ==
+        "卡片已移开。还差 1 条签名。本次会话内的签名进度会保留，贴回同一张卡即可继续。")
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("返回钱包"))
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("返回钱包", "清空并退出"))
 
     // Cancel signing tap -> immediately re-confirm same tx -> late callback from first attempt must not advance second.
     run {

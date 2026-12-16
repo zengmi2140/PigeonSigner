@@ -7,7 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.MotionEvent
 
 /** UI synchronization shared by independent review and signing acceptance. */
-private const val REVIEW_SLIDER = "滑动确认交易"
+private val reviewSlider get() = org.oms.signer.i18n.CardText.get(R.string.review_slide_to_sign)
 
 class UiActions(private val test: Instrumentation) {
     private fun root(): AccessibilityNodeInfo? {
@@ -87,7 +87,7 @@ class UiActions(private val test: Instrumentation) {
         walk(node)
         return text.toString()
     }
-    fun scrollToBottom(confirmText: String = REVIEW_SLIDER) {
+    fun scrollToBottom(confirmText: String = reviewSlider) {
         val metrics=DisplayMetrics()
         @Suppress("DEPRECATION")
         test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
@@ -97,7 +97,7 @@ class UiActions(private val test: Instrumentation) {
             test.waitForIdleSync()
             val windowRoot=root()
             var action=find(windowRoot,confirmText)
-            while(confirmText != REVIEW_SLIDER && action!=null && !action.isClickable)action=action.parent
+            while(confirmText != reviewSlider && action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
             val before=signature(windowRoot)
             if (scroll(windowRoot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
@@ -125,7 +125,7 @@ class UiActions(private val test: Instrumentation) {
         error("review body did not reach its end; confirm=${find(root(),confirmText)?.parent?.isEnabled}")
     }
     fun dragReviewSlider(fraction: Float = 1f) {
-        val bounds = onScreen(REVIEW_SLIDER)
+        val bounds = onScreen(reviewSlider)
         val density = test.targetContext.resources.displayMetrics.density
         val startX = bounds.left + 28f * density
         val endX = startX + (bounds.right - 2f - startX) * fraction

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_progress">Signatures: %1$d / %2$d</string>
+    <string name="signing_threshold_expected">After this device signs, %1$s should meet the multisig threshold</string>
+    <string name="signing_threshold_reached">The multisig threshold has been met for %1$s</string>
+    <string name="signing_resume">Resume signing</string>
+    <string name="signing_discard">Discard transaction</string>
+    <string name="signing_paused_title">Signing paused</string>
+    <string name="signing_reason_disconnected">The card was removed.</string>
+    <string name="signing_reason_timeout">Timed out while communicating with the card.</string>
+    <string name="signing_reason_authorization">Card authorization required.</string>
+    <string name="signing_reason_unknown">Signing was interrupted.</string>
+    <string name="signing_interrupted_saved">%1$s Your progress is saved only for this session. Tap the same card to continue.</string>
+    <string name="signing_busy_title">Signing in progress. Do not remove the card.</string>
+    <string name="signing_busy_instruction">Each signature is independently verified on this device before it is added to the transaction.</string>
+    <string name="signing_progress_label">Signatures complete</string>
+    <string name="signing_abandon_title">Stop signing and discard this transaction?</string>
+    <string name="signing_abandon_interrupted">You’ll lose this transaction and any signatures added in this session. The wallet on your card won’t change.</string>
+    <string name="signing_abandon_active">This will end your session and discard the transaction and any signatures added in this session.</string>
+    <string name="signing_abandon_confirm">Discard transaction</string>
+    <string name="signing_abandon_cancel">Continue signing</string>
+    <string name="signed_qr_return_wallet">Return to wallet</string>
+    <string name="signed_qr_clear_exit">Clear and exit</string>
+    <string name="signed_qr_summary_broadcast">Scan with a watch-only wallet to broadcast the transaction.</string>
+    <string name="signed_qr_summary_multisig">Partially signed. Scan with your watch-only wallet, then send the PSBT to the other cosigners.</string>
+    <string name="signed_qr_title">Scan this QR code with your watch-only wallet</string>
+    <string name="signed_qr_failed">Could not generate a QR code. Try changing the QR density below, or return to the wallet and try again.</string>
+    <string name="signed_qr_description">Signed transaction QR code</string>
+    <string name="signed_qr_animated_label">PSBT · UR</string>
+    <string name="signed_qr_frame_progress">Frame %1$d / %2$d</string>
+    <string name="signed_qr_settings_open">Adjust QR density and speed</string>
+    <string name="signed_qr_settings_close">Hide QR settings</string>
+    <string name="signed_qr_density_label">QR density</string>
+    <string name="signed_qr_density_low">Low</string>
+    <string name="signed_qr_density_medium">Medium</string>
+    <string name="signed_qr_density_high">High</string>
+    <string name="signed_qr_speed_label">Animation speed</string>
+    <string name="signed_qr_speed_slow">Slow</string>
+    <string name="signed_qr_speed_standard">Normal</string>
+    <string name="signed_qr_speed_fast">Fast</string>
+    <string name="signed_qr_resume_playback">Resume</string>
+    <string name="signed_qr_pause_playback">Pause</string>
+    <plurals name="signing_interrupted_remaining">
+        <item quantity="one">%1$s %2$d signature remains. Your progress is saved only for this session. Tap the same card to continue.</item>
+        <item quantity="other">%1$s %2$d signatures remain. Your progress is saved only for this session. Tap the same card to continue.</item>
+    </plurals>
+    <plurals name="signed_qr_summary_partial">
+        <item quantity="one">This device signed %1$d input. Check the remaining inputs in your watch-only wallet.</item>
+        <item quantity="other">This device signed %1$d inputs. Check the remaining inputs in your watch-only wallet.</item>
+    </plurals>
+    <plurals name="signing_threshold_count">
+        <item quantity="one">%1$d / %2$d input</item>
+        <item quantity="other">%1$d / %2$d inputs</item>
+    </plurals>
+</resources>

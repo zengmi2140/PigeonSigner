@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_slide_to_sign">Slide to confirm</string>
+    <string name="review_scroll_full_transaction">Scroll to the bottom to confirm.</string>
+    <string name="review_zero_payments_change_only">No outgoing payments · change only</string>
+    <string name="review_unverified_multisig_change">Multisig setup missing · change cannot be verified</string>
+    <string name="review_no_change">No change outputs</string>
+    <string name="review_total_outflow_including_fee">Total including fee</string>
+    <string name="review_total_payments_excluding_fee">Total payments (excluding fee)</string>
+    <string name="review_fee_summary">%1$s sats · %2$s sat/vB</string>
+    <string name="review_fee_reported">Fee reported by the watch-only wallet: %1$s sats · %2$s sat/vB</string>
+    <string name="review_inputs_summary">%1$s · %2$s BTC</string>
+    <string name="review_fee_percent_of_verified_spend">The fee is %1$s of the verified total spend.</string>
+    <string name="review_warning_fee_with_share">%1$s %2$s</string>
+    <string name="review_time_lock">nLockTime: %1$d</string>
+    <string name="review_warning_unverified_inputs">Some input values are unverified because full previous transactions were not included. The fee and input amounts could not be independently verified. Never sign the same transaction again in response to a watch-only wallet prompt.</string>
+    <string name="review_warning_high_fee">The fee exceeds %1$s%% of the total payments.</string>
+    <string name="review_warning_high_fee_rate">The fee rate is at least %1$s sat/vB.</string>
+    <string name="review_warning_high_fee_generic">This transaction has a high fee. Review it carefully before signing.</string>
+    <string name="review_warning_high_fee_rate_generic">This transaction has a high fee rate. Review it carefully before signing.</string>
+    <string name="review_warning_change_index_far">Change address #%1$d is far ahead in the derivation path. You may need to increase the wallet scan range when restoring it.</string>
+    <string name="review_warning_generic">Review this transaction carefully before signing.</string>
+    <string name="review_wallet_payment_saved">Spending from %1$s</string>
+    <string name="review_saved_wallet_fallback">Saved wallet</string>
+    <string name="review_wallet_payment_temporary">Temporary wallet</string>
+    <string name="review_signing_with_card">Signing with %1$s</string>
+    <string name="review_card_cleared_when_leaving">%1$s · Wallet cleared on exit</string>
+    <string name="review_multisig_limited_notice">Limited verification: the multisig setup has not been imported, so this device cannot identify change. All outputs are shown as payments. Check each one carefully.</string>
+    <string name="review_multisig_notice_title">About the missing multisig setup</string>
+    <string name="review_multisig_notice_detail">Multisig addresses are derived from all cosigners’ public keys. This device currently has only this card’s public account.\n\nImport the multisig setup on the wallet details page to identify change and verify inputs automatically. If you continue signing now, identify change in your watch-only wallet and compare it with information from an independent, trusted source.</string>
+    <string name="review_multisig_policy_verified">Multisig policy verified</string>
+    <string name="review_signing_input_threshold">This device will sign %1$s. Each input requires %2$s.</string>
+    <string name="review_payment_heading">Recipient %1$d</string>
+    <string name="review_external_address_kind">External address · %1$s</string>
+    <string name="review_suspected_change_unverified">Possible change (unverified, shown as an outgoing payment)</string>
+    <string name="review_own_receive_not_change">This is a receive address in this wallet, not change. It is still shown as a payment. Address index #%1$d</string>
+    <string name="review_verify_payment_output">Verify payment output %1$d character by character</string>
+    <string name="review_data_output">Data output (OP_RETURN)</string>
+    <string name="review_op_return_notice">This output sends 0 BTC. Once confirmed, its data will be public and cannot be removed. If this is a regular payment, check where it came from.</string>
+    <string name="review_change_returned">Change · returned to this wallet</string>
+    <string name="review_change_index">Index %1$d</string>
+    <string name="review_verify_change_output">Verify change output %1$d character by character</string>
+    <string name="review_inputs_consumed">Inputs</string>
+    <string name="review_network_fee">Network fee</string>
+    <string name="review_fee_unverified_title">Fee not verified · Do not sign again</string>
+    <string name="review_unverified_fee_details_title">About the unverified fee</string>
+    <string name="review_unverified_fee_details">For SegWit transactions with multiple inputs, some watch-only wallets omit full previous transactions to reduce QR code size. Without them, this device can only show the fee reported by the watch-only wallet and cannot calculate it independently. Check the recipient addresses and fee. If your watch-only wallet asks you to sign the same transaction again, refuse.\n\nTo require fee verification every time, turn on Strict fee verification in Settings, or use a Taproot account.</string>
+    <string name="review_verify_full_address">Verify full address →</string>
+    <string name="review_verify_change_address_title">Verify full change address</string>
+    <string name="review_verify_address_title">Verify full address</string>
+    <string name="review_collapse_character_view">Hide character-by-character view</string>
+    <string name="review_expand_character_view">Show character-by-character view</string>
+    <string name="review_address_character_index">Character %1$d</string>
+    <string name="review_back_to_transaction_review">Back to transaction review</string>
+    <string name="review_back_to_wallet">Back to wallet</string>
+    <string name="review_discard">Discard transaction</string>
+    <string name="review_transaction_not_signed">Transaction not signed</string>
+    <string name="review_rescan_account_hint">Check the selected account in your watch-only wallet, then scan again.</string>
+    <plurals name="review_outgoing_payments_count">
+        <item quantity="one">%d outgoing payment</item>
+        <item quantity="other">%d outgoing payments</item>
+    </plurals>
+    <plurals name="review_verified_change_count_plural">
+        <item quantity="one">%d verified change output</item>
+        <item quantity="other">%d verified change outputs</item>
+    </plurals>
+    <plurals name="review_inputs_count">
+        <item quantity="one">%d input</item>
+        <item quantity="other">%d inputs</item>
+    </plurals>
+    <plurals name="review_summary_input_count">
+        <item quantity="one">%d input</item>
+        <item quantity="other">%d inputs</item>
+    </plurals>
+    <plurals name="review_signatures_count">
+        <item quantity="one">%d valid signature</item>
+        <item quantity="other">%d valid signatures</item>
+    </plurals>
+    <plurals name="review_foreign_inputs_warning">
+        <item quantity="one">%1$d input does not belong to this wallet. This signer will not sign it. Check the entire transaction when combining inputs from multiple parties.</item>
+        <item quantity="other">%1$d inputs do not belong to this wallet. This signer will not sign them. Check the entire transaction when combining inputs from multiple parties.</item>
+    </plurals>
+    <plurals name="review_foreign_inputs_multisig_warning">
+        <item quantity="one">%1$d input could not be verified against this multisig wallet. This signer will sign only inputs it can verify. Check the entire transaction when combining inputs from multiple parties.</item>
+        <item quantity="other">%1$d inputs could not be verified against this multisig wallet. This signer will sign only inputs it can verify. Check the entire transaction when combining inputs from multiple parties.</item>
+    </plurals>
+</resources>

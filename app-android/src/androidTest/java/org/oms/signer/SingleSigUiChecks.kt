@@ -18,7 +18,6 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(scenario in 0..4)
     val purpose=intArrayOf(44,49,84,86,86)[scenario]
     val label=arrayOf("p2pkh","p2sh-p2wpkh","p2wpkh","p2tr","p2tr")[scenario]
-    val typeLabel=arrayOf("传统 P2PKH","嵌套隔离见证","原生隔离见证","Taproot","Taproot")[scenario]
     val kind=when(purpose){44->AccountType.P2PKH;49->AccountType.P2SH_P2WPKH;84->AccountType.P2WPKH;else->AccountType.P2TR}
     val sighash=if(scenario==3)"DEFAULT" else "ALL"
     val name="$label-$sighash"
@@ -43,8 +42,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(host.state.value.wallet?.accountType==kind)
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
-    ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    ui.seek("切换导出格式与速度");ui.onScreen("账户二维码")
+    ui.click(activity.getString(R.string.common_export_account));ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
+    ui.seek(activity.getString(R.string.account_export_formats_toggle));ui.onScreen(activity.getString(R.string.account_export_qr_description))
     val account=checkNotNull(host.state.value.accountExport)
     check(account.text==golden(0).text && account.accountType==kind && account.purpose==purpose.toUInt() && account.depth==3.toUByte())
     val cbor=accountCbor(account)
@@ -54,23 +53,23 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("account_cbor",android.util.Base64.encodeToString(cbor,android.util.Base64.NO_WRAP))
     })
     UiSnapshots.capture(test,"issue69-$name-account-ur")
-    ui.click("切换导出格式与速度")
-    ui.click("单张文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
+    ui.click(activity.getString(R.string.account_export_formats_toggle))
+    ui.click(activity.getString(R.string.account_export_text_qr));UiSnapshots.capture(test,"issue69-$name-account-text")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
-    ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}
-    ui.click("收款地址");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS}
+    ui.click(activity.getString(R.string.common_done));ui.await{host.state.value.page==HostPage.WALLET}
+    ui.click(activity.getString(R.string.account_address_receive_chain));ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS}
     check(host.state.value.addressBook.rows.subList(0,3)==java.util.Arrays.asList(*golden(0).receive))
     UiSnapshots.capture(test,"issue69-$name-receive")
-    ui.click("找零地址");ui.await{!host.state.value.busy && host.state.value.addressBook.chain==AddressChain.CHANGE}
+    ui.click(activity.getString(R.string.account_address_change_chain));ui.await{!host.state.value.busy && host.state.value.addressBook.chain==AddressChain.CHANGE}
     check(host.state.value.addressBook.rows.subList(0,3)==java.util.Arrays.asList(*golden(0).change))
-    ui.click("扫码核验地址");ui.await{host.state.value.page==HostPage.ADDRESS_SCAN}
+    ui.click(activity.getString(R.string.account_wallet_verify_address));ui.await{host.state.value.page==HostPage.ADDRESS_SCAN}
     test.runOnMainSync{host.publicScanResult(PublicScanResult.Address(golden(0).change[2]))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS_RESULT}
     val found=checkNotNull(host.state.value.addressBook.lookup?.match)
     check(found.index==2u && found.chain==AddressChain.CHANGE)
     UiSnapshots.capture(test,"issue69-$name-address-result")
-    ui.click("返回地址列表");ui.click("返回");ui.await{host.state.value.page==HostPage.WALLET}
+    ui.click(activity.getString(R.string.account_wallet_return_address_list));ui.click(activity.getString(R.string.common_back));ui.await{host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("single-sig-$label-3-$sighash.psbt")
     val payload=ByteArray(source.available());try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
@@ -93,14 +92,14 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         check(java.util.Arrays.equals(recovered,payload))
     } finally {decoder.close();encoder.close()}
 
-    ui.click("返回");ui.await{host.state.value.page==HostPage.REVIEW}
-    ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}
+    ui.click(activity.getString(R.string.common_back));ui.await{host.state.value.page==HostPage.REVIEW}
+    ui.click(activity.getString(R.string.review_discard));ui.await{host.state.value.page==HostPage.WALLET}
     val summary = "PASS: $name card-profile export, receive/change lookup, review, confirm to card tap and QR codec roundtrip; optical/NFC untested"
     test.sendStatus(1,Bundle().apply {
         putString("single_sig_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")
     })
     writeSessionStatus(test, SINGLESIG_STATUS, summary)
-    ui.click("返回");ui.seek("将清空本次临时钱包与未完成的交易数据。");ui.click("清空并退出")
+    ui.click(activity.getString(R.string.common_back));ui.seek(activity.getString(R.string.card_access_exit_wallet_body));ui.click(activity.getString(R.string.card_access_exit_clear))
     SystemClock.sleep(15000);error("single-sig process survived shutdown")
 }

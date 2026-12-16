@@ -317,7 +317,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                                 rejection = RejectionView("signing_rejected",
                                     if (failure is SessionException.CardWalletMismatch)
                                         hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
-                                    else status?.reason ?: CardText.get(R.string.card_access_signing_ended)),
+                                    else status?.reason?.let(::signingRejection) ?: CardText.get(R.string.card_access_signing_ended)),
                             ),
                             cardSession = it.cardSession.copy(
                                 sessionPin = sessionPin,
@@ -621,7 +621,7 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
                             transaction = it.transaction.copy(
                                 review = null,
                                 reviewConfirmed = false,
-                                rejection = RejectionView("signing_rejected", status.reason ?: CardText.get(R.string.card_access_signature_rejected)),
+                                rejection = RejectionView("signing_rejected", signingRejection(status.reason)),
                             ),
                             cardSession = it.cardSession.copy(sessionPin = false),
                             busy = false,

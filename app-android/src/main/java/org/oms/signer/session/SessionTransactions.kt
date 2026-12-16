@@ -1,6 +1,7 @@
 package org.oms.signer.session
 
 import org.oms.signer.R
+import org.oms.signer.i18n.CardText
 import kotlinx.coroutines.launch
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
@@ -22,9 +23,9 @@ import org.oms.signer.qr.isMultisig
 
 internal fun crossNetworkScanMessage(activeNetwork: AppNetwork, scannedNetwork: AppNetwork?): String? = when {
     activeNetwork == AppNetwork.BITCOIN && scannedNetwork == AppNetwork.SIGNET ->
-        "这是 Signet 测试网数据，当前处于比特币主网模式。如需使用测试网，请返回首页点击右上角「设置」切换网络。"
+        CardText.get(R.string.tx_signet)
     activeNetwork == AppNetwork.SIGNET && scannedNetwork == AppNetwork.BITCOIN ->
-        "这是比特币主网数据，当前处于 Signet 测试网模式。如需使用主网，请返回首页点击右上角「设置」切换网络。"
+        CardText.get(R.string.tx_mainnet)
     else -> null
 }
 
@@ -89,7 +90,7 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
             is org.oms.signer.camera.PublicScanResult.PolicyText -> previewMultisig(result.text)
             is org.oms.signer.camera.PublicScanResult.PolicyUrOutput -> previewMultisigUrOutput(result.cbor)
             is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-            else -> scanFailed("此二维码不是多签配置，请重新扫描。")
+            else -> scanFailed(CardText.get(R.string.tx_wrong_policy))
         }
         return
     }
@@ -130,7 +131,7 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
                 transaction = null
                 TransactionImport(scanError = crossMessage)
             } else {
-                TransactionImport(rejection = RejectionView(failure.code, failure.reason))
+                TransactionImport(rejection = transactionRejection(failure.code, failure.reason))
             }
         }
     }) { result ->
@@ -329,8 +330,8 @@ internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSn
             it.copy(
                 review = null,
                 reviewConfirmed = false,
-                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
-            confirmSigningAbandon = false,
+                rejection = RejectionView("signing_rejected", signingRejection(status.reason)),
+                confirmSigningAbandon = false,
             )
         }
         else -> endSession()

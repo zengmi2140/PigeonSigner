@@ -818,7 +818,7 @@ class SessionController(
                                 transaction = it.transaction.copy(
                                     review = null,
                                     reviewConfirmed = false,
-                                    rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                                    rejection = RejectionView("signing_rejected", signingRejection(status.reason)),
                                 ),
                                 cardSession = it.cardSession.copy(sessionPin = false, waitingForTap = false),
                                 busy = false,

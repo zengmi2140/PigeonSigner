@@ -55,14 +55,14 @@
 
 - Compose 直接调用 `stringResource(R.string.settings_language_title)`。非 Compose 层用 [UiMessage](../../app-android/src/main/java/org/oms/signer/i18n/UiMessage.kt) 保留消息标识，显示时调用 `UiMessages.resolve(context, message)`。传入当前 Activity 或 `LocalContext.current`，避免应用上下文的系统次选回退。
 - 参数以 `UiMessageArgument.PublicText`、`PublicInt`、`PublicLong` 显式标记。调用方先审核数据能否公开。资源 ID 仅供当前构建内解析，持久化及跨进程协议继续使用稳定业务标识。
-- 语言菜单用 `strings_language.xml`。公共组件、设置帮助、钱包和账户分别使用 common、settings、help、wallet、account 模块；卡片与共用错误使用 card、card_error；扫码、审核、签名及二维码使用 scan、review、signing、qr。通用无障碍描述放在 a11y，特定页面描述随所属模块维护。
+- 语言菜单用 `strings_language.xml`。公共组件、设置帮助、钱包和账户分别使用 common、settings、help、wallet、account 模块；卡片与共用错误使用 card、card_error；扫码与二维码、交易拒绝、审核及签名使用 scan、transaction、review、signing。通用无障碍描述放在 a11y，特定页面描述随所属模块维护。
 
-例如，若审核页资源 `review_input_count` 使用 `%1$d` 展示公开输入数量，调用方式如下。
+例如，若审核页资源 `review_inputs_count` 使用 `%1$d` 展示公开输入数量，调用方式如下。
 
 ```kotlin
 val title = UiMessage.Text(R.string.settings_language_title)
 val inputs = UiMessage.Plural(
-    R.plurals.review_input_count,
+    R.plurals.review_inputs_count,
     inputCount,
     listOf(UiMessageArgument.PublicInt(inputCount)),
 )
@@ -79,6 +79,12 @@ val inputs = UiMessage.Plural(
 - 识别、信任及会话提示用 `strings_card_access.xml`，开卡与恢复用 `strings_card_init.xml`，卡片记录、凭据和重置用 `strings_card_manage.xml`。卡片与交易共享的 `HostError` 由 `CardErrors.kt` 统一映射到 `strings_card_errors.xml`。调用方传入错误及实际卡型，通过 `hostErrorTitle`、`hostErrorMessage` 和 `cardErrorAction` 显示，动作按 `CardErrorActionKind` 分派。
 - 主进程和会话进程分别在 Activity 创建时绑定当前语言的 Android 资源。`CardText` 使用 `UiMessages` 解析公开文案，不保存 Activity。JVM 用例通过 `installCardLanguage` 注入同一套 XML。可传公开卡片名称、版本、键盘按键标签、已允许公开的长度或位置等，禁止传用户输入值。已知尝试次数使用数量资源，未报告次数、已锁定和写入结果未知各自独立处理。
 - 英文按比特币钱包习惯表达。用 `Back up recovery phrase` 提醒备份，`Restore wallet` 表示恢复已有钱包，`Tap the same card` 强调必须使用同一张卡。写入中断须明确是否已发出命令、哪些信息仍待核对和允许执行的下一步。用中文原文逐项撰写、复核，私有文案不得上传外部翻译服务。
+
+### 扫码、交易与签名
+
+- 扫码器和二维码播放进度使用 `strings_scan.xml`。跨网络、配置类型不符和交易拒绝使用 `strings_transaction.xml`。审核、地址逐字符核对及风险提示使用 `strings_review.xml`。签名、续签及签后二维码使用 `strings_signing.xml`。四组共用进程内的 `CardText` 和 JVM 资源加载器。
+- 交易拒绝和审核警告优先按 core 的代码选文案。现有 FFI 仅在消息中提供部分位置、阈值、扫码和签名失败详情。只按已知格式读取展示参数，保留输入或输出序号、地址索引及签名项编号各自的含义。原始匹配常量标记为 `translatable="false"`，不交给译者。不认识的错误显示本地化失败提示，不把原始诊断或扫码内容插入界面。引擎消息变化时同步检查映射与公开夹具。
+- 找零、金额和手续费核验、警告、签名进度与多签门限均取自审核或签名结果。区分观察钱包申报的手续费和已核验手续费，保留拒绝重复签名的提醒。未导入多签配置时提示逐项核对所有输出。签名进度仅指本次会话内已验签的结果，导出 PSBT 不代表交易已广播。
 
 ## 新增语言
 

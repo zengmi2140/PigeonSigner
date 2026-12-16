@@ -19,11 +19,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.bindings.SignProgress
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText as TextResources
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.cborBytes
 import org.oms.signer.qr.formatQrFrameProgress
@@ -47,30 +50,30 @@ import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 
-internal const val SIGNED_QR_PRIMARY_BUTTON = "返回钱包"
-internal const val SIGNED_QR_TEMP_EXIT_BUTTON = "清空并退出"
+private val signedQrReturnWalletLabel get() = TextResources.get(R.string.signed_qr_return_wallet)
+private val signedQrClearAndExitLabel get() = TextResources.get(R.string.signed_qr_clear_exit)
 
-/** Summary hint on the signed QR screen: omits redundant (1/1) for single-sig, explains multisig progress in plain Chinese. */
+/** Localized summary hint, with concise single-sig wording and explicit multisig progress. */
 internal fun signedQrSummaryText(review: ReviewSnapshot?, progress: SignProgress?): String {
     val threshold = review?.multisigThreshold
     if (review != null && threshold != null) {
         val met = review.thresholdMetAfterSigning
         val totalInputs = review.inputCount
         return if (met >= totalInputs && totalInputs > 0u) {
-            "用观察钱包扫描后即可广播交易。"
+            TextResources.get(R.string.signed_qr_summary_broadcast)
         } else {
-            "本卡已签名。请用观察钱包扫码，再交由其他共同签名者继续签名。"
+            TextResources.get(R.string.signed_qr_summary_multisig)
         }
     }
     if (review != null && progress != null && progress.total < review.inputCount) {
-        return "本机已完成 ${progress.total} 笔输入的签名。请在观察钱包核对其余输入的签名状态。"
+        return TextResources.quantity(R.plurals.signed_qr_summary_partial, progress.total.toInt(), progress.total)
     }
-    return "用观察钱包扫描后即可广播交易。"
+    return TextResources.get(R.string.signed_qr_summary_broadcast)
 }
 
 internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
-    if (savedProfile) listOf(SIGNED_QR_PRIMARY_BUTTON)
-    else listOf(SIGNED_QR_PRIMARY_BUTTON, SIGNED_QR_TEMP_EXIT_BUTTON)
+    if (savedProfile) listOf(signedQrReturnWalletLabel)
+    else listOf(signedQrReturnWalletLabel, signedQrClearAndExitLabel)
 
 @Composable fun SignedQrScreen(state: HostState, session: SessionController, visible: Boolean) {
     val bytes = state.transaction.signedPsbt ?: return
@@ -87,17 +90,17 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
     }
 
     Page(spacing = 8.dp, foot = {
-        Primary(SIGNED_QR_PRIMARY_BUTTON, onClick = session::finishTransaction)
+        Primary(signedQrReturnWalletLabel, tag = "signed_qr_return_wallet", onClick = session::finishTransaction)
         if (!state.savedProfile) {
-            Ghost(SIGNED_QR_TEMP_EXIT_BUTTON, onClick = session::endSession)
+            Ghost(signedQrClearAndExitLabel, tag = "signed_qr_clear_exit", onClick = session::endSession)
         }
     }) {
         val height = minOf(232.dp, (LocalViewport.current - 12.dp).coerceAtLeast(120.dp))
-        Title("请用观察钱包扫描此二维码", center = true)
+        Title(TextResources.get(R.string.signed_qr_title), center = true)
         Sub(summaryText, center = true)
         multisigThresholdText(state.transaction.review, signingComplete = true)?.let { Tiny(it, center = true) }
         if (failed) {
-            Sub("二维码生成失败。请尝试调整下方二维码密度，或返回钱包重试。", center = true)
+            Sub(TextResources.get(R.string.signed_qr_failed), center = true)
         } else if (visible && state.foreground) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QrFrame(Modifier.width(height + 24.dp), innerPadding = PaddingValues(12.dp)) {
@@ -110,7 +113,7 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
                         interval = interval,
                         onFrame = {},
                         onFailure = { failed = true; showQrControls = true },
-                        description = "签名交易二维码",
+                        description = TextResources.get(R.string.signed_qr_description),
                         height = height,
                         onFrameProgress = { current, total ->
                             frameCurrent = current
@@ -124,9 +127,10 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("UR PSBT 动态码", style = AppText.Caption, color = TextSecondary)
+                        Text(TextResources.get(R.string.signed_qr_animated_label), Modifier.weight(1f), style = AppText.Caption, color = TextSecondary)
                         Text(
-                            if (frameTotal <= 1) formatQrFrameProgress(frameCurrent, frameTotal) else "第 $frameCurrent / $frameTotal 帧",
+                            if (frameTotal <= 1) formatQrFrameProgress(frameCurrent, frameTotal)
+                            else TextResources.get(R.string.signed_qr_frame_progress, frameCurrent, frameTotal),
                             style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
                             color = Color(0xff475569),
                         )
@@ -136,13 +140,19 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { showQrControls = !showQrControls }) {
+            TextButton(
+                modifier = Modifier.testTag("signed_qr_settings_toggle"),
+                onClick = { showQrControls = !showQrControls },
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        if (showQrControls) "收起二维码调节" else "调节二维码密度与速度",
+                        TextResources.get(
+                            if (showQrControls) R.string.signed_qr_settings_close
+                            else R.string.signed_qr_settings_open,
+                        ),
                         style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
                         color = Color(0xff475569),
                     )
@@ -151,34 +161,31 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
             }
             if (showQrControls) {
                 SubtleCard(spacing = 10.dp) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("单帧密度", style = AppText.Caption, color = TextSecondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Chip("低", selected = density == 10) { density = 10; failed = false }
-                            Chip("中", selected = density == 30) { density = 30; failed = false }
-                            Chip("高", selected = density == 120) { density = 120; failed = false }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(TextResources.get(R.string.signed_qr_density_label), style = AppText.Caption, color = TextSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(TextResources.get(R.string.signed_qr_density_low), modifier = Modifier.weight(1f).testTag("signed_qr_density_low"), selected = density == 10) { density = 10; failed = false }
+                            Chip(TextResources.get(R.string.signed_qr_density_medium), modifier = Modifier.weight(1f).testTag("signed_qr_density_medium"), selected = density == 30) { density = 30; failed = false }
+                            Chip(TextResources.get(R.string.signed_qr_density_high), modifier = Modifier.weight(1f).testTag("signed_qr_density_high"), selected = density == 120) { density = 120; failed = false }
                         }
                     }
                     Hairline()
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("切换速度", style = AppText.Caption, color = TextSecondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Chip("慢速", selected = interval == 500L) { interval = 500L }
-                            Chip("标准", selected = interval == 250L) { interval = 250L }
-                            Chip("快速", selected = interval == 150L) { interval = 150L }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(TextResources.get(R.string.signed_qr_speed_label), style = AppText.Caption, color = TextSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(TextResources.get(R.string.signed_qr_speed_slow), modifier = Modifier.weight(1f).testTag("signed_qr_speed_slow"), selected = interval == 500L) { interval = 500L }
+                            Chip(TextResources.get(R.string.signed_qr_speed_standard), modifier = Modifier.weight(1f).testTag("signed_qr_speed_standard"), selected = interval == 250L) { interval = 250L }
+                            Chip(TextResources.get(R.string.signed_qr_speed_fast), modifier = Modifier.weight(1f).testTag("signed_qr_speed_fast"), selected = interval == 150L) { interval = 150L }
                         }
                     }
                     Hairline()
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Chip(if (paused) "继续播放" else "暂停播放", selected = paused, onClick = { paused = !paused })
+                        Chip(
+                            TextResources.get(if (paused) R.string.signed_qr_resume_playback else R.string.signed_qr_pause_playback),
+                            modifier = Modifier.testTag("signed_qr_playback_toggle"),
+                            selected = paused,
+                            onClick = { paused = !paused },
+                        )
                     }
                 }
             }

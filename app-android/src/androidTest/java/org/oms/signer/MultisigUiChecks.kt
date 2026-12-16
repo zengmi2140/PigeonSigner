@@ -42,26 +42,26 @@ fun checkMultisigUi(test: Instrumentation) {
     val activity = openCardProfileWallet(test)
     val host = activity.session
     UiSnapshots.capture(test, "issue70-wallet-verified")
-    ui.seek("临时 · 离开即清空")
-    ui.seek("保存后，下次无需贴卡即可审核交易")
+    ui.seek(activity.getString(R.string.account_wallet_temporary_cleared))
+    ui.seek(activity.getString(R.string.account_wallet_saved_review_without_card))
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
-    ui.click("导出账户")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, activity.getString(R.string.common_account_settings)) == null)
+    ui.click(activity.getString(R.string.common_export_account))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT_QR }
     check(host.state.value.accountExport?.text == cosigner)
-    ui.click("完成")
-    ui.seek("临时 · 离开即清空")
-    ui.click("收款地址")
+    ui.click(activity.getString(R.string.common_done))
+    ui.seek(activity.getString(R.string.account_wallet_temporary_cleared))
+    ui.click(activity.getString(R.string.account_address_receive_chain))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressBook.rows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
-    ui.click("返回")
-    ui.click("扫描交易")
+    ui.click(activity.getString(R.string.common_back))
+    ui.click(activity.getString(R.string.common_scan_tx))
     ui.await { host.state.value.page == HostPage.PSBT_SCAN }
     test.runOnMainSync {
         host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.seek("多签钱包策略已验证")
+    ui.seek(activity.getString(R.string.review_multisig_policy_verified))
     ui.scrollToBottom()
     ui.dragReviewSlider()
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
@@ -71,13 +71,13 @@ fun checkMultisigUi(test: Instrumentation) {
         putInt("pid", android.os.Process.myPid()); putString("ready", "multisig")
     })
     writeSessionStatus(test, MULTISIG_STATUS, summary)
-    ui.click("返回")
+    ui.click(activity.getString(R.string.common_back))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.click("放弃交易")
+    ui.click(activity.getString(R.string.review_discard))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
-    ui.click("返回")
-    ui.seek("将清空本次临时钱包与未完成的交易数据。")
-    ui.click("清空并退出")
+    ui.click(activity.getString(R.string.common_back))
+    ui.seek(activity.getString(R.string.card_access_exit_wallet_body))
+    ui.click(activity.getString(R.string.card_access_exit_clear))
     SystemClock.sleep(15000)
     error("session did not end")
 }

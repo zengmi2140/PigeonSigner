@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_slide_to_sign">滑动确认交易</string>
+    <string name="review_scroll_full_transaction">请滚动到底，查看完整交易后再继续。</string>
+    <string name="review_zero_payments_change_only">没有对外付款 · 仅找零</string>
+    <string name="review_unverified_multisig_change">尚未导入多签配置 · 无法核验找零</string>
+    <string name="review_no_change">无找零输出</string>
+    <string name="review_total_outflow_including_fee">本次总转出（含手续费）</string>
+    <string name="review_total_payments_excluding_fee">对外付款合计（不含手续费）</string>
+    <string name="review_fee_summary">%1$s sats · %2$s sat/vB</string>
+    <string name="review_fee_reported">申报矿工费：%1$s sats · %2$s sat/vB</string>
+    <string name="review_inputs_summary">%1$s · 共 %2$s BTC</string>
+    <string name="review_fee_percent_of_verified_spend">手续费占已核验总支出的 %1$s。</string>
+    <string name="review_warning_fee_with_share">%1$s%2$s</string>
+    <string name="review_time_lock">时间锁 (nLockTime)：%1$d</string>
+    <string name="review_warning_unverified_inputs">部分输入未附带完整前序交易，输入金额与手续费无法独立核验。切勿因观察钱包提示而对同一笔交易再次签名。</string>
+    <string name="review_warning_high_fee">手续费超过对外付款总额的 %1$s%%。</string>
+    <string name="review_warning_high_fee_rate">手续费率不低于 %1$s sat/vB。</string>
+    <string name="review_warning_high_fee_generic">这笔交易的手续费较高，请仔细核对后再签名。</string>
+    <string name="review_warning_high_fee_rate_generic">这笔交易的手续费率较高，请仔细核对后再签名。</string>
+    <string name="review_warning_change_index_far">找零地址 #%1$d 的派生索引较大。恢复钱包时，可能需要扩大扫描范围。</string>
+    <string name="review_warning_generic">请仔细核对这笔交易后再签名。</string>
+    <string name="review_wallet_payment_saved">付款钱包：%1$s</string>
+    <string name="review_saved_wallet_fallback">已保存钱包</string>
+    <string name="review_wallet_payment_temporary">付款钱包：临时钱包</string>
+    <string name="review_signing_with_card">由「%1$s」签名</string>
+    <string name="review_card_cleared_when_leaving">「%1$s」· 离开后清空临时钱包</string>
+    <string name="review_multisig_limited_notice">有限验证：尚未导入多签配置，本机无法确认哪笔是找零。所有输出均按对外付款展示，请逐一核对。</string>
+    <string name="review_multisig_notice_title">关于未导入多签配置</string>
+    <string name="review_multisig_notice_detail">多签地址需要所有共同签名者的公钥才能派生。本机目前只有这张卡的公开账户。\n\n在钱包详情页导入多签配置后，本机即可识别找零并自动核验输入。如果现在继续签名，请先在观察钱包中确认哪笔是找零，并与独立可信的信息核对。</string>
+    <string name="review_multisig_policy_verified">多签钱包策略已验证</string>
+    <string name="review_signing_input_threshold">本机将签署 %1$s，每个输入需要 %2$s。</string>
+    <string name="review_payment_heading">收款方 %1$d</string>
+    <string name="review_external_address_kind">外部地址 · %1$s</string>
+    <string name="review_suspected_change_unverified">疑似找零（未验证，仍按对外付款展示）</string>
+    <string name="review_own_receive_not_change">这是本钱包的收款地址，不是找零，仍按付款展示。地址索引 #%1$d</string>
+    <string name="review_verify_payment_output">逐字符核对付款输出 %1$d</string>
+    <string name="review_data_output">数据输出 (OP_RETURN)</string>
+    <string name="review_op_return_notice">此输出金额为 0 BTC。确认后，数据将公开且无法撤回。若这是一笔普通转账，请核对数据来源。</string>
+    <string name="review_change_returned">找零 · 退回本钱包</string>
+    <string name="review_change_index">索引 %1$d</string>
+    <string name="review_verify_change_output">逐字符核对找零输出 %1$d</string>
+    <string name="review_inputs_consumed">消耗输入</string>
+    <string name="review_network_fee">网络手续费</string>
+    <string name="review_fee_unverified_title">手续费未核验 · 请勿重复签名</string>
+    <string name="review_unverified_fee_details_title">关于未核验手续费</string>
+    <string name="review_unverified_fee_details">对于多输入隔离见证交易，有些观察钱包会省略完整前序交易，以缩小二维码体积。缺少这些数据时，本机只能显示观察钱包申报的手续费，无法独立重算。请核对收款地址和手续费。如果观察钱包要求你对同一笔交易再次签名，请拒绝。\n\n如需每次都核验手续费，可在「设置」中开启「严格手续费核验」，或使用 Taproot 账户。</string>
+    <string name="review_verify_full_address">核对完整地址 →</string>
+    <string name="review_verify_change_address_title">核对找零完整地址</string>
+    <string name="review_verify_address_title">核对完整地址</string>
+    <string name="review_collapse_character_view">收起逐字符视图</string>
+    <string name="review_expand_character_view">展开逐字符视图</string>
+    <string name="review_address_character_index">第 %1$d 位</string>
+    <string name="review_back_to_transaction_review">返回交易审核</string>
+    <string name="review_back_to_wallet">返回钱包</string>
+    <string name="review_discard">放弃交易</string>
+    <string name="review_transaction_not_signed">交易未签名</string>
+    <string name="review_rescan_account_hint">请在观察钱包中核对所选账户后重新扫描。</string>
+    <plurals name="review_outgoing_payments_count">
+        <item quantity="other">%d 笔对外付款</item>
+    </plurals>
+    <plurals name="review_verified_change_count_plural">
+        <item quantity="other">%d 笔已验证找零</item>
+    </plurals>
+    <plurals name="review_inputs_count">
+        <item quantity="other">%d 个输入</item>
+    </plurals>
+    <plurals name="review_summary_input_count">
+        <item quantity="other">%d 笔</item>
+    </plurals>
+    <plurals name="review_signatures_count">
+        <item quantity="other">%d 个有效签名</item>
+    </plurals>
+    <plurals name="review_foreign_inputs_warning">
+        <item quantity="other">有 %1$d 个输入不属于当前钱包，本机不会为其签名。合并多方输入时，请核对整笔交易。</item>
+    </plurals>
+    <plurals name="review_foreign_inputs_multisig_warning">
+        <item quantity="other">尚未导入多签配置，无法核验 %1$d 个输入的归属。本机只会签署可核验的输入。合并多方输入时，请核对整笔交易。</item>
+    </plurals>
+</resources>

@@ -22,6 +22,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.common.BitMatrix
+import org.oms.signer.R
+import org.oms.signer.i18n.CardText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -31,15 +33,17 @@ import kotlin.math.floor
 
 /** Human-readable live frame status shown underneath static or animated UR QR codes. */
 internal fun formatQrFrameProgress(current: Int, total: Int): String =
-    if (total <= 1) "单张静态码" else "动态二维码 · 第 ${current.coerceIn(1, total)} / $total 帧"
+    if (total <= 1) CardText.get(R.string.scan_qr_frame_static)
+    else CardText.get(R.string.scan_qr_frame_progress, current.coerceIn(1, total), total)
 
 /** Draws whole modules directly; old frames contain no bitmap/native allocation. */
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
 fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
-    onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",height:Dp=280.dp,
+    onFrame:(Int)->Unit,onFailure:()->Unit,description:String?=null,height:Dp=280.dp,
     onFrameProgress:((Int,Int)->Unit)?=null,
 ) {
+    val qrDescription = description ?: CardText.get(R.string.scan_qr_description)
     val configured=remember(type,cbor,text,density) {runCatching {if(cbor!=null)UrEncoder(type,cbor,density) else null}}
     val encoder=configured.getOrNull()
     var matrix by remember(encoder,text) {mutableStateOf<BitMatrix?>(null)}
@@ -64,7 +68,7 @@ fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean
     }
     // Public frame identity lets device tests check pause/resume without visible frame counters.
     Canvas(Modifier.fillMaxWidth().height(height).testTag("qr-frame-$count")
-        .semantics {contentDescription=description;testTagsAsResourceId=true}) {
+        .semantics {contentDescription=qrDescription;testTagsAsResourceId=true}) {
         drawRect(Color.White)
         val qr=matrix ?: return@Canvas
         val scale=floor(minOf(size.width/qr.width,size.height/qr.height))
