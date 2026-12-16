@@ -175,7 +175,7 @@ fun main() = runBlocking {
                 if (payments > 0) check("$payments outgoing payment" in summaryEn.breakdownText) { name }
                 if (change > 0) check("$change verified change output" in summaryEn.breakdownText) { name }
                 if (view.feeVerified) {
-                    check(summaryEn.title == "Total including fee") { name }
+                    check(summaryEn.title == "Total sent (including fee)") { name }
                     check(summaryEn.feeSummaryText == "${view.feeSatFormatted} sats · ${view.feeRate} sat/vB") { name }
                 } else {
                     check(summaryEn.title == "Total payments (excluding fee)") { name }

@@ -5,7 +5,7 @@
     <string name="review_zero_payments_change_only">No outgoing payments · change only</string>
     <string name="review_unverified_multisig_change">Multisig setup missing · change cannot be verified</string>
     <string name="review_no_change">No change outputs</string>
-    <string name="review_total_outflow_including_fee">Total including fee</string>
+    <string name="review_total_outflow_including_fee">Total sent (including fee)</string>
     <string name="review_total_payments_excluding_fee">Total payments (excluding fee)</string>
     <string name="review_fee_summary">%1$s sats · %2$s sat/vB</string>
     <string name="review_fee_reported">Fee reported by the watch-only wallet: %1$s sats · %2$s sat/vB</string>

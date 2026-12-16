@@ -66,7 +66,7 @@ fun checkPublicCopy() {
     expect(R.string.signing_abandon_cancel, "继续签名", "Continue signing")
     expect(R.string.signing_abandon_confirm, "放弃交易", "Discard transaction")
     expect(R.string.review_slide_to_sign, "滑动确认交易", "Slide to confirm")
-    expect(R.string.review_total_outflow_including_fee, "本次总转出（含手续费）", "Total including fee")
+    expect(R.string.review_total_outflow_including_fee, "本次总转出（含手续费）", "Total sent (including fee)")
     expect(R.string.review_total_payments_excluding_fee, "对外付款合计（不含手续费）", "Total payments (excluding fee)")
     expect(R.string.review_fee_unverified_title, "手续费未核验 · 请勿重复签名", "Fee not verified · Do not sign again")
     formatted(R.string.review_warning_high_fee, "手续费超过对外付款总额的 25%。", "The fee exceeds 25% of the total payments.", "25")

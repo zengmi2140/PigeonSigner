@@ -132,7 +132,7 @@
     <string name="card_init_word_count">24 个助记词</string>
     <string name="card_init_home">返回首页</string>
     <string name="card_init_cleanup_complete">写卡完成，秘密已清空</string>
-    <string name="card_init_write_verified">助记词已写入卡片安全芯片并完成核对，手机不保存助记词。</string>
+    <string name="card_init_write_verified">由助记词派生的种子已写入卡片，账户信息已读回核对。手机不保存助记词。</string>
     <string name="card_init_phrase_cache">临时助记词缓存</string>
     <string name="card_init_cleared">已清除</string>
     <string name="card_init_session">本次开卡流程</string>

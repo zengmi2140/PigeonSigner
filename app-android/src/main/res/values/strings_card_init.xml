@@ -132,7 +132,7 @@
     <string name="card_init_word_count">24-word recovery phrase</string>
     <string name="card_init_home">Back to home</string>
     <string name="card_init_cleanup_complete">Card writing complete, secrets cleared</string>
-    <string name="card_init_write_verified">The recovery phrase was written to the card’s secure chip and verified. The phone does not store it.</string>
+    <string name="card_init_write_verified">The seed derived from your recovery phrase was written to the card, and the account was read back and verified. The phone does not store your recovery phrase.</string>
     <string name="card_init_phrase_cache">Temporary recovery phrase cache</string>
     <string name="card_init_cleared">Cleared</string>
     <string name="card_init_session">This card setup session</string>
