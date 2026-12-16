@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="account_mode_singlesig">Single-signature</string>
     <string name="account_mode_multisig">Multisignature</string>
     <string name="account_mode_multisig_pending">Multisignature · policy not imported</string>
-    <string name="account_mode_multisig_threshold">%1$d-of-%2$d multisig</string>
+    <!-- %1$d-of-%2$d is multisig threshold notation, not a count. -->
+    <string name="account_mode_multisig_threshold" tools:ignore="PluralsCandidate">%1$d-of-%2$d multisig</string>
     <string name="account_type_legacy_p2pkh">Legacy P2PKH</string>
     <string name="account_type_nested_segwit">Nested SegWit · P2SH-P2WPKH</string>
     <string name="account_type_native_segwit">Native SegWit · P2WPKH</string>
@@ -46,7 +47,8 @@
     <string name="account_multisig_policy_unavailable">Could not read the confirmed multisig policy.</string>
     <string name="account_multisig_save_required">Import the multisig policy first. A receive address cannot be derived until all other cosigners are included.</string>
     <string name="account_multisig_scan_import">Scan to import multisig policy</string>
-    <string name="account_multisig_fixed_account">Reading account %1$d from the scanned multisig policy.</string>
+    <!-- %1$d is an account number, not a count. -->
+    <string name="account_multisig_fixed_account" tools:ignore="PluralsCandidate">Reading account %1$d from the scanned multisig policy.</string>
     <string name="account_multisig_legacy_path">Legacy multisig always uses m/45h.</string>
     <string name="account_multisig_scroll_review">Scroll through all cosigners to enable confirmation.</string>
     <string name="account_multisig_local_source">This device · %1$s</string>
@@ -142,7 +144,8 @@
     <string name="account_apply_card">Apply and tap card</string>
     <string name="account_apply">Apply</string>
     <string name="account_number_type">Account #%1$s · %2$s</string>
-    <string name="account_policy_summary">%1$s-of-%2$d multisig · Native SegWit P2WSH</string>
+    <!-- %1$s-of-%2$d is multisig threshold notation, not a count. -->
+    <string name="account_policy_summary" tools:ignore="PluralsCandidate">%1$s-of-%2$d multisig · Native SegWit P2WSH</string>
     <string name="account_choice_legacy_p2pkh">Legacy P2PKH</string>
     <string name="account_choice_nested_segwit">Nested SegWit</string>
     <string name="account_choice_taproot">Taproot</string>

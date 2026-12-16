@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="wallet_name_suffix">wallet</string>
     <string name="wallet_profile_pending_badge">Multisig · configuration needed</string>
-    <string name="wallet_profile_multisig_badge">%1$s-of-%2$d multisig</string>
+    <!-- %1$s-of-%2$d is multisig threshold notation, not a count. -->
+    <string name="wallet_profile_multisig_badge" tools:ignore="PluralsCandidate">%1$s-of-%2$d multisig</string>
     <string name="wallet_script_p2sh_multisig">P2SH multisig</string>
     <string name="wallet_home_empty_title">No wallets yet</string>
     <string name="wallet_home_empty_body">Connect a Satochip or Keycard hardware signing card to review and sign transactions offline using QR codes.</string>
@@ -33,7 +34,8 @@
     <string name="wallet_export_multisig_key">Export multisig public key</string>
     <string name="wallet_export_multisig_detail">Show a public-key-only QR code or create a separate multisig wallet</string>
     <string name="wallet_export_account_detail">Show a QR code to connect a watch-only wallet</string>
-    <string name="wallet_multisig_policy_detail">%1$s-of-%2$d multisig policy · View signers and wallet descriptor</string>
+    <!-- %1$s-of-%2$d is multisig threshold notation, not a count. -->
+    <string name="wallet_multisig_policy_detail" tools:ignore="PluralsCandidate">%1$s-of-%2$d multisig policy · View signers and wallet descriptor</string>
     <string name="wallet_multisig_policy_confirmed">View the confirmed multisig policy</string>
     <string name="wallet_manage">Wallet management</string>
     <string name="wallet_manage_detail">Rename this wallet or remove it from this phone</string>

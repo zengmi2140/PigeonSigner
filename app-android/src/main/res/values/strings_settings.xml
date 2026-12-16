@@ -24,7 +24,10 @@
     <string name="settings_certificate_unavailable">Could not read the signing certificate</string>
     <string name="settings_mpl_source">MPL source code</string>
     <string name="settings_license_component_summary">Applies to: %1$s</string>
-    <string name="settings_license_component_many">%2$d components including %1$s</string>
+    <plurals name="settings_license_component_many">
+        <item quantity="one">%2$d component including %1$s</item>
+        <item quantity="other">%2$d components including %1$s</item>
+    </plurals>
     <string name="settings_license_incomplete">Some license notices could not be read. Check THIRD_PARTY_NOTICES.md from the same source version. Do not treat missing notices as complete.</string>
     <string name="settings_brand_notice_satochip_title">Satochip brand notice</string>
     <string name="settings_brand_notice_satochip_body">The mark is owned by its rights holder and is not relicensed under this project’s open-source license. It is used only to identify the corresponding product and does not imply affiliation or endorsement. The official-color artwork is shown at its original proportions without recoloring.\nOfficial source: https://satochip.io/media-kit/\nFile: brand_satochip.png\nSHA-256: 59424fb3083de62ea806a7d9f0627d297cd8483db8461e9464790074de85f632</string>

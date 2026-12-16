@@ -23,7 +23,9 @@
     <string name="settings_certificate_unavailable">未能读取签名证书</string>
     <string name="settings_mpl_source">MPL 对应源码</string>
     <string name="settings_license_component_summary">适用组件：%1$s</string>
-    <string name="settings_license_component_many">%1$s 等 %2$d 个组件</string>
+    <plurals name="settings_license_component_many">
+        <item quantity="other">%1$s 等 %2$d 个组件</item>
+    </plurals>
     <string name="settings_license_incomplete">部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。</string>
     <string name="settings_brand_notice_satochip_title">Satochip 品牌标志说明</string>
     <string name="settings_brand_notice_satochip_body">标志归品牌权利人所有，不按本项目开源许可重新授权，仅用于识别对应产品，不表示合作或背书。采用官方原色图形，等比显示，不自行染色。\n官方来源：https://satochip.io/media-kit/\n文件：brand_satochip.png\nSHA-256：59424fb3083de62ea806a7d9f0627d297cd8483db8461e9464790074de85f632</string>

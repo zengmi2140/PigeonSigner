@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="review_slide_to_sign">Slide to confirm</string>
     <string name="review_scroll_full_transaction">Scroll to the bottom to confirm.</string>
     <string name="review_zero_payments_change_only">No outgoing payments · change only</string>
@@ -34,12 +34,14 @@
     <string name="review_external_address_kind">External address · %1$s</string>
     <string name="review_suspected_change_unverified">Possible change (unverified, shown as an outgoing payment)</string>
     <string name="review_own_receive_not_change">This is a receive address in this wallet, not change. It is still shown as a payment. Address index #%1$d</string>
-    <string name="review_verify_payment_output">Verify payment output %1$d character by character</string>
+    <!-- %1$d is an output index, not a count. -->
+    <string name="review_verify_payment_output" tools:ignore="PluralsCandidate">Verify payment output %1$d character by character</string>
     <string name="review_data_output">Data output (OP_RETURN)</string>
     <string name="review_op_return_notice">This output sends 0 BTC. Once confirmed, its data will be public and cannot be removed. If this is a regular payment, check where it came from.</string>
     <string name="review_change_returned">Change · returned to this wallet</string>
     <string name="review_change_index">Index %1$d</string>
-    <string name="review_verify_change_output">Verify change output %1$d character by character</string>
+    <!-- %1$d is an output index, not a count. -->
+    <string name="review_verify_change_output" tools:ignore="PluralsCandidate">Verify change output %1$d character by character</string>
     <string name="review_inputs_consumed">Inputs</string>
     <string name="review_network_fee">Network fee</string>
     <string name="review_fee_unverified_title">Fee not verified · Do not sign again</string>

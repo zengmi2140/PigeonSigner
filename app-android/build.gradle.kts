@@ -109,6 +109,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    bundle {
+        // In-app language switching needs every locale in the base module.
+        language { enableSplit = false }
+    }
     lint {
         warningsAsErrors = true
         abortOnError = true

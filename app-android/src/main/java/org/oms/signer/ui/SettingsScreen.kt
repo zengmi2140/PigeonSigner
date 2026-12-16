@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -456,7 +457,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     sections.forEachIndexed { index, section ->
         val items = remember(section.owners) { section.owners.split(" / ") }
         val primaryTitle = if (items.size <= 2) section.owners
-            else stringResource(R.string.settings_license_component_many, items[0], items.size)
+            else pluralStringResource(R.plurals.settings_license_component_many, items.size, items[0], items.size)
         var open by remember(section.owners) { mutableStateOf(index == 0) }
         val disclosureState = stringResource(
             if (open) R.string.common_expanded else R.string.common_collapsed,
