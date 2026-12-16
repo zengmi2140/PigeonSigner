@@ -47,6 +47,12 @@ fun checkCardLanguageUi(test: Instrumentation): String {
     val errorTitle = hostErrorTitle(HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN)
     val errorBody = hostErrorMessage(HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN, session.selectedCardModel)
     test.runOnMainSync {
+        session.activeCardInit = org.oms.signer.session.CardInitFlow(
+            org.oms.signer.session.FfiCardInitPorts(),
+            session.cardInitHost,
+            AppNetwork.SIGNET,
+            CardModel.SATOCHIP_V0_12,
+        )
         activity.setContent {
             Box(Modifier.semantics { testTagsAsResourceId = true }) {
                 CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {

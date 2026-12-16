@@ -14,6 +14,7 @@ gradle_version="$(toolchain_value gradle)"
 gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle}"
 [ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
 python3 ci/check-android-toolchain.py
+python3 ci/check-localization.py
 sh scripts/build-android.sh --check-bindings
 # Release evidence must not inherit stale incremental Kotlin/R8 outputs.
 "$gradle" -p app-android --offline --console=plain clean
@@ -22,5 +23,6 @@ sh scripts/build-android.sh --check-bindings
     assembleDebug assembleRelease lint runtimeInventory
 python3 ci/check-package.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk \
     --out app-android/build/reports/package.json
+python3 ci/check-package.py app-android/build/outputs/apk/debug/PigeonSigner-debug.apk --locales-only
 python3 ci/test-package-guards.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk
 printf '\nAndroid build/package checks passed. Device and optical acceptance remain separate.\n'

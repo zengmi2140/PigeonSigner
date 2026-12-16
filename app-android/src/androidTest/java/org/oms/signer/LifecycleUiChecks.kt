@@ -169,8 +169,8 @@ fun checkProductLifecycle(
                     drain.complete(Unit)
                 }
             }
-            "sign-background" -> {
-                ready()
+            "sign-background", "sign-recreate" -> {
+                if (operation == "sign-background") ready()
                 test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
                 ui.await { !host.state.value.foreground }
                 check(channel.wasClosed()) { "background did not close the active tap" }
@@ -184,6 +184,15 @@ fun checkProductLifecycle(
                 returnSessionToFront(test, activity, current, ui)
                 check(host.state.value.page == HostPage.INTERRUPTED)
                 check(host.state.value.transaction.review?.transactionId == original?.transactionId)
+                if (operation == "sign-recreate") {
+                    test.sendStatus(1, Bundle().apply {
+                        putString("lifecycle_checks", "PASS: interrupted signing retained one verified signature and cleared the PIN before recreation")
+                    })
+                    ready()
+                    test.runOnMainSync { current.get().recreate() }
+                    SystemClock.sleep(15000)
+                    error("interrupted signing session survived Activity recreation")
+                }
                 cleanupLifecycleObservers(application, callbacks, test, screenEvents, phase, cameras, availability)
                 reportRetainedLifecycle(test, phase, operation, android.os.Process.myPid(), "tap closed; one verified signature retained as INTERRUPTED; card PIN cleared")
                 endRetainedLifecycle(test, ui, host)
@@ -332,7 +341,7 @@ fun checkProductLifecycle(
 }
 
 internal fun isRealLifecycleSigning(phase: Int, operation: String) =
-    phase == 3 && (operation == "kill" || operation == "sign-cancel" || operation == "sign-background")
+    phase == 3 && operation in setOf("kill", "sign-cancel", "sign-background", "sign-recreate")
 
 private fun isBackgroundEvent(operation: String) = when (operation) {
     "home", "shade", "recents", "screen-off" -> true

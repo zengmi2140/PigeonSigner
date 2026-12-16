@@ -1,6 +1,7 @@
 package org.oms.signer.i18n
 
 fun main() {
+    check(AppLanguage.entries.map { it.localeTag } == listOf("en", "zh-Hans"))
     val cases = mapOf(
         "en-US" to AppLanguage.ENGLISH,
         "en-GB" to AppLanguage.ENGLISH,
@@ -23,6 +24,15 @@ fun main() {
             "Unexpected language for $tag"
         }
     }
+    val testOnlySpanish = listOf(
+        LanguageRegistration("en", "test-en"),
+        LanguageRegistration("zh-Hans", "test-zh-Hans"),
+        LanguageRegistration("es", "test-es"),
+    )
+    check(resolveRegisteredLanguageTag("es-ES", testOnlySpanish, "test-en") == "test-es")
+    check(resolveRegisteredLanguageTag("eo", testOnlySpanish, "test-en") == "test-en")
+    check(resolveRegisteredLanguageTag("es-ES", testOnlySpanish.take(2), "test-en") == "test-en")
+    check(AppLanguages.languageForTag("es-ES") == AppLanguage.ENGLISH)
 
     check(AppLanguages.languageForTag(null) == AppLanguage.ENGLISH)
     val directory = java.nio.file.Files.createTempDirectory("language-checks").toFile()
@@ -45,13 +55,13 @@ fun main() {
         }
     }
     checkSelection(framework, framework)
-    check(framework.writes == 2)
+    check(framework.writes == 3)
     framework.tag = "zh-Hans"
     check(AppLanguages.resolve(framework, listOf("en")) == AppLanguage.SIMPLIFIED_CHINESE)
     framework.tag = null
     check(AppLanguages.resolve(framework, listOf("es", "zh-CN")) == AppLanguage.ENGLISH)
     check(AppLanguages.resolve(framework, listOf("zh-CN")) == AppLanguage.SIMPLIFIED_CHINESE)
-    check(framework.writes == 2)
+    check(framework.writes == 3)
     checkPublicCopy()
     checkUiMessages()
     println("PASS: language selection, restart, external changes, UI messages")
@@ -62,8 +72,13 @@ private fun checkSelection(entry: LanguagePreference, session: LanguagePreferenc
     val chinese = AppLanguage.SIMPLIFIED_CHINESE
     check(AppLanguages.resolve(entry, emptyList()) == english)
     check(AppLanguages.resolve(entry, listOf("es", "zh-CN")) == english)
+    check(AppLanguages.resolve(entry, listOf("eo", "zh-CN")) == english)
     check(AppLanguages.resolve(session, listOf("zh-SG")) == chinese)
     check(entry.read() == null)
+    // Selecting the item already shown by automatic resolution still records an explicit preference.
+    check(AppLanguages.resolve(entry, listOf("en-US")) == english)
+    check(AppLanguages.save(entry, english))
+    check(entry.read() == "en")
     check(AppLanguages.save(entry, chinese))
     check(entry.read() == "zh-Hans")
     check(AppLanguages.resolve(session, listOf("en-GB")) == chinese)

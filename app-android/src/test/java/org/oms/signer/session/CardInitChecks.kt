@@ -1670,6 +1670,14 @@ private fun checkBilingualInitCopy() {
         check((if (english) "read-only" else "只读") in keycardUnknown)
         check((if (english) "Do not write again" else "不要重写") in keycardUnknown)
         if (english) {
+            check(keycardUnknown.contains("seed", ignoreCase = true) && keycardUnknown.contains("attempted to send", ignoreCase = true))
+            check(keycardUnknown.contains("recovery phrase backup", ignoreCase = true))
+            check(!keycardUnknown.contains("recovery phrase was sent", ignoreCase = true))
+        } else {
+            check("种子" in keycardUnknown && "尝试向卡片发送一次" in keycardUnknown && "助记词备份" in keycardUnknown)
+            check("结果未知" in keycardUnknown && !keycardUnknown.contains("助记词已经发送"))
+        }
+        if (english) {
             check(single.contains("1 attempt remaining"))
             check(multiple.contains("2 attempts"))
             check(unknown.contains("No automatic retry") && !unknown.contains("attempts remain"))

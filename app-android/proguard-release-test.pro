@@ -259,3 +259,19 @@
 -keep,allowobfuscation class org.oms.signer.ui.CardScreensKt { *; }
 -keep,allowobfuscation class org.oms.signer.ui.WalletScreensKt { *; }
 -keep,allowobfuscation class org.oms.signer.ui.WalletWorkbenchKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.CardInitScreensKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.CardResetScreensKt { *; }
+-keep,allowobfuscation class org.oms.signer.ui.HostChromeKt { *; }
+
+# Localization resources and i18n helpers referenced by the independent release test APK.
+-keep class org.oms.signer.R$string { *; }
+-keep class org.oms.signer.R$plurals { *; }
+-keep class org.oms.signer.i18n.CardText { *; }
+-keep class org.oms.signer.i18n.UiMessages { *; }
+-keep class org.oms.signer.i18n.AppLanguage { *; }
+-keep class org.oms.signer.i18n.AppLanguages { *; }
+-keep interface org.oms.signer.session.CardInitHost { *; }
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public org.oms.signer.session.CardInitHost getCardInitHost();
+    public void setActiveCardInit(org.oms.signer.session.CardInitFlow);
+}

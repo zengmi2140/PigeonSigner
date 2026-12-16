@@ -57,6 +57,78 @@ def release_signature_checks(apk, work, apksigner):
             raise AssertionError("Invalid release APK accepted: " + candidate.name)
 
 
+def locale_metadata_checks(work, sdk_paths):
+    aapt2 = sdk_paths["aapt2"]
+    aapt = sdk_paths["aapt"]
+    android_jar = sdk_paths["android_jar"]
+    android_namespace = "http://schemas.android.com/apk/res/android"
+
+    def build(name, tags, default_locale="en", include_test_marker=False):
+        fixture = work / ("locale-" + name)
+        resources = fixture / "res"
+        xml_dir = resources / "xml"
+        xml_dir.mkdir(parents=True)
+        default_attribute = "" if default_locale is None else f' android:defaultLocale="{default_locale}"'
+        locales = "".join(f'<locale android:name="{tag}"/>' for tag in tags)
+        (xml_dir / "locales_config.xml").write_text(
+            f'<locale-config xmlns:android="{android_namespace}"{default_attribute}>{locales}</locale-config>',
+            encoding="utf-8",
+        )
+        if include_test_marker:
+            values_dir = resources / "values"
+            values_dir.mkdir()
+            (values_dir / "strings.xml").write_text(
+                '<resources><string name="test_locale_fixture_title">Check the card</string></resources>',
+                encoding="utf-8",
+            )
+        manifest = fixture / "AndroidManifest.xml"
+        manifest.write_text(
+            f'<manifest xmlns:android="{android_namespace}" package="org.oms.signer.locale.fixture">'
+            '<application android:localeConfig="@xml/locales_config"/></manifest>',
+            encoding="utf-8",
+        )
+        compiled = fixture / "resources.zip"
+        subprocess.run([str(aapt2), "compile", "--dir", str(resources), "-o", str(compiled)],
+                       check=True, capture_output=True)
+        apk = fixture / "fixture.apk"
+        subprocess.run([str(aapt2), "link", "-I", str(android_jar), "-R", str(compiled),
+                        "--manifest", str(manifest), "-o", str(apk), "--min-sdk-version", "26",
+                        "--target-sdk-version", "36", "--auto-add-overlay"], check=True, capture_output=True)
+        manifest_dump = subprocess.check_output(
+            [str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True,
+        )
+        return apk, manifest_dump
+
+    def reject(label, tags, expected, default_locale="en", include_test_marker=False):
+        apk, manifest_dump = build(label, tags, default_locale, include_test_marker)
+        try:
+            guard.check_apk_locale_metadata(apk, aapt2, manifest_dump, ["en", "zh-Hans"])
+        except ValueError as error:
+            assert expected in str(error), (label, str(error))
+            print("PASS negative locale metadata: " + label + " -> " + str(error))
+        else:
+            raise AssertionError("Invalid locale metadata accepted: " + label)
+
+    valid, manifest_dump = build("valid", ["en", "zh-Hans"])
+    assert guard.check_apk_locale_metadata(valid, aapt2, manifest_dump, ["en", "zh-Hans"]) == ["en", "zh-Hans"]
+    print("PASS locale metadata: AAPT2 fixture matches English and Simplified Chinese")
+    reject("missing-language", ["en"], "missing ['zh-Hans']")
+    reject("extra-language", ["en", "zh-Hans", "fr"], "extra ['fr']")
+    reject("wrong-language", ["en", "de"], "missing ['zh-Hans'], extra ['de']")
+    reject("missing-default-locale", ["en", "zh-Hans"], "defaultLocale must be en", default_locale=None)
+    reject("wrong-default-locale", ["en", "zh-Hans"], "defaultLocale must be en", default_locale="fr")
+    malformed_tree = '  E: locale-config (line=1)\n      E: group (line=2)\n        E: locale (line=3)\n'
+    try:
+        guard._locale_config_tags(malformed_tree)
+    except ValueError as error:
+        assert "only direct <locale> children" in str(error), str(error)
+        print("PASS negative locale metadata: nested elements rejected")
+    else:
+        raise AssertionError("Nested locale elements were accepted")
+    reject("test-resource-leak", ["en", "zh-Hans"], "AndroidTest locale fixture leaked",
+           include_test_marker=True)
+
+
 def main():
     apk = Path(sys.argv[1]).resolve()
     guard.check(apk)
@@ -211,6 +283,17 @@ def main():
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
             shutil.copy2(root / name, isolated / name)
         shutil.copytree(root / "crates", isolated / "crates")
+        for name in (
+            "ci/check-localization.py",
+            "app-android/build.gradle.kts",
+            "app-android/src/main/AndroidManifest.xml",
+            "app-android/src/main/java/org/oms/signer/i18n/AppLanguage.kt",
+            "app-android/src/main/res/resources.properties",
+        ):
+            destination = isolated / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / name, destination)
+        shutil.copytree(root / "app-android/src/androidTest/res", isolated / "app-android/src/androidTest/res")
         manifest = isolated / "crates/oms-ffi/Cargo.toml"
         original_manifest = manifest.read_text()
         cli_manifest = isolated / "crates/oms-cli/Cargo.toml"
@@ -243,6 +326,7 @@ def main():
                                 env=env, capture_output=True, text=True)
         assert result.returncode != 0 and trace.read_text().splitlines() == ["-d get-state"], "Missing device was skipped"
         print("PASS negative: no authorized USB device -> gate failed before build/install")
+        locale_metadata_checks(work, sdk_paths)
     print("All package negative checks passed")
 
 

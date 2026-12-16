@@ -109,7 +109,7 @@ def check_lifecycle(adb, application_id, component, phase, operation, card_args=
         assert retained_pid is None, "session unexpectedly retained"
         assert operation != "kill" or killed, "force-stop did not run"
         cleanup_started = ready
-    if retain or operation in ("retain", "permissions", "entry", "sign-cancel"):
+    if retain or operation in ("retain", "permissions", "entry", "sign-cancel", "sign-recreate"):
         assert any(line.startswith("lifecycle_checks=PASS:") for line in lines), "missing device assertions"
     deadline = cleanup_started + 10
     remaining = process_ids(adb, process_name)
@@ -141,11 +141,11 @@ def main():
     parser.add_argument("--phase", type=int, choices=range(8), required=True)
     parser.add_argument("--operation", choices=("retain", "permissions", "entry", "quick-return", "home", "shade",
                                                 "recents", "screen-off", "recreate", "kill", "sign-cancel",
-                                                "sign-background", "card-pending"), required=True)
+                                                "sign-background", "sign-recreate", "card-pending"), required=True)
     args = parser.parse_args()
     if args.operation in ("permissions", "card-pending") and args.phase != 0:
         parser.error(f"{args.operation} requires phase 0")
-    if args.operation in ("sign-cancel", "sign-background") and args.phase != 3:
+    if args.operation in ("sign-cancel", "sign-background", "sign-recreate") and args.phase != 3:
         parser.error("signing interruption requires phase 3")
     application_id, _ = application_ids()
     component = instrumentation_component()
@@ -156,7 +156,7 @@ def main():
     try:
         if args.operation == "permissions":
             check_permissions(adb, application_id, component)
-        signing = args.phase == 3 and args.operation in ("kill", "sign-cancel", "sign-background")
+        signing = args.phase == 3 and args.operation in ("kill", "sign-cancel", "sign-background", "sign-recreate")
         if signing:
             mnemonic = signing_fixture_mnemonic()
             with tempfile.TemporaryFile(mode="w+") as diagnostics, simulator_classpath() as classpath:

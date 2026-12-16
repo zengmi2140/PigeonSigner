@@ -1,5 +1,4 @@
 <resources>
     <string name="settings_language_title">界面语言</string>
-    <string name="settings_language_pending">即将支持</string>
     <string name="settings_language_save_error">无法保存语言偏好，请重试。</string>
 </resources>

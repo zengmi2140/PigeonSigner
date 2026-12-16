@@ -2,6 +2,7 @@
 """Inspect a release APK and verify the approved signer for public distribution."""
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import struct
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -22,11 +24,147 @@ FORBIDDEN = [b"abandon " * 11 + b"about", b"oms-signer-seed-testing", b"oms_sign
              b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks",
              b"trezor-english-12", bytes.fromhex("9e885d952ad362caeb4efe34a8e91bd2")]
 FORBIDDEN_RELEASE_CRATES = {"oms-signer-seed-testing", "oms-pcsc", "oms-cli"}
+ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def localization_checker():
+    module_name = "oms_check_localization_for_package"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    path = ROOT / "ci/check-localization.py"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    require(spec is not None and spec.loader is not None, "Cannot load Android localization source checks")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _manifest_locale_config_id(manifest_dump):
+    matches = re.findall(r"android:localeConfig\([^)]*\)=@(?:0x)?([0-9a-fA-F]+)", manifest_dump)
+    require(len(matches) == 1, "APK Manifest must reference exactly one generated localeConfig resource")
+    return "0x" + matches[0].lower().removeprefix("0x")
+
+
+def _locale_config_resource_path(resource_dump, resource_id):
+    entry = re.search(
+        rf"(?m)^\s*resource\s+{re.escape(resource_id)}\s+xml/[^\s]+\s*$\n"
+        r"\s*\(\)\s+\(file\)\s+(res/[^\s]+)\s+type=XML\s*$",
+        resource_dump,
+    )
+    require(entry is not None, f"APK localeConfig reference {resource_id} does not resolve to a compiled XML resource")
+    return entry.group(1)
+
+
+def _locale_config_tags(xml_tree_dump):
+    lines = xml_tree_dump.splitlines()
+    roots = [(index, len(match.group(1))) for index, line in enumerate(lines)
+             if (match := re.match(r"^(\s*)E: locale-config(?:\s|$)", line))]
+    require(len(roots) == 1, "APK localeConfig must contain exactly one <locale-config> root")
+    root_index, root_indent = roots[0]
+    tags = []
+    child_indent = None
+    index = root_index + 1
+    while index < len(lines):
+        line = lines[index]
+        element = re.match(r"^(\s*)E: ([^\s(]+)(?:\s|\(|$)", line)
+        if element is None:
+            index += 1
+            continue
+        indent = len(element.group(1))
+        if indent <= root_indent:
+            break
+        if child_indent is None:
+            child_indent = indent
+        require(indent == child_indent and element.group(2) == "locale",
+                "APK localeConfig must contain only direct <locale> children")
+        end = index + 1
+        while end < len(lines):
+            child = re.match(r"^(\s*)E: ([^\s(]+)(?:\s|\(|$)", lines[end])
+            if child is not None:
+                require(len(child.group(1)) <= indent,
+                        "APK localeConfig cannot contain nested elements")
+                break
+            end += 1
+        segment = "\n".join(lines[index:end])
+        name = re.search(r":name\([^)]*\)=\"([^\"]*)\"", segment)
+        require(name is not None, "APK localeConfig has a <locale> without android:name")
+        tags.append(name.group(1))
+        index = end
+    return tags
+
+
+def validate_locale_config_tags(actual, expected):
+    tags = list(actual)
+    expected_tags = list(expected)
+    problems = []
+    if len(tags) != len(set(tags)):
+        problems.append(f"APK localeConfig contains duplicate locale tags: {tags}")
+    invalid = [tag for tag in tags if not re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", tag)]
+    if invalid:
+        problems.append(f"APK localeConfig contains invalid locale tags: {invalid}")
+    missing = sorted(set(expected_tags) - set(tags))
+    extra = sorted(set(tags) - set(expected_tags))
+    if missing or extra:
+        problems.append(f"APK localeConfig differs from AppLanguage registry (missing {missing}, extra {extra})")
+    return problems
+
+
+def android_test_locale_resource_markers():
+    """Return AndroidTest resource names/text that must not ship in the app APK."""
+    markers = set()
+    resource_root = ROOT / "app-android/src/androidTest/res"
+    for source in sorted(resource_root.glob("values-*/*.xml")):
+        try:
+            root = ET.parse(source).getroot()
+        except (ET.ParseError, OSError) as error:
+            raise ValueError(f"Cannot inspect AndroidTest locale fixture {source}: {error}") from error
+        for node in root:
+            if node.tag not in {"string", "plurals"}:
+                continue
+            name = node.attrib.get("name")
+            if name:
+                markers.add(name)
+            for value in node.itertext():
+                value = value.strip()
+                if value:
+                    markers.add(value)
+    return markers
+
+
+def check_apk_locale_metadata(apk, aapt2, manifest_dump, expected_locales):
+    """Verify the generated localeConfig in one final app APK."""
+    resource_dump = subprocess.check_output([str(aapt2), "dump", "resources", str(apk)], text=True)
+    resource_id = _manifest_locale_config_id(manifest_dump)
+    resource_path = _locale_config_resource_path(resource_dump, resource_id)
+    xml_tree = subprocess.check_output(
+        [str(aapt2), "dump", "xmltree", str(apk), "--file", resource_path], text=True,
+    )
+    actual_locales = _locale_config_tags(xml_tree)
+    defaults = re.findall(r":defaultLocale\([^)]*\)=\"([^\"]*)\"", xml_tree)
+    require(defaults == ["en"],
+            f"APK localeConfig android:defaultLocale must be en exactly once (found {defaults})")
+    problems = validate_locale_config_tags(actual_locales, expected_locales)
+    require(not problems, "; ".join(problems))
+    for marker in sorted(android_test_locale_resource_markers()):
+        require(marker not in resource_dump,
+                "AndroidTest locale fixture leaked into product resources: " + marker)
+    return actual_locales
+
+
+def product_locale_registry():
+    localization = localization_checker()
+    source = ROOT / localization.APP_LANGUAGE_SOURCE
+    locales = localization.registered_app_locales(source)
+    problems = localization.validate_product_locale_registry(locales)
+    problems.extend(localization.validate_android_locale_configuration(ROOT, locales))
+    require(not problems, "Android locale source contract failed: " + "; ".join(problems))
+    return locales
 
 
 def check_release_signature(apk, apksigner, expected_fingerprint):
@@ -93,6 +231,8 @@ def check(apk, release_cert_sha256=None):
     require(len(session_activities) == 1 and
             re.search(r"android:exported[^\n]*\(type 0x12\)0x0", session_activities[0]),
             "SessionActivity must not be exported")
+    locales = product_locale_registry()
+    packaged_locales = check_apk_locale_metadata(apk, sdk_paths["aapt2"], manifest, locales)
     normal_crates = set()
     for target in ("aarch64-linux-android", "x86_64-linux-android"):
         tree = subprocess.check_output(["cargo", "tree", "--locked", "--offline", "-p", "oms-ffi", "--edges", "normal",
@@ -155,6 +295,7 @@ def check(apk, release_cert_sha256=None):
     subprocess.run([str(sdk_paths["zipalign"]), "-c", "-P", "16", "4", str(apk)], check=True)
     return {"apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "permissions": permissions,
             "entries": dict(sorted(entries.items())), "native": {k: sorted(v) for k, v in native.items()},
+            "locale_config": packaged_locales,
             "rust_license_count": len(index["rust"]), "maven_license_count": len(index["maven"]),
             "rust_normal_count": len(normal_crates), "maven_runtime_count": len(runtime), **signature}
 
@@ -164,9 +305,25 @@ def main():
     parser.add_argument("apk", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--release-cert-sha256", help="Verify the final APK against the approved release certificate")
+    parser.add_argument("--locales-only", action="store_true",
+                        help="check generated locale metadata in a Debug or Release APK")
     args = parser.parse_args()
     try:
-        result = check(args.apk.resolve(), release_cert_sha256=args.release_cert_sha256)
+        if args.locales_only:
+            require(args.release_cert_sha256 is None and args.out is None,
+                    "--locales-only cannot be combined with release signature or package report options")
+            sdk_paths = android_sdk_paths()
+            apk = args.apk.resolve()
+            manifest = subprocess.check_output(
+                [str(sdk_paths["aapt"]), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True,
+            )
+            locales = product_locale_registry()
+            result = {
+                "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+                "locale_config": check_apk_locale_metadata(apk, sdk_paths["aapt2"], manifest, locales),
+            }
+        else:
+            result = check(args.apk.resolve(), release_cert_sha256=args.release_cert_sha256)
     except (ValueError, KeyError, OSError, struct.error, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print("FAIL: " + str(error), file=sys.stderr)
         return 1
@@ -174,6 +331,8 @@ def main():
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=2) + "\n")
     checks = "Release signature and package" if args.release_cert_sha256 is not None else "Package content"
+    if args.locales_only:
+        checks = "APK locale metadata"
     print(checks + " checks passed: " + result["apk_sha256"])
     return 0
 

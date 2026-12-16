@@ -98,13 +98,14 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
             )
         }
     }
-    if (org.oms.signer.i18n.AppLanguages.enabled && !actionsOnly) {
+    if (!actionsOnly) {
         ui.seek(activity.getString(R.string.common_my_wallets))
         if (HomeViewPreference(activity).mode != HomeViewMode.List) {
             ui.clickTag("chrome_HOME_LIST", activity.getString(R.string.common_list_view))
         }
         ui.seek(activity.getString(R.string.wallet_row_manage, single.name))
         ui.clickTag("wallet_home_profile_row", single.name)
+        ui.seek(activity.getString(R.string.wallet_detail_title))
         ui.centeredTitle(activity.getString(R.string.wallet_detail_title))
         ui.seek(single.name)
         ui.clickTag("wallet_detail_receive_addresses", activity.getString(R.string.account_address_receive_chain))

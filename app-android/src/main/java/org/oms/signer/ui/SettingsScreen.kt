@@ -338,43 +338,31 @@ internal enum class SettingsPage(val titleRes: Int) {
                 shape = RoundedCornerShape(16.dp),
                 containerColor = SurfaceWhite,
             ) {
-                val choices = if (AppLanguages.enabled) AppLanguage.entries
-                    else listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
-                for (language in choices) {
+                for (language in AppLanguage.entries) {
                     val active = language == selected
-                    val available = AppLanguages.enabled || active
                     DropdownMenuItem(
                         text = {
                             Text(
                                 language.nativeName,
                                 fontSize = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) BrandBlue else if (available) DeepInk else TextTertiary,
+                                color = if (active) BrandBlue else DeepInk,
                             )
                         },
                         trailingIcon = {
                             if (active) {
                                 Icon(IconKind.CHECK, BrandBlue, size = 16.dp)
-                            } else if (!available) {
-                                Text(
-                                    stringResource(R.string.settings_language_pending),
-                                    Modifier.clip(AppShape.Pill).background(NeutralBg).padding(horizontal = 7.dp, vertical = 2.dp),
-                                    style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
-                                    color = TextTertiary,
-                                )
                             }
                         },
                         modifier = (if (active) Modifier.padding(horizontal = 6.dp)
                             .clip(RoundedCornerShape(10.dp)).background(InfoBg) else Modifier)
                             .testTag("settings_language_option_${language.name.lowercase(Locale.ROOT)}"),
-                        enabled = available,
+                        enabled = true,
                         onClick = {
                             open = false
-                            if (AppLanguages.enabled) {
-                                saveFailed = !AppLanguages.select(context, language)
-                                // Framework locale changes recreate the activity on API 33+.
-                                if (!saveFailed && !active && Build.VERSION.SDK_INT < 33) activity?.recreate()
-                            }
+                            saveFailed = !AppLanguages.select(context, language)
+                            // Framework locale changes recreate the activity on API 33+.
+                            if (!saveFailed && !active && Build.VERSION.SDK_INT < 33) activity?.recreate()
                         },
                     )
                 }

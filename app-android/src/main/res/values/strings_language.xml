@@ -1,5 +1,4 @@
 <resources>
     <string name="settings_language_title">Language</string>
-    <string name="settings_language_pending">Coming soon</string>
     <string name="settings_language_save_error">Could not save your language preference. Please try again.</string>
 </resources>

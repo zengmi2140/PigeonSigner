@@ -234,7 +234,7 @@
     <string name="card_init_internal_error">The operation did not succeed. Exit and start again.</string>
     <string name="card_init_keycard_not_sent">This process did not write a wallet to the card. Commands already executed on the card cannot be undone.</string>
     <string name="card_init_seed_not_sent">This process did not write a seed to the card. The card may be set up without a seed. Continuing requires the PIN set in this session.</string>
-    <string name="card_init_keycard_write_unknown">The write result is unknown. The recovery phrase was sent once, but the app couldn’t read the account back or it didn’t match. Keep your recovery phrase backup. Tap the same card for a read-only account check. Do not write again.</string>
+    <string name="card_init_keycard_write_unknown">The write result is unknown. The app attempted to send the seed derived from your recovery phrase to the card once, but couldn’t finish the readback or the account didn’t match. Keep your recovery phrase backup. Tap the same card for a read-only account check. Do not write again.</string>
     <string name="card_init_seed_write_unknown">The seed was sent, but the app couldn’t finish checking the account. The write result is unknown. Keep your recovery phrase backup. If the card reports a seed the next time you use it, export the account from the card and check it against your backup.</string>
     <string name="card_init_readback_matched">The account read from the card matches the one derived from the backup.</string>
     <string name="card_init_not_started">The phone hasn’t communicated with the card yet.</string>

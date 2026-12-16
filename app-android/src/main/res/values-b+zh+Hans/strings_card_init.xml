@@ -229,7 +229,7 @@
     <string name="card_init_internal_error">当前操作未成功。请退出后重新开始。</string>
     <string name="card_init_keycard_not_sent">可以确认本流程没有向卡片写入钱包；卡片上已执行的命令不会撤销。</string>
     <string name="card_init_seed_not_sent">可以确认本流程没有向卡片写入种子。卡片可能已停在“已设置、未写种子”状态，继续时需要本次设置的 PIN。</string>
-    <string name="card_init_keycard_write_unknown">写入结果未知。助记词已经发送一次，但没有完成读回或读回不符。必须保留助记词备份；请贴卡只读核对账户，不要重写。</string>
+    <string name="card_init_keycard_write_unknown">写入结果未知。已尝试向卡片发送一次由助记词派生的种子，但未完成读回或读回账户不符。必须保留助记词备份；请贴回同一张卡只读核对账户，不要重写。</string>
     <string name="card_init_seed_write_unknown">种子写入命令已经发出，但没有完成读回，结果未知。必须保留助记词备份；重新打开后卡片若显示已有种子，请用卡片模式导出账户与备份核对。</string>
     <string name="card_init_readback_matched">卡片读回的账户与备份派生的一致。</string>
     <string name="card_init_not_started">还没有与卡片通信。</string>

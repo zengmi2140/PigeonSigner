@@ -28,7 +28,6 @@ if (keycardBip86Acceptance) {
         }
     }
 }
-val languagePreview = providers.gradleProperty("oms.languagePreview").getOrElse("false").toBooleanStrict()
 val releaseTest = providers.gradleProperty("oms.releaseTest").orNull == "true"
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
 require(omsApplicationId.isNotBlank()) {
@@ -67,9 +66,9 @@ android {
         compose = true
         buildConfig = true
     }
-    if (languagePreview) {
-        sourceSets["debug"].manifest.srcFile("src/languagePreview/AndroidManifest.xml")
-        sourceSets["debug"].res.srcDir("src/languagePreview/res")
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "b+zh+Hans")
     }
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/qr-fixtures")).builtBy(prepareQrFixtures))
     sourceSets["main"].java.srcDir("src/main/generated")
@@ -79,7 +78,6 @@ android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license-assets"))
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
-        buildConfigField("boolean", "LANGUAGE_PREVIEW", "false")
         applicationId = omsApplicationId
         testApplicationId = "$omsApplicationId.test"
         minSdk = 26
@@ -91,9 +89,6 @@ android {
         testInstrumentationRunner = "org.oms.signer.BindingInstrumentation"
     }
     buildTypes {
-        debug {
-            buildConfigField("boolean", "LANGUAGE_PREVIEW", languagePreview.toString())
-        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

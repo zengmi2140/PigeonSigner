@@ -1,7 +1,12 @@
 package org.oms.signer
 
 import android.app.Instrumentation
+import android.app.LocaleManager
 import android.content.Intent
+import android.os.Build
+import android.os.LocaleList
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +18,9 @@ import org.oms.signer.session.HostPage
 import org.oms.signer.ui.LocalPageScroll
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PassphraseReviewContent
+import org.oms.signer.i18n.AppLanguage
+import org.oms.signer.i18n.AppLanguages
+import java.io.File
 
 /** Blank public UI states only; no secret values, product hooks, or backend operations. */
 fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): String {
@@ -20,6 +28,13 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     // The chosen network is persisted across launches; start from mainnet so the banner assertions are stable.
     test.targetContext.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
         .edit().putString("preferred_bitcoin_network", "BITCOIN").commit()
+    if (settingsOnly) {
+        checkLanguagePreferenceUi(test, ui)
+    } else {
+        check(AppLanguages.select(test.targetContext, AppLanguage.SIMPLIFIED_CHINESE)) {
+            "could not set the Chinese language fixture"
+        }
+    }
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await { activity.hasWindowFocus() }
@@ -28,7 +43,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     check(UiSnapshots.enabled) { "blank-state UI checks require Debug capture_ui=true" }
     val original = host.state.value
     ui.clickTag("chrome_SETTINGS", activity.getString(R.string.common_settings))
-    if (settingsOnly && org.oms.signer.i18n.AppLanguages.enabled) {
+    if (settingsOnly) {
         ui.seek(activity.getString(R.string.settings_group_security))
         ui.seek(org.oms.signer.i18n.AppLanguages.current(activity).nativeName)
         ui.clickTag("settings_safety", activity.getString(R.string.settings_page_safety))
@@ -57,11 +72,10 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
     check(activity.hasWindowFocus() && host.state.value.foreground) { "language menu must not hide the settings page" }
     val menu = checkNotNull(test.uiAutomation.windows.firstOrNull { ui.find(it.root, "English") != null }?.root)
-    val english = checkNotNull(ui.find(menu, "English"))
-    check(!english.isEnabled || english.parent?.isEnabled == false) { "English must remain unavailable" }
-    var selected = ui.find(menu, "简体中文")
-    while (selected != null && !selected.isClickable) selected = selected.parent
-    check(selected?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+    val english = clickableLanguageOption(ui, menu, AppLanguage.ENGLISH.nativeName)
+    val chinese = clickableLanguageOption(ui, menu, AppLanguage.SIMPLIFIED_CHINESE.nativeName)
+    check(english.isEnabled && chinese.isEnabled) { "both supported language choices must be available" }
+    check(chinese.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
     ui.seek("安全与偏好")
     ui.click("界面语言")
@@ -184,3 +198,90 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     UiSnapshots.capture(test, "refinement-card-passphrase-reentered-public-fixture")
     return "PASS: settings navigation and language, status pages, blank passphrase modes, all keys reachable, fingerprint and unique titles; no secret entered"
 }
+
+private fun checkLanguagePreferenceUi(test: Instrumentation, ui: UiActions) {
+    val context = test.targetContext
+    clearLanguageSelection(context)
+    var activity = launchMainForLanguageCheck(test)
+    ui.await { activity.hasWindowFocus() }
+    val automaticLanguage = AppLanguages.current(activity)
+
+    fun chooseAndVerify(language: AppLanguage) {
+        val copy = AppLanguages.wrap(activity)
+        ui.clickTag("chrome_SETTINGS", copy.getString(R.string.common_settings))
+        ui.clickTag("settings_language", copy.getString(R.string.settings_language_title))
+        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        ui.await {
+            test.uiAutomation.windows.any { window ->
+                ui.find(window.root, AppLanguage.ENGLISH.nativeName) != null &&
+                    ui.find(window.root, AppLanguage.SIMPLIFIED_CHINESE.nativeName) != null
+            }
+        }
+        val menu = checkNotNull(test.uiAutomation.windows.firstOrNull { window ->
+            ui.find(window.root, AppLanguage.ENGLISH.nativeName) != null &&
+                ui.find(window.root, AppLanguage.SIMPLIFIED_CHINESE.nativeName) != null
+        }?.root)
+        val english = clickableLanguageOption(ui, menu, AppLanguage.ENGLISH.nativeName)
+        val chinese = clickableLanguageOption(ui, menu, AppLanguage.SIMPLIFIED_CHINESE.nativeName)
+        check(english.isEnabled && chinese.isEnabled) { "both supported language choices must be available" }
+        val option = if (language == AppLanguage.ENGLISH) english else chinese
+        check(option.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "could not select ${language.nativeName}" }
+        test.waitForIdleSync()
+        ui.await { explicitLanguageTag(context) == language.localeTag }
+
+        activity = launchMainForLanguageCheck(test)
+        ui.await { activity.hasWindowFocus() }
+        check(AppLanguages.current(activity) == language) { "selection did not survive a cold activity start" }
+        val expectedTitle = AppLanguages.localizedContext(activity, language)
+            .getString(R.string.settings_language_title)
+        check(activity.getString(R.string.settings_language_title) == expectedTitle) {
+            "activity resources did not follow ${language.nativeName}"
+        }
+    }
+
+    // Choose the automatically displayed item first; this must turn an implicit default into an explicit choice.
+    chooseAndVerify(automaticLanguage)
+    val otherLanguage = if (automaticLanguage == AppLanguage.ENGLISH) {
+        AppLanguage.SIMPLIFIED_CHINESE
+    } else {
+        AppLanguage.ENGLISH
+    }
+    chooseAndVerify(otherLanguage)
+    chooseAndVerify(automaticLanguage)
+}
+
+private fun launchMainForLanguageCheck(test: Instrumentation) =
+    test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+
+private fun clickableLanguageOption(ui: UiActions, menu: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo {
+    var node = ui.find(menu, label)
+    while (node != null && !node.isClickable) node = node.parent
+    return checkNotNull(node) { "language option is not clickable: $label" }
+}
+
+private fun clearLanguageSelection(context: android.content.Context) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        clearFrameworkLanguageSelection(context)
+    } else {
+        val selection = File(context.noBackupFilesDir, "app-language")
+        check(!selection.exists() || selection.delete()) { "could not clear the language test preference" }
+    }
+}
+
+private fun explicitLanguageTag(context: android.content.Context): String? =
+    if (Build.VERSION.SDK_INT >= 33) frameworkLanguageTag(context)
+    else File(context.noBackupFilesDir, "app-language").takeIf(File::exists)?.readText()
+
+@RequiresApi(33)
+private fun clearFrameworkLanguageSelection(context: android.content.Context) {
+    checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales =
+        LocaleList.getEmptyLocaleList()
+}
+
+@RequiresApi(33)
+private fun frameworkLanguageTag(context: android.content.Context): String? =
+    checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales
+        .takeUnless { it.isEmpty }?.get(0)?.toLanguageTag()

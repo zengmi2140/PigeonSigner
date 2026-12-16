@@ -2,6 +2,9 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import android.content.Context
+import android.content.res.Configuration
+import android.os.LocaleList
+import android.os.SystemClock
 import org.oms.signer.i18n.AppLanguage
 import org.oms.signer.i18n.AppLanguages
 import org.oms.signer.i18n.UiMessage
@@ -12,6 +15,17 @@ private const val LANGUAGE_STATUS = "language-status.txt"
 private fun checkTitle(context: Context, expected: String) {
     val title = UiMessage.Text(R.string.settings_language_title)
     check(UiMessages.resolve(context, title) == expected) { "Unexpected language resource" }
+}
+
+private fun checkTestOnlyLocaleFallback(test: Instrumentation) {
+    val context = test.context
+    val french = context.createConfigurationContext(Configuration().apply {
+        setLocales(LocaleList.forLanguageTags("fr"))
+    })
+    fun fixtureId(name: String): Int = context.resources.getIdentifier(name, "string", context.packageName)
+        .also { check(it != 0) { "Missing test-only locale resource: $name" } }
+    check(french.getString(fixtureId("test_locale_fixture_title")) == "Vérifier la carte")
+    check(french.getString(fixtureId("test_locale_fixture_fallback")) == "Check the card backup.")
 }
 
 /** Assert the installed app's resources independently of the language resolver. */
@@ -26,10 +40,13 @@ internal fun checkLanguageResources(test: Instrumentation, expected: String, ses
             val activity = awaitSessionActivity()
             checkTitle(activity, title)
             writeSessionStatus(test, LANGUAGE_STATUS, "PASS: entry and session resources $expected")
+            SystemClock.sleep(800)
             test.runOnMainSync { activity.session.endSession() }
+            SystemClock.sleep(15_000)
         }
         return null
     }
+    checkTestOnlyLocaleFallback(test)
     clearSessionStatus(test, LANGUAGE_STATUS)
     val home = startEntryHome(test)
     checkTitle(home, title)

@@ -12,12 +12,13 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.IllformedLocaleException
 import java.util.Locale
-import org.oms.signer.BuildConfig
 
 internal enum class AppLanguage(val localeTag: String, val nativeName: String) {
     ENGLISH("en", "English"),
     SIMPLIFIED_CHINESE("zh-Hans", "简体中文"),
 }
+
+internal data class LanguageRegistration<T>(val localeTag: String, val value: T)
 
 internal interface LanguagePreference {
     fun read(): String?
@@ -49,7 +50,7 @@ private class FrameworkLanguagePreference(private val manager: LocaleManager) : 
 }
 
 internal object AppLanguages {
-    val enabled: Boolean get() = BuildConfig.LANGUAGE_PREVIEW
+    private val registrations = AppLanguage.entries.map { LanguageRegistration(it.localeTag, it) }
 
     fun wrap(base: Context): Context = localizedContext(base, current(base))
 
@@ -68,7 +69,6 @@ internal object AppLanguages {
         }
 
     fun current(context: Context): AppLanguage {
-        if (!enabled) return AppLanguage.SIMPLIFIED_CHINESE
         return try {
             val system = if (Build.VERSION.SDK_INT >= 33) {
                 checkNotNull(context.getSystemService(LocaleManager::class.java)).systemLocales
@@ -82,7 +82,6 @@ internal object AppLanguages {
     }
 
     fun select(context: Context, language: AppLanguage): Boolean {
-        if (!enabled) return false
         return try {
             save(preference(context), language)
         } catch (_: Exception) {
@@ -99,21 +98,31 @@ internal object AppLanguages {
     }
 
     internal fun languageForTag(tag: String?): AppLanguage {
-        if (tag.isNullOrBlank()) return AppLanguage.ENGLISH
-        val locale = try {
-            Locale.Builder().setLanguageTag(tag).build()
-        } catch (_: IllformedLocaleException) {
-            return AppLanguage.ENGLISH
-        }
-        if (locale.language == "zh" && locale.script.isEmpty()) {
-            return when (locale.country) {
-                "", "CN", "SG" -> AppLanguage.SIMPLIFIED_CHINESE
-                else -> AppLanguage.ENGLISH
-            }
-        }
-        return AppLanguage.entries.firstOrNull { language ->
-            val candidate = Locale.forLanguageTag(language.localeTag)
-            candidate.language == locale.language && candidate.script == locale.script
-        } ?: AppLanguage.ENGLISH
+        return resolveRegisteredLanguageTag(tag, registrations, AppLanguage.ENGLISH)
     }
+}
+
+internal fun <T> resolveRegisteredLanguageTag(
+    tag: String?,
+    registrations: List<LanguageRegistration<T>>,
+    fallback: T,
+): T {
+    if (tag.isNullOrBlank()) return fallback
+    val locale = try {
+        Locale.Builder().setLanguageTag(tag).build()
+    } catch (_: IllformedLocaleException) {
+        return fallback
+    }
+    if (locale.language == "zh" && locale.script.isEmpty()) {
+        if (locale.country in setOf("", "CN", "SG")) {
+            registrations.firstOrNull { registration ->
+                val candidate = Locale.forLanguageTag(registration.localeTag)
+                candidate.language == "zh" && candidate.script == "Hans"
+            }?.let { return it.value }
+        }
+    }
+    return registrations.firstOrNull { registration ->
+        val candidate = Locale.forLanguageTag(registration.localeTag)
+        candidate.language == locale.language && candidate.script == locale.script
+    }?.value ?: fallback
 }

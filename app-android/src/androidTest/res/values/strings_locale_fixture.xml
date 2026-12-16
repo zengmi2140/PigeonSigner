@@ -1,0 +1,4 @@
+<resources>
+    <string name="test_locale_fixture_title">Check the card</string>
+    <string name="test_locale_fixture_fallback">Check the card backup.</string>
+</resources>
