@@ -1,8 +1,0 @@
-wallet: 64d6b690 m/84h/1h/0h
-network: Signet
-inputs: 1 (signing [0]), outputs: 2
-payment #1: 0.00000600 BTC to P2WPKH tb1qkdh2amg77gs6jypvtrufea7khgjk722mcdk8lr (current wallet receive 1)
-change #0: 0.00000300 BTC to tb1qfh7sythmdqmrg3ugkqllr66mgnuxfp5aaa5jja (change 0, verified by the wallet descriptor)
-fee: 100 sat, 0.7 sat/vB (estimated 141 vB)
-nLockTime: 327461
-signed 1 input(s); wrote test-vectors/psbt/signet-integration/oms-signed.psbt

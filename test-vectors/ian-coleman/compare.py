@@ -6,8 +6,9 @@ Usage (from the repository root):
 
 Needs the Python `playwright` package and a system Chrome. The page runs in an
 offline browser context and every non-file:// request is aborted and counted.
-Raw tool output goes to ian-coleman-signet-84h-1h-0h.json; the oms-cli output
-to oms-cli-signet-84h-1h-0h.txt. Exit status 0 only if every field matches.
+Raw tool output and the oms-cli output go to build/ian-coleman/; the committed
+ian-coleman-signet-84h-1h-0h.json is never overwritten. Exit status 0 only if
+every field matches.
 """
 
 import hashlib
@@ -19,6 +20,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+OUT = ROOT / "build" / "ian-coleman"
 CI = ROOT / "ci"
 if str(CI) not in sys.path:
     sys.path.insert(0, str(CI))
@@ -159,14 +161,15 @@ def main():
     prepared = prepare_sources()
     vector = json.loads((ROOT / "test-vectors/bip/bip84.json").read_text())
     tool = capture(vector["mnemonic"], prepared)
-    (HERE / "ian-coleman-signet-84h-1h-0h.json").write_text(json.dumps(tool, indent=2) + "\n")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "ian-coleman-signet-84h-1h-0h.json").write_text(json.dumps(tool, indent=2) + "\n")
 
     cli = subprocess.run(
         ["cargo", "run", "-q", "--locked", "-p", "oms-cli", "--", "account",
          "--network", "signet", "--path", "m/84h/1h/0h", "--test-seed"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     ).stdout
-    (HERE / "oms-cli-signet-84h-1h-0h.txt").write_text(cli)
+    (OUT / "oms-cli-signet-84h-1h-0h.txt").write_text(cli)
     fields = dict(line.split(": ", 1) for line in cli.strip().splitlines())
 
     # Auxiliary conversions; all inputs come from the tool output above.

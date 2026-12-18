@@ -24,8 +24,6 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 
 已提交的 `first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用当时的 OpenSSL 3.6.3 生成。当前重新运行会记录实际工具版本：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
 
-`android-integration.json` 是从项目 `02`、`04`、`06` 安全规则与页面流程导出的 Android/FFI 行为合同，供平台桥、PIN/身份交互与生命周期自动检查复用。它不含密码学预期值，不是 Satochip 协议或 Android NFC 的独立裁判，也不能证明 NFC 射频互通；真实协议事实仍以本目录固定的上游来源为准，手机硬件行为须在设备上实测。
-
 `m7-readback.json` 固定公开备份对应的账户、父路径与 `/0/0` 派生响应，以及 IMPORT 返回的合成身份响应。`generate-m7-readback.py` 使用固定摘要 Ian Coleman 0.5.6 的内嵌 bitcoinjs 和 Python 标准库 PBKDF2 生成，签名者为测试专用 Authentikey（与既有握手一致）；账户与子公钥须匹配 `m7-init-vectors.json` 与 `m7-two-stage.json` 的合同。生成器不运行项目 Rust 代码。它验证测试替身的读回合同，不代表真实 Applet 或卡片执行。复现时设置 `OMS_DEV_TOOLS` 指向已有开发工具目录，执行：
 
 ```bash

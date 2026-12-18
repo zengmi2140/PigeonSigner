@@ -5,6 +5,11 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n== %s\n' "$1"; }
 
+vectors_before=$(mktemp)
+vectors_after=$(mktemp)
+trap 'rm -f "$vectors_before" "$vectors_after"' EXIT
+sh ci/snapshot-test-vectors.sh >"$vectors_before"
+
 step "cargo fmt"
 cargo fmt --all --check
 step "cargo clippy"
@@ -30,5 +35,11 @@ step "regtest end-to-end"
 sh ci/regtest-e2e.sh
 step "Android JVM, lint, builds, bindings and release package"
 sh ci/check-android.sh
+step "test-vectors unchanged"
+sh ci/snapshot-test-vectors.sh >"$vectors_after"
+if ! diff -u "$vectors_before" "$vectors_after"; then
+    printf 'FAIL: checks changed test-vectors/; write tool output to build/ instead.\n' >&2
+    exit 1
+fi
 
 printf '\nAll guardrails passed.\n'

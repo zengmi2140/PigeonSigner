@@ -11,8 +11,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `ian-coleman-signet-84h-1h-0h.json` | 工具原始输出：账户 vpub、前 3 个收款与第 1 个找零的路径 / 地址 / 公钥、BIP32 页路径 `m` 的 tpub |
-| `oms-cli-signet-84h-1h-0h.txt` | `oms-cli` 原始输出 |
+| `ian-coleman-signet-84h-1h-0h.json` | 已固定的工具原始输出：账户 vpub、前 3 个收款与第 1 个找零的路径 / 地址 / 公钥、BIP32 页路径 `m` 的 tpub |
 | `compare.py` | 采集与比对脚本 |
 
 比对项（全部通过）：无外部请求；主密钥指纹；描述符中的来源与 tpub；4 个地址各自的路径、地址、公钥。其中 vpub 换成 tpub 前缀、由路径 `m` 的公钥算 hash160 得指纹两步由脚本用 Python 标准库完成，输入全部来自工具输出，属于辅助核对。
@@ -32,3 +31,5 @@ M7 的 `m7-account.json` 使用 A-014 已公开词序号；`generate-m7.py` 在�
 ```bash
 python3 test-vectors/ian-coleman/compare.py
 ```
+
+`compare.py` 每次运行把工具输出和 `oms-cli` 输出写入 `build/ian-coleman/`，不覆盖上表中已提交的文件。

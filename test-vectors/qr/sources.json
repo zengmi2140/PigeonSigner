@@ -38,7 +38,7 @@
     {
       "path": "qr/account-ur-frames.txt",
       "sha256": "a1a4488a16f39a30b0021357775366bfe5caab81d72ccea32ebc4ca57e43300c",
-      "source": "Hummingbird 1.7.6 desktop public fixture; stage 0.5 Sparrow 2.5.2 optical imports accepted; see account-sparrow-optical-results.json",
+      "source": "Hummingbird 1.7.6 desktop public fixture; stage 0.5 Sparrow 2.5.2 optical imports accepted",
       "case_ids": []
     },
     {

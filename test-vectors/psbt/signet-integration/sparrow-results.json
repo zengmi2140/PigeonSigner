@@ -21,8 +21,6 @@
     "core-results.json": "4bc61953d52d42b1f37cb3273c01fd81a50f05d2db4a23dd97e0866b2c408b3f",
     "oms-signed.psbt": "ca04ebd4fed52a28b8a8b9c396dde343a8b52f8d4c76635f0cfa8cd0e02229d7",
     "sparrow-final.hex": "b64b5715d75087f2c2a7ceb63475cd0aadb25de5ecdceb332b57ec9730597110",
-    "sparrow-finalized-ax.txt": "a3653640e195a42c48bd7a6be1a64acf0c94484391f41160003268a369509fda",
-    "sparrow-finalized.png": "f809e8b2da170a68fcf1cc9cb2a7ed775cdb08697447d523f7142fe3ce4655db",
     "sparrow-unsigned.psbt": "1b55d4941b884d86b08a9f021a133c15f88845a51f781fb502bbf450dd39f48b"
   }
 }
