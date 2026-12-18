@@ -1,7 +1,7 @@
 {
   "schema": "oms-card-entropy-mix-v1",
   "scope": "Public test inputs only; never fund these keys. Not evidence of card randomness quality.",
-  "contract": "docs/04-\u63a5\u53e3\u4e0e\u89c4\u8303.md section 5.9.5",
+  "contract": "docs/04-\u63a5\u53e3\u4e0e\u89c4\u8303.md section 5.2",
   "algorithm": "entropy32 = SHA-256(domain_label || phone32 || card32); mnemonic = BIP39 English(entropy32), 24 words",
   "domain_label_ascii": "PigeonSigner/bip39-entropy/phone+card/v1",
   "domain_label_hex": "506967656f6e5369676e65722f62697033392d656e74726f70792f70686f6e652b636172642f7631",

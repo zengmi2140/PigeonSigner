@@ -6,7 +6,7 @@
     "pysatochip_commit": "49d1100054f010baae952fe1f0c1104958c0a07b",
     "generator": "test-vectors/satochip/v0.16/generate-v016-vectors.py"
   },
-  "scope": "0.16 one-tap factory reset: identification, locked-identity handshake, wrapped 0xFD and same-tap readback; client policy from docs/04 section 5.9.6",
+  "scope": "0.16 one-tap factory reset: identification, locked-identity handshake, wrapped 0xFD and same-tap readback; client policy from docs/protocols/Satochip.md section 9.6",
   "select_hex": "00a40400085361746f43686970",
   "get_status_hex": "b03c0000",
   "reset_inner_apdu_from_pysatochip": "b0fdaa5500",

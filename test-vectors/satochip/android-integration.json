@@ -5,7 +5,7 @@
     {"id": "threat-model-card", "path": "docs/02-威胁模型与安全边界.md#5"},
     {"id": "signer-and-platform-contract", "path": "docs/04-接口与规范.md#1-2"},
     {"id": "wallet-and-session-contract", "path": "docs/04-接口与规范.md#3.3"},
-    {"id": "satochip-protocol-contract", "path": "docs/04-接口与规范.md#5"},
+    {"id": "satochip-protocol-contract", "path": "docs/protocols/Satochip.md"},
     {"id": "ui-card-entry", "path": "docs/design/页面流程.md"},
     {"id": "card-session-lifecycle", "path": "docs/04-接口与规范.md#1-signer-契约"}
   ],

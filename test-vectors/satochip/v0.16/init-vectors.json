@@ -60,7 +60,7 @@
       },
       {
         "id": "response_lost",
-        "expect_client": "no automatic resend; follow 04 section 5.6 SETUP-unknown rule"
+        "expect_client": "no automatic resend; follow docs/protocols/Satochip.md section 6 SETUP-unknown rule"
       }
     ]
   },
@@ -190,7 +190,7 @@
     }
   ],
   "stage_one_contract": {
-    "basis": "docs/04 section 5.9.4 (project contract, A-106), not an applet fact",
+    "basis": "docs/protocols/Satochip.md section 9.4 (project contract, A-106), not an applet fact",
     "cases": [
       {
         "id": "collected_completes_stage",

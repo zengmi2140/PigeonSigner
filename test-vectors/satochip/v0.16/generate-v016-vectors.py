@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Satochip 0.16 / 0.1 vector set (docs/04 sections 5.8-5.9).
+"""Generate the Satochip 0.16 / 0.1 vector set (docs/protocols/Satochip.md sections 8-9).
 
 Facts come from the pinned SatochipApplet 048d789 and pysatochip 0.18.5 sources,
 verified against sources.json before use. SETUP / IMPORT_SEED / RESET_TO_FACTORY_V3
@@ -546,7 +546,7 @@ def main():
                     {"id": "tries_17", "pin_tries": 17, "expect_sw": "9c0f"},
                     {"id": "pin_length_3", "expect_sw": "9c0f"},
                     {"id": "truncated_before_puk", "expect_sw": "6700"},
-                    {"id": "response_lost", "expect_client": "no automatic resend; follow 04 section 5.6 SETUP-unknown rule"},
+                    {"id": "response_lost", "expect_client": "no automatic resend; follow docs/protocols/Satochip.md section 6 SETUP-unknown rule"},
                 ],
             },
             "import_seed": {"plain_apdu_from_pysatochip_test_only": import_apdu.hex(), "seed_length_range": [16, 64],
@@ -590,7 +590,7 @@ def main():
                 {"id": "v012_profile", "profile": "V0_12", "get_random": "not_sent", "expect": "NotApplicable"},
             ],
             "stage_one_contract": {
-                "basis": "docs/04 section 5.9.4 (project contract, A-106), not an applet fact",
+                "basis": "docs/protocols/Satochip.md section 9.4 (project contract, A-106), not an applet fact",
                 "cases": [
                     {"id": "collected_completes_stage", "after": "Collected", "expect": "close_channel_erase_pin_stage_complete"},
                     {"id": "unavailable_waits_for_choice", "after": "Disabled|Blocked|Unavailable", "expect": "close_channel_erase_pin_wait_for_phone_only_confirmation_or_import"},
@@ -615,7 +615,7 @@ def main():
         factory_reset = {
             "schema": "oms-satochip-v016-factory-reset-v1",
             "source": source_ref,
-            "scope": "0.16 one-tap factory reset: identification, locked-identity handshake, wrapped 0xFD and same-tap readback; client policy from docs/04 section 5.9.6",
+            "scope": "0.16 one-tap factory reset: identification, locked-identity handshake, wrapped 0xFD and same-tap readback; client policy from docs/protocols/Satochip.md section 9.6",
             "select_hex": "00a40400085361746f43686970",
             "get_status_hex": "b03c0000",
             "reset_inner_apdu_from_pysatochip": plain_reset.hex(),

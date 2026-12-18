@@ -28,7 +28,7 @@
 证书是 98 字节：33 字节压缩公钥 + CA 签名 `r`(32) + `s`(32) + 恢复号 `v`(1)。客户端用 `v` 从证书自身恢复 CA 公钥，再与可信锚比较，因此锚必须精确固定。
 
 - **测试锚**：状态为 `confirmed`。文档、CLI 与 SDK 公钥一致。加载时使用已批准的 Rust `secp256k1` 库，从固定 CLI 源码内的公开测试标量推导公钥并复核。
-- **生产锚**：文档值与 SDK 默认值的冲突仍标记为 `conflicting`。SDK 默认值与 Status 的 Keycard v2 发布公告一致，是唯一候选。两份官方网页公布的公钥字节、URL 与摘录摘要随清单固定；它们证明各来源公布了什么。生产候选和冲突值见[来源清单](sources.json)；启用条件与只读取证见[测试与验收](../../docs/development/测试与验收.md#10-keycard-固定来源入口)。
+- **生产锚**：文档值与 SDK 默认值的冲突仍标记为 `conflicting`。SDK 默认值与 Status 的 Keycard v2 发布公告一致，是唯一候选。两份官方网页公布的公钥字节、URL 与摘录摘要随清单固定；它们证明各来源公布了什么。生产候选和冲突值见[来源清单](sources.json)；启用条件与只读取证见[硬件卡验收](../../docs/development/testing/硬件卡验收.md#3-keycard-固定来源入口)。
 
 ## SELECT 向量
 
@@ -87,7 +87,7 @@ sh ci/fetch-keycard-upstream.sh
 python3 test-vectors/keycard/generate-account-vectors.py [--cache-dir DIR] [输出文件]
 ```
 
-真卡账户对照入口见[测试与验收第 10 节](../../docs/development/测试与验收.md#授权与账户读取)，本轮未执行。
+真卡账户对照入口见[硬件卡验收第 3 节](../../docs/development/testing/硬件卡验收.md#授权与账户读取)，执行状态见[当前状态与待办第 3 节](../../docs/06-当前状态与待办.md#3-已知限制与验证范围)。
 
 ## 取源与核对
 

@@ -37,7 +37,7 @@
 | PUK 恢复 | 使用此卡的 PUK 解锁 PIN。 | Use this card’s PUK to unlock its PIN. | 仅在当前流程允许 PUK 解锁时展示 |
 | 中断后核对 | 请重新贴回同一张卡，按提示核对操作结果。 | Tap the same card again and follow the instructions to verify the result. | 保留只读核对或按规范单次验证新 PIN 的区别，分开呈现后续动作 |
 
-每个分支只显示规范允许的恢复动作。PIN 修改、PUK 解锁和提交中断以 [04 第 8.8 节](../04-接口与规范.md#88-跨卡族-pin-修改与-keycard-puk-解锁)为准。安全提示的两套文案须覆盖同一主体、状态、风险、剩余次数和操作限制。
+每个分支只显示规范允许的恢复动作。PIN 修改、PUK 解锁和提交中断以 [04 第 5.3 节](../04-接口与规范.md#53-跨卡族-pin-修改与-keycard-puk-解锁)为准。安全提示的两套文案须覆盖同一主体、状态、风险、剩余次数和操作限制。
 
 ## 资源与展示
 
@@ -49,7 +49,7 @@
 
 ## Android 接入
 
-正式构建离线内置 English 与简体中文资源。Android Gradle 插件根据限定的 `localeFilters` 和 `resources.properties` 中的默认语言生成系统应用语言声明，避免依赖库的其他语言进入声明。检查命令与设备用例见[测试与验收](测试与验收.md#界面语言)。
+正式构建离线内置 English 与简体中文资源。Android Gradle 插件根据限定的 `localeFilters` 和 `resources.properties` 中的默认语言生成系统应用语言声明，避免依赖库的其他语言进入声明。检查命令与设备用例见[Android 设备验收：界面语言](testing/Android设备验收.md#5-界面语言)。
 
 [AppLanguage.kt](../../app-android/src/main/java/org/oms/signer/i18n/AppLanguage.kt) 集中维护标签、自称、脚本映射与读写。主入口和继承该入口的会话 Activity 在 `attachBaseContext` 使用单语言配置。API 26–32 由主进程在 `noBackupFilesDir/app-language` 原子替换显式标签，每个进程启动时重新读取。API 33+ 通过 `LocaleManager` 读取系统首选和显式选择，只有手选时写入应用语言。语言变更沿用 Activity 重建、失焦和会话终结规则。
 

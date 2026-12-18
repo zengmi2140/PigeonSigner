@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate public phone+card entropy-mixing vectors (docs/04 section 5.9.5).
+"""Generate public phone+card entropy-mixing vectors (docs/04 section 5.2).
 
 Mixed entropy comes from CPython hashlib; words and seed from the pinned
 python-mnemonic and CPython PBKDF2; every case is cross-checked with the
@@ -147,7 +147,7 @@ def generate(target: Path, tools: Path) -> None:
     output = {
         "schema": "oms-card-entropy-mix-v1",
         "scope": "Public test inputs only; never fund these keys. Not evidence of card randomness quality.",
-        "contract": "docs/04-接口与规范.md section 5.9.5",
+        "contract": "docs/04-接口与规范.md section 5.2",
         "algorithm": "entropy32 = SHA-256(domain_label || phone32 || card32); mnemonic = BIP39 English(entropy32), 24 words",
         "domain_label_ascii": LABEL.decode("ascii"),
         "domain_label_hex": LABEL.hex(),

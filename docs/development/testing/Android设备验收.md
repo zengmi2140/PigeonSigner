@@ -1,0 +1,247 @@
+# Android 设备验收
+
+> **读者**：执行 Android 模拟器与设备验收的协作者与 Agent。
+
+本文件收录 Android 设备准备、完整设备回归、页面、生命周期、界面语言与截图保护的定点入口。入口按[验收范围规则](../测试与验收.md#验收范围规则)选择；卡片向量、模拟卡与真卡入口见[硬件卡验收](硬件卡验收.md)；候选包与发布前矩阵见[发布验收](发布验收.md)。测试替身的证据边界见[主指南第 4 节](../测试与验收.md#4-记录与判断)。
+
+设备证据记录设备、系统、应用版本、实际命令与未覆盖范围。除另行说明外，`am instrument` 入口都在离线、无真实资金的 Debug 测试安装上运行，使用与产品 APK 匹配的测试 APK，并只使用公开夹具。下文命令中的 `$RUNNER` 为：
+
+```sh
+RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
+```
+
+## 1. 设备准备与完整回归
+
+### 安装与测试包约定
+
+只安装 Pigeon Signer：包名由 `ci/android-package-id.txt` 配置为 `org.oms.signer`，测试包为 `org.oms.signer.test`。设备脚本读取该配置，安装前校验产品包、测试包及 instrumentation 目标。
+
+内部设备测试使用 `-Poms.releaseTest=true assembleRelease`：开发机调试密钥签名，版本带 `-release-test` 后缀，加载独立的测试保留规则。普通 `assembleRelease` 生成未签名候选，加载产品保留规则。安装前记录两个 APK 的 SHA-256，核对清单仅差版本后缀，并比对除签名、DEX 和 R8 基准配置文件以外的 ZIP 内容。签名不一致时先确认原因，避免误卸载当前产品。版本切换不迁移秘密或钱包状态。
+
+### 完整设备入口
+
+- **何时运行**：发布前完整回归或负责人要求时。开发期按改动选单项入口，用软件状态机检查覆盖组合分支，并复用绑定到明确源码和 APK 的既有证据。
+- **前置**：负责人授权、无真实资金的开发手机，恰有一台已授权 USB 设备；开启飞行模式，关闭 Wi-Fi 和蓝牙，预先完成首次相机权限等准备；已准备[脚本卡签名导出](#脚本卡签名导出)所需的宿主机工具。脚本会安装或替换产品及测试 APK，结束时 force-stop 产品进程。首次运行需联网缓存测试 APK：
+
+  ```bash
+  "$OMS_GRADLE" -p app-android --console=plain assembleDebugAndroidTest
+  "$OMS_GRADLE" -p app-android --console=plain \
+    -Poms.releaseTest=true assembleRelease assembleReleaseAndroidTest
+  ```
+
+- **命令**：先重建普通未签名候选。
+
+  ```bash
+  sh ci/check-android.sh
+  adb devices
+  python3 ci/check-android-device.py --out build/reports/device
+  ```
+
+- **覆盖**：绑定、卡片错误映射、相机、账户与审核、签名导出、`singlesig` 3（Taproot 默认账户）、多签、`keycardwallet`、`keycardcredentials`、`keycardunknown`、`keycardmanage` 0–2 以及生命周期。`singlesig` 其余用例与 `keycardregistry`、`keycardsetup`、`keycardentropy` 按改动范围单独运行。
+- **不能证明**：设备缺失或未授权即失败，不能记作跳过后通过。`ci/test-android-bindings.sh` 只做较窄的绑定检查，不能代替本入口。
+
+## 2. 单签、多签与导出裁判
+
+单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。以下软件检查无需手机：
+
+```bash
+python3 ci/regtest-single-sig.py
+sh ci/satochip-sim/build-v016.sh check
+OMS_REFERENCE_PYTHON="${OMS_REFERENCE_PYTHON:-python3}" \
+OMS_SATOCHIP_SIM_CLASSPATH="$(cat /tmp/pigeon-satochip-sim/classpath.txt)" \
+  cargo test --locked -p oms-cli --bin oms-cli simulator_single_sig_types -- --ignored --nocapture
+OMS_REFERENCE_PYTHON="${OMS_REFERENCE_PYTHON:-python3}" \
+OMS_SATOCHIP_SIM_CLASSPATH="$(cat /tmp/pigeon-satochip-sim/classpath-v016.txt)" \
+  cargo test --locked -p oms-cli --bin oms-cli simulator_v016_single_sig_types -- --ignored --nocapture
+```
+
+Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构造交易，OMS 只作为被测签名器；裁判节点全部禁网。Core、Sparrow 与 Ian Coleman 的期望版本取自 `ci/toolchain.json` 的 `judges.*`，各入口在创建输出或启动节点前核对，实际工具版本按输出原样记录。重新生成公开账户与 PSBT 语料后，按 05 复核并更新 `accounts_sha256`。签名输出是验收证据，不作为预期签名字节。
+
+0.16 的固定 jCardSim/BC 组合不接受 exponent=2 的 RSA 平方引擎。模拟器桥在原引擎不可用时注入仅桌面的适配，不改 Applet 或产品实现，Schnorr 签名另由固定 BIP340 参考核对；原引擎不可用、适配与真卡结论分别记录。
+
+设备定点按账户类型（0.12 三类、0.16 四类及策略不可用）→ 账户导出（Sparrow 核对脚本、origin、深度、父指纹与地址）→ 收款/找零核验 → 交易审核 → 签名回传与 Core 裁判选择，另含账户切换失效、取消及掉卡续签。初始化、擦卡与物理锁屏不纳入。
+
+- `python3 ci/check-host-process.py singlesig <0..4>`：已安装匹配的产品与测试 APK 后，检查三类 ECDSA 和 Taproot DEFAULT/ALL 从公开账户、审单到贴卡页及取消返回。
+- `python3 ci/check-single-sig-device-exports.py --out build/single-sig-exports <设备日志…>`：用安装的 Sparrow 库和禁网 Core 裁判实际导出的签名、损坏反例、UR 元数据与最终化。只检查版本门不等于导出裁判通过。
+
+### 脚本卡签名导出
+
+- **前置**：宿主机运行一次 `sh ci/satochip-sim/build-v016.sh`，准备固定版本的 jCardSim 与 Satochip 0.16 Applet；安装匹配的产品与测试 APK；准备上述 Core、Sparrow 和 JDK 17。
+- **命令**：
+
+  ```bash
+  python3 ci/check-card-exports.py --serial <adb序列号> --out build/card-exports
+  ```
+
+- **覆盖**：每个用例新建一张宿主机模拟卡，测试 APK 的 `CardChannel` 经临时 ADB 本地套接字传递 APDU。检查错 PIN、取消授权与签完后的 PIN 清除，仅在 `signWithCard` 返回 `EXPORT` 后读取 `signedPsbt()`。同次运行的单输入、双输入（日志中称 `multi`）及五种单签日志交给对应裁判，并用原始未签名 PSBT 替换导出字段检查拒绝。
+- **不能证明**：多签钱包流程。
+
+### 多签定点
+
+安装匹配的产品与测试 APK 后，运行 `python3 ci/check-host-process.py multisig 0` 检查多签页面与会话退出。按改动范围核对完整描述符确认、未导入描述符的风险确认与有限验证、切换配置使旧交易失效、错误配置拒绝及已有签名保留。
+
+### 外部裁判与夹具
+
+设备页面通过不能证明交易或地址正确。按验收对象选择独立入口，生成夹具会写入向量文件，复用现有夹具时无需重新生成。
+
+- 多签交易按[受限多签向量](../../../test-vectors/psbt/README.md#受限多签向量)运行 `python3 ci/regtest-multisig.py`，由禁网 Bitcoin Core 生成并裁定交易。
+- 单签双输入联调按[双输入夹具说明](../../../test-vectors/psbt/signet-integration/README.md#m6-双输入人工联调夹具)使用 `generate-m6-multi.py` 生成交易，用 `judge-m6-result.py` 核验签名回传结果。
+- 公开账户与地址按[二维码向量说明](../../../test-vectors/qr/README.md#准备与打包)使用 `test-vectors/qr/check-native-core.py` 在隔离禁网的 Core 节点上交叉核对。
+
+## 3. 卡片流程与会话进程套件
+
+卡片初始化、重置、签名与 Keycard 设置页面运行在 `:session` 进程。设备检查让同一个 `BindingInstrumentation` 同时跑在两个进程（测试 APK 声明 `android:targetProcesses="*"`）：入口实例启动首页并交出一次性交接，会话实例驱动真实页面，把结论写入应用私有目录的 `*-status.txt`，再按产品的正常结束路径退出进程。`am instrument` 因此以进程退出收尾，判据是 `INSTRUMENTATION_STATUS: <套件>_checks=PASS…` 与 `ready=<套件>`。
+
+- **命令**：`python3 ci/check-host-process.py <套件> [start_case]`，默认 `start_case` 为 0。默认走 USB，`OMS_ADB_SERIAL` 可指定设备或模拟器。直接调用时示例：
+
+  ```bash
+  adb -e shell am instrument -w -e suite cardinit -e start_case 0 -e capture_ui true "$RUNNER"
+  ```
+
+- **前置**：已安装匹配的 Debug 产品与测试 APK。
+
+| 套件 | 交接动作 | `start_case` | 覆盖 |
+| --- | --- | --- | --- |
+| `cardinit` | 初始化会话 | 0 生成、1 导入、2–6 Satochip 0.16 | 2–4 卡熵已取得、关闭回退与获取失败重试，5 首贴定版本后拒绝另一版本的卡，6 取得卡熵后返回结束进程 |
+| `cardreset` | `CARD_RESET` | 0–3 | 0.12 五轮与结果未知只读核对、通知栏失焦撤销授权并保留页面（2）、0.16 一次贴卡（3） |
+| `signing` | `PROFILE_CARD` | 0 单签、1 多签 | 交易审核与贴卡确认门禁 |
+| `singlesig` | `PROFILE_CARD` | 0–4 | P2PKH、P2SH-P2WPKH、P2WPKH、BIP86 P2TR DEFAULT／ALL |
+| `multisig` | `PROFILE_CARD` | — | 多签审核与贴卡入口 |
+| `review` | `PROFILE_CARD`（主网） | — | 审核页；地址详情返回以同一交易、地址仍可见、确认门禁不变为准，不比对节点像素位置 |
+| `camera`／`account` | `PROFILE_CARD`（Signet） | — | 相机与账户页面；账户套件核对扫码匹配收款与找零地址时的提示 |
+| `keycardregistry` | `KEYCARD_REGISTRY` | — | 登记列表、导出、删除、未完成标记、确认重建、恢复确认与协议错误拒绝 |
+| `keycardsetup` | `KEYCARD_SETUP` | — | 身份写入风险提示、写前确认与脚本卡拒绝 |
+| `keycardcredentials` | `KEYCARD_MANAGE` | — | PIN／PUK 风险页、两次键盘、PUK 抄写、核对结果与错卡拒绝 |
+| `keycardwallet` | `KEYCARD_MANAGE` | — | 备份入口、指纹、6 位 PIN、写入页与错卡拒绝；完成页由 `cardinitfinish` 检查 |
+| `keycardunknown` | `KEYCARD_SIGN` | — | 首贴风险说明、独立钱包资料页、登记匹配、账户选择与 PIN；取消首贴后会话结束 |
+| `keycardmanage` | `KEYCARD_MANAGE`／`KEYCARD_RESET` | 0–2 | 0 管理入口与无身份页，1 已识别身份与「使用已有钱包」且无登记确认或恢复出厂快捷入口，2 直接重置入口与确认页 |
+| `keycardentropy` | `KEYCARD_MANAGE` | — | 卡内取熵页面 |
+
+`keycardunknown` 与 `keycardentropy` 由脚本自动附加 `capture_ui=true`。会话套件不经过首页菜单：入口菜单由 `entryui`／`startupui` 覆盖，`entryui` 只检查入口菜单、卡片动作顺序、NFC 不可用状态和身份管理可见性；Satochip 识别页状态机由 `cardIdentityChecks` 覆盖。
+
+`cardinitfinish` 在入口进程直接驱动首页控制器（会话进程退出会结束 instrumentation），检查仅初始化完成显示完成页、返回首页及再次进入添加钱包。完成标志由 `cardInitChecks` 覆盖，取消路径的跨进程返回由 `ci/check-initialization-return.py` 覆盖；该套件使用合成读回结果，成功路径的跨进程联动与实际卡片读回另行验收。
+
+相关 JVM 定向检查：
+
+- `"$OMS_GRADLE" -p app-android --offline cardInitChecks`：初始化后清理（公开助记词移出 Rust 备份条目、显示缓冲归零、旧待用 PIN 在发卡片命令前被拒绝、失去前台退出）和助记词回看与重新核对（0.12、0.16 与 Keycard 共享状态机）。
+- `nfcChecks`：新 NFC 连接在交付 Rust 前把 `IsoDep` 超时设为应用层默认等待的 10 秒，显式设置仍可覆盖。实体卡初始化须在授权测试卡上单独验证。
+- `keycardRegistryChecks`：Keycard 自刷身份（实际 FFI、脚本卡与 OpenSSL 握手）、PIN／PUK 设置与钱包设置（测试替身）的状态机。固定向量来源见 [`test-vectors/keycard/`](../../../test-vectors/keycard/README.md#自刷身份写入向量)。
+
+## 4. 页面、生命周期与交互定点
+
+### 开屏须知
+
+```sh
+adb shell am instrument -w -e suite startupui "$RUNNER"
+```
+
+先满足设备离线前置条件。只检查开屏标题居中、主按钮在退出按钮上方、阅读门禁、说明页返回及确认，不进入助记词、真卡或交易流程。小屏／大字号覆盖滚动解锁，内容可一次显示的尺寸覆盖直接确认；退出进程另作定点核对。
+
+须知偏好使用 `noticeprefs` suite，scenario 为 `unconfirmed`、`outdated`、`confirmed`、`newer`；`failure` 为 Debug 下模拟保存失败的 UI 检查。它只修改 onboarding 中的 `startup_notice_revision`，不清除相机引导记录。`startupui` 会移除这一确认键以检查首次阅读与保存；确认后的冷启动、覆盖安装、熄屏与初始化内部返回另用外部 UI 检查。
+
+### 钱包、审核与 PIN
+
+| suite | 覆盖 |
+| --- | --- |
+| `walletdetailui` | 工作台与详情：地址二维码、分页、导出切换、钱包列表行高、左滑改名或移除确认、首页视图切换、居中顶栏和抽屉返回；找零切换、导出折叠行和格式按钮在按下期间比对局部像素 |
+| `review`、`cardaccountselection`、`signing` | 公开金额与找零向量、输出索引、地址抽屉、拒签提示、卡型 PIN 长度与退格；`-e capture_ui true` 加跑进度、放弃确认与二维码布局夹具；未授予相机权限的专用安装可加 `-e scan_permissions true` 检查永久拒权后的设置跳转与重扫 |
+| `cardinitpin` | 脚本卡首次 PIN 与确认、退出确认抽屉和系统返回取消 |
+| `focused160`（`-e scenario words｜review｜card`） | `words`：内置键盘导入 12/24 词切换、校验失败后单格修改，以及新建 24 词 `REENTER` 原地修改与「继续」提交；`review`：滚动门禁、轻点无效、短滑回弹与完整滑动授权；`card`：无需贴卡的 PIN 管理识别准备页 |
+
+部分验签后的清 PIN 续签、门禁失守和在途迟到回调由 JVM 与 Satochip 模拟卡验证。卡片工具合同的 JVM 定向回归为 `cardInitChecks`、`cardResetChecks`、`cardPinManageChecks`、`keycardManageChecks`、`keycardRegistryChecks`、`cardIdentityChecks` 与 `cardCopyChecks`。这些入口不验证真实系统认证、硬件 Keystore 或 Release 定点。
+
+**档案持久化**（硬件 Keystore）：在空白的专用 Debug 测试安装上按下列顺序传入 `phase` 参数，每次调用均使用新的应用进程：
+
+```sh
+adb shell am instrument -w -e suite walletpersistenceu3 -e phase <阶段> "$RUNNER"
+```
+
+1. `save`：由公开建档交接夹具进入命名页，经界面保存待配置多签，记录返回的档案 ID 和色槽。
+2. `complete` 与 `verify`：额外传入 `-e profile_id <ID> -e color_slot <色槽>`。`complete` 从同一档案进入扫码，出示 `test-vectors/psbt/multisig-core.json` 中账户 0 的原生 P2WSH `policy` 文本二维码，滚动核对后确认；`verify` 冷启动核对描述符、ID 和色槽，并打开只读多签配置。
+3. `sort` 与 `verify-sort`：添加第二个同网络公开档案，执行叠卡和列表的定点拖动，再冷启动核对顺序和视图偏好。两个测试档案保留在该测试安装内。
+
+**系统认证**：需要已保存的公开钱包档案。在没有档案库的测试机上运行 `adb shell am instrument -w -e suite authfixture160 "$RUNNER"`，经系统认证创建 `160-UI-TEST-Signet` 公开夹具；遇到现有档案库会拒绝创建，完成后档案保留在手机上。之后在正常界面检查冷启动解锁、取消认证后仍在锁定页，以及已解锁会话内管理钱包无需再次认证。
+
+### 生命周期与跨进程返回
+
+生命周期定点使用 `python3 ci/check-product-lifecycle.py --phase <阶段> --operation <事件>`，`OMS_ADB_SERIAL` 选择设备。普通失焦按 [02 的 A/B/C 合同](../../02-威胁模型与安全边界.md#4-开卡阶段助记词与-abc-三级生命周期)判定：B/C 须证实原 `:session` PID 和对应安全状态保留，再主动结束并验证冷启动。Activity 重建会销毁原会话 Activity，测试验证其进程退出。显式结束与强停另行验证。
+
+- 按 `--phase` 选择入口。0、5、7 从卡片初始化进入，1–4 从公开钱包档案进入，6 从签名 PIN 页验证退后台清空输入并回到原交易。`--phase 0 --operation card-pending` 验证 PIN 已提交、等待贴卡时重建 Activity；`--phase 7 --operation screen-off` 验证助记词展示时熄屏退出旧进程。空首页入口由主进程检查。
+- 签名中取消、退后台与强停使用和脚本卡导出相同的 0.16 模拟卡，须先准备对应 classpath。退后台前须已验签第一条输入签名，退后台后由 App 关闭贴卡连接并保留这条签名。
+- 相机权限用例在「扫描交易」页检查拒权、打开系统设置、授权后返回重扫，再在独立开卡会话验证输入助记词时拒绝外跳并清理。按设备和事件分别记录物理熄屏与相机资源检查结果。
+- Binder 的公开核对信息与一次性交接用 `handoffbinder` 套件检查。
+
+跨进程返回不得用驻留在被测进程中的 instrumentation 判断，因为 Android 会在测试进程退出后停止同包其他进程。使用以下入口，均操作公开 UI，不发送真卡命令：
+
+- `python3 ci/check-initialization-return.py`：初始化中止后 `:session` PID 退出、主进程保留、退回「卡片工具」、再次进入「初始化卡片」并退出，最终返回首页「我的钱包」。
+- `python3 ci/check-session-handoff.py --serial <设备序列号>`：从生产入口检查初始化识别页和重置识别页普通切出后保留旧进程、显式退出后回到主进程；设备须有可用 NFC。Debug 构建可加 `--kill-session` 检查会话进程异常退出。
+
+## 5. 界面语言
+
+从仓库根目录运行以下检查；全量入口也会执行资源检查、正反例及 `languageChecks`。
+
+```sh
+python3 ci/check-localization.py
+python3 ci/test-localization.py
+"$OMS_GRADLE" -p app-android --offline --console=plain languageChecks lifecycleChecks accountChecks walletProfileRegistryChecks sessionChecks cardCopyChecks reviewChecks processDebugResources compileDebugAndroidTestKotlin
+```
+
+- 资源检查比对默认英文与已注册语言的键、类型、格式参数及复数 `other`，并扫描硬编码。静态匹配只覆盖常用可见调用，间接传递的消息、引擎原因与动态拼接须逐处人工复核。第三语言只用临时测试资源检验，不进入产品包。
+- `languageChecks` 校验首选解析、显式保存与重读、系统设置替身、公开消息与复数参数。钱包档案检查用另一语言重开同一份公开单签和多签夹具，比对档案、地址、账户导出文本及两种 CBOR 载荷。
+
+### 设备语言矩阵
+
+- **前置**：先按[统一入口](../测试与验收.md#1-提交前的统一入口)跑全量；分别使用 API 26–32 和 33+ 的隔离模拟器。夹具会确认测试安装的用前须知。
+- **命令**：按[语言矩阵](../../04-接口与规范.md#21-android-界面语言)设置系统首选、次选及应用偏好后运行；预期简中时把 `en` 换成 `zh-Hans`。
+
+  ```sh
+  adb shell am instrument -w -e suite language -e expected en "$RUNNER"
+  ```
+
+- **核对**：主进程与新建会话实际读取的标题、测试 APK 专有法语资源的语言选择与缺项英文回退；系统第一项为 `es`、第二项为 `zh-CN` 时的英文标题；设置中选中项、双向手选、点当前项、冷启动和 33+ 系统外部设置与清除。用公开夹具触发配置重建，按 [02](../../02-威胁模型与安全边界.md) 检查 A/B/C 级处理与窗口保护。不采集秘密明文。
+- **签名中断后的配置重建**：先准备 [Satochip 0.16 模拟卡](硬件卡验收.md#完整模拟器与同卡对照)，设备使用简体中文，运行 `python3 ci/check-product-lifecycle.py --phase 3 --operation sign-recreate`，确认进度保留、PIN 和授权清除、旧会话退出、冷启动状态为空。
+
+### 页面语言走查
+
+在隔离的 Debug 测试安装上分别选简中与英文，每轮从未确认须知、无真实钱包的离线环境开始，在常规宽度和 360 dp 窄屏、字体倍率 1.3 下检查。设备布局须结合实际画面验收。
+
+```sh
+adb shell am instrument -w -e suite startupui "$RUNNER"
+adb shell am instrument -w -e suite settings -e capture_ui true "$RUNNER"
+adb shell am instrument -w -e suite walletdetailui "$RUNNER"
+```
+
+1. 须知读到底才能确认；打开安全说明、返回、确认后进入空钱包首页，检查添加按钮及卡片工具描述。
+2. 设置页检查语言自称、安全说明、使用指南、关于、证书指纹和许可；长文可滚动，返回按钮不遮挡标题。
+3. 钱包列表、详情、地址、账户导出和管理中，长地址、路径、指纹可完整阅读，按钮可操作；另核对地址匹配、未找到、跨网络、保存与临时使用提示。
+
+卡片文案（不点击重置、不接触真卡、不截图或录屏，不代替开卡、凭据管理或重置的真卡验收）：
+
+```sh
+"$OMS_GRADLE" -p app-android --offline --console=plain processDebugResources cardCopyChecks cardErrorChecks cardInitChecks cardPinManageChecks cardResetChecks keycardManageChecks keycardRegistryChecks cardIdentityChecks pinChecks inputChecks compileDebugAndroidTestKotlin
+adb shell am instrument -w -e suite cardlanguage "$RUNNER"
+```
+
+按上面的双语、窄屏和放大字体组合运行，核对 Satochip 0.12 信任说明、恢复时的合成指纹核对、新 PIN 写入中断和 Keycard 重置确认：警告可滚动读完、指纹完整、操作可达；勾选备份确认前及取消勾选后，重置按钮均禁用。
+
+扫码与交易（截图仅用于公开夹具）：
+
+```sh
+"$OMS_GRADLE" -p app-android --offline --console=plain processDebugResources cameraChecks qrChecks reviewChecks signingChecks accountChecks sessionChecks compileDebugAndroidTestKotlin
+adb shell am instrument -w -e suite review -e capture_ui true "$RUNNER"
+adb shell am instrument -w -e suite signing -e start_case 0 -e capture_ui true "$RUNNER"
+adb shell am instrument -w -e suite signing -e start_case 1 -e capture_ui true "$RUNNER"
+```
+
+- 审核页的付款、已验证找零、手续费警告、时间锁、地址末位、拒签原因和长英文警告须能完整读到；滑块门禁在双语下行为一致。
+- 签名进度、中断和导出页核对放弃确认、取消、返回、二维码密度与速度、剩余签名数、同卡续签提示和按钮可达。扫码权限另在未授权的隔离安装加 `-e scan_permissions true` 核对。
+
+## 6. 页面截图保护
+
+截图策略以 [02 第 4 节](../../02-威胁模型与安全边界.md#4-开卡阶段助记词与-abc-三级生命周期)为准，按该节逐页核对 Release 窗口。窗口检查按 debuggable 标记验证两种策略；Release 包体检查必须拒绝 debuggable，不增加产品内运行时开关。
+
+- **何时运行**：改动涉及秘密明文页、窗口保护或页面切换时。
+- **命令**：Release 定点用 `python3 ci/check-host-process.py` 的 `cardinit 0`、`cardinit 1`、`keycardcredentials` 和 `singlesig 0`，分别覆盖生成、导入、凭据和交易；首页和卡片工具页单跑 `adb shell am instrument -w -e suite host -e mode navigation "$RUNNER"`。用系统截屏验证普通画面可捕获、保护画面被遮蔽，记录系统版本和渲染方式。
+- **覆盖**：进入秘密页、从秘密页切回普通页的帧提交边界、Android 8/9 或软件渲染窗口保持保护至关闭的回退，以及普通页面进入最近任务预览。
+- **截图约定**：现有套件可附加 `-e capture_ui true`，截图写入测试包的 `externalCacheDir/ui-snapshots`，只用于公开测试向量、合成秘密和空白/公开状态页面，绝不截图真实助记词、密码短语、PUK 或备份。拉取后可删除该缓存。
+- **不能证明**：状态夹具和公开备份替身只支持视觉比较，不作为真卡成功或随机生成的验收依据。
