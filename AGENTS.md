@@ -15,7 +15,7 @@
 - 接触秘密、交易验证或任何后端前：读 [02 安全模型](docs/02-威胁模型与安全边界.md)；实现时逐条对照 [04 接口与规范](docs/04-接口与规范.md)及相关卡族协议（[Satochip](docs/protocols/Satochip.md)、[Keycard](docs/protocols/Keycard.md)）。
 - 新增依赖、crate 或改变模块边界前：读 [03 架构设计](docs/03-架构设计.md)；审批、证据与验收结论按 [05 审批与验收原则](docs/05-开发方法与验收原则.md)。
 - 执行任务、提交与交接：按 [CONTRIBUTING](CONTRIBUTING.md)，验证命令及覆盖范围见[测试与验收](docs/development/测试与验收.md)；安全报告见 [SECURITY](SECURITY.md)。
-- 修改界面时查[页面流程](docs/design/页面流程.md)和[本地化规范](docs/development/Android界面本地化.md)。
+- 新增或修改 Android 界面前必须阅读 [UI 设计规范](docs/design/UI设计规范.md)，涉及入口、跳转、返回或交互流程时同时阅读[页面流程](docs/design/页面流程.md)。优先复用已有组件与交互模式。通用设计规则变化时同步更新设计规范，页面流转变化时同步更新页面流程。文案与资源按[本地化规范](docs/development/Android界面本地化.md)维护。
 
 ## 架构不变量（违反任何一条即为缺陷）
 

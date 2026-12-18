@@ -229,7 +229,7 @@ CardRandom 与 ExternalEntropy 集中于各自 secret 模块，Zeroizing、无 C
 - APDU 为 `CLA=0xB0, INS=0x44, P1=0x00, P2=0x00`（经 `PROCESS_SECURE_CHANNEL` 加密发送），载荷 `[old_len(1) || old_pin || new_len(1) || new_pin]`，长度规则与用户 PIN 一致为 4–16 字节。
 - 依固定 Satochip Applet 源码，成功响应为空数据 `0x9000`（无响应 MAC）；错误状态字包括 `0x63C0 | remaining`、`0x9C02`（PIN 错误且无细化剩余次数时按卡状态收口）及 `0x6983`（PIN 已锁定）。Satochip 在 PIN 锁定后不支持应用内 PUK 解锁。
 - **已登记与 `0.16` 卡片**：首贴零 PIN 验证或抽取 `Authentikey`；二贴输入旧 PIN 与新 PIN 后先以同一 `Authentikey` 验证新握手，通过后顺序发送 `VERIFY_PIN` 与一次 `INS 0x44`。
-- **底层兼容路径（P32 不开放未登记卡）**：未登记 `0.12` Applet 不允许无 PIN 读取 `Authentikey`，须在 UI 明确提示首次验证暴露风险并由用户确认后（`confirm_first_use_risk(true)`）才放行输入；二贴在单次安全通道内顺序执行 `VERIFY_PIN(old_pin)` → `EXPORT_AUTHENTIKEY (INS 0xAD` Case-1 `B0 AD 00 00`，不论卡上是否已写种子均可读回 `x(32) || sig`) → 补验本次握手签名 → 发送一次 `INS 0x44`；全程不在手机或 Rust 跨贴留存 PIN。
+- **底层兼容路径（[卡片详情](../design/页面流程.md#我的卡片)不开放未登记卡）**：未登记 `0.12` Applet 不允许无 PIN 读取 `Authentikey`，须在 UI 明确提示首次验证暴露风险并由用户确认后（`confirm_first_use_risk(true)`）才放行输入；二贴在单次安全通道内顺序执行 `VERIFY_PIN(old_pin)` → `EXPORT_AUTHENTIKEY (INS 0xAD` Case-1 `B0 AD 00 00`，不论卡上是否已写种子均可读回 `x(32) || sig`) → 补验本次握手签名 → 发送一次 `INS 0x44`；全程不在手机或 Rust 跨贴留存 PIN。
 
 ## 11. 协议来源
 

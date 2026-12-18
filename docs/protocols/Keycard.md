@@ -101,7 +101,7 @@ Rust 用本后端唯一系统随机源分别生成身份密钥与一次性签发
 
 `oms-ffi` 的 `CardResetSession` 按卡型分派：Satochip 沿用五轮／一次贴卡档案，Keycard 使用上面的单次命令；`CardResetProgress` 对 Keycard 的 `total_steps` 为 1、`completed_rounds` 为 0。`identify_keycard` 返回只读识别结果（有无身份、证书与完整身份公钥、是否已设 PIN、是否有钱包、是否支持重置）；无身份不是错误。`verify_keycard_reset` 只做同一身份的只读核对，供结果未知后的核查使用，绝不发送重置命令。
 
-Android 顶层「卡片工具」（`CARD_ACTIONS`）采用 2+1 布局，依次提供「我的卡片」（主进程 `KEYCARD_REGISTRY` / `KEYCARD_DETAIL`）「初始化新卡」「重置卡片」。后两者复用 `P11` 选择卡型并携带选型进入 `:session`；「修改 PIN / PUK 解锁」与面向特定已保存卡片的「重置卡片」从 `KEYCARD_DETAIL` 携带目标卡片身份与关联钱包上下文进入 `:session`。Keycard 的「初始化新卡」在 `KEYCARD_MANAGE` 内先做只读识别，再按状态线性路由到写入身份、PIN／PUK 设置或钱包设置流程；已有钱包的卡可继续签名或点击「重置卡片」。「重置卡片」在 `CARD_RESET` 内执行只读识别、四条备份确认与重置贴卡（Satochip `0.12` 五轮、`0.16` 及 Keycard 一次贴卡），Keycard 在发送重置之前同样于应用私有目录原子写入并读回只含目标完整身份公钥的待核查标记，标记不可用或已有未核查卡时拒绝发送，仅在确认未发送或同一身份只读核查成功后删除标记。
+Android 顶层「卡片工具」（`CARD_ACTIONS`）采用 2+1 布局，依次提供「我的卡片」（主进程 `KEYCARD_REGISTRY` / `KEYCARD_DETAIL`）「初始化新卡」「重置卡片」。后两者复用[卡片工具中的卡型选择](../design/页面流程.md#7-卡片管理与重置)并携带选型进入 `:session`；「修改 PIN / PUK 解锁」与面向特定已保存卡片的「重置卡片」从 `KEYCARD_DETAIL` 携带目标卡片身份与关联钱包上下文进入 `:session`。Keycard 的「初始化新卡」在 `KEYCARD_MANAGE` 内先做只读识别，再按状态线性路由到写入身份、PIN／PUK 设置或钱包设置流程；已有钱包的卡可继续签名或点击「重置卡片」。「重置卡片」在 `CARD_RESET` 内执行只读识别、四条备份确认与重置贴卡（Satochip `0.12` 五轮、`0.16` 及 Keycard 一次贴卡），Keycard 在发送重置之前同样于应用私有目录原子写入并读回只含目标完整身份公钥的待核查标记，标记不可用或已有未核查卡时拒绝发送，仅在确认未发送或同一身份只读核查成功后删除标记。
 
 ## 9. 修改 PIN 与 PUK 解锁
 
