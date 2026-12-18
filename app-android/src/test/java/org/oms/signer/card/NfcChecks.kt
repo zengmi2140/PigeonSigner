@@ -98,6 +98,7 @@ private fun defaultTimeoutReachesTransportBeforeDelivery() {
 fun main() {
     defaultTimeoutReachesTransportBeforeDelivery()
     responseBuffersAreZeroedOnNextTransmitAndClose()
+    repeatedCloseNeverReachesIsoDepAgain()
     val unavailable = TestNfcPlatform(NfcAvailability.NO_HARDWARE)
     val unavailableController = NfcReaderController(
         unavailable, IsoDepTransportFactory { null },
@@ -489,6 +490,33 @@ private fun responseBuffersAreZeroedOnNextTransmitAndClose() {
     check(second.all { it == 0.toByte() }) { "last response buffer must be wiped on close" }
 }
 
+private fun repeatedCloseNeverReachesIsoDepAgain() {
+    val link = TestIsoDep()
+    val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "test-iso-dep").apply { isDaemon = true }
+    }
+    standaloneWorkers += worker
+    worker.submit { link.connect() }.get(2, TimeUnit.SECONDS)
+    val closedCallbacks = AtomicInteger()
+    val channel = IsoDepCardChannel(link, worker) { closedCallbacks.incrementAndGet() }
+    channel.setTimeout(500u)
+    check(channel.transmit(byteArrayOf(0x00, 0x01)).isNotEmpty())
+
+    channel.close()
+    channel.close()
+    check(link.closeCount.get() == 1 && closedCallbacks.get() == 1) {
+        "repeated close must not reach IsoDep or the close callback again"
+    }
+    check(!channel.isConnected())
+
+    val afterClose = byteArrayOf(0x00, 0x02)
+    val sendError = runCatching { channel.transmit(afterClose) }.exceptionOrNull()
+    check(sendError is CardChannelException.NotConnected) { "transmit after close must report NotConnected" }
+    check(afterClose.all { it == 0.toByte() }) { "rejected command bytes must still be erased" }
+    val timeoutError = runCatching { channel.setTimeout(750u) }.exceptionOrNull()
+    check(timeoutError is CardChannelException.NotConnected) { "set_timeout after close must report NotConnected" }
+    check(link.commands.size == 1 && link.timeoutMs == 500) { "a closed channel must not reach IsoDep" }
+}
 private fun NfcReaderController.awaitStatus(status: NfcReaderStatus): Boolean {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
     while (System.nanoTime() < deadline) {
