@@ -1,5 +1,5 @@
 #!/bin/sh
-# Automated regtest round trip (docs/04 section 3 item 8): an offline bitcoind
+# Automated regtest round trip (docs/development/测试与验收.md regtest closed-loop): an offline bitcoind
 # watches the test seed's account, funds a PSBT, oms-cli signs it (with an
 # injected interruption and in-session resume), and Bitcoin Core finalizes the
 # result and accepts it into a test mempool. Nothing connects to any network.

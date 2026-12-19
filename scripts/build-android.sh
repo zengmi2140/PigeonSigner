@@ -39,7 +39,7 @@ if [ "${1:-}" = --check-bindings ]; then
 fi
 test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = "$ndk_version"
 # Panic source locations must not encode the checkout or registry cache path.
-# The internal Debug acceptance build uses isolated artifacts (docs/protocols/Keycard.md section 7).
+# The internal Debug acceptance build uses isolated artifacts (docs/protocols/Keycard.md BIP86 Schnorr signing).
 features=""
 native_out="app-android/src/main/jniLibs"
 if [ "${OMS_KEYCARD_BIP86_ACCEPTANCE:-0}" = "1" ]; then

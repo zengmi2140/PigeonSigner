@@ -1,5 +1,5 @@
 //! Test-only seed backend with a public fixed mnemonic and fault injection
-//! (docs/02 section 6). Only a dev-dependency, except for the desktop `oms-cli`.
+//! (docs/02-威胁模型与安全边界.md test code isolation). Only a dev-dependency, except for the desktop `oms-cli`.
 #![forbid(unsafe_code)]
 
 mod signer;

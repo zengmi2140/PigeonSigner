@@ -87,7 +87,7 @@ sh ci/fetch-keycard-upstream.sh
 python3 test-vectors/keycard/generate-account-vectors.py [--cache-dir DIR] [输出文件]
 ```
 
-真卡账户对照入口见[硬件卡验收第 3 节](../../docs/development/testing/硬件卡验收.md#授权与账户读取)，执行状态见[当前状态与待办第 3 节](../../docs/06-当前状态与待办.md#3-已知限制与验证范围)。
+真卡账户对照入口见[硬件卡验收第 3 节](../../docs/development/testing/硬件卡验收.md#授权与账户读取)，执行状态见[当前状态与待办第 2 节](../../docs/06-当前状态与待办.md#2-已验证边界与待补证据)。
 
 ## 取源与核对
 

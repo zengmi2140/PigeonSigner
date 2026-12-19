@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Read-only documentation consistency check: links, anchors, scripts, and key facts."""
+
+from collections import Counter
+import importlib.util
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+
+LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$")
+SCRIPT_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./*-])((?:ci|scripts)/[A-Za-z0-9_.-]+\.(?:py|sh|java))(?![A-Za-z0-9_./*-])"
+)
+BACKTICK_CRATE_RE = re.compile(r"`([a-z0-9][a-z0-9_-]*)`")
+EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "conversation://", "sidecar://", "file://")
+STRIP_PUNCT = set("，。；：、（）()【】《》“”\"'·／/!?！？,.:;")
+
+
+def load_module(name: str, rel_path: str):
+    path = ROOT / rel_path
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {rel_path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def tracked_markdown_files() -> list[str]:
+    out = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+        cwd=ROOT,
+        text=True,
+    )
+    return sorted({line.strip() for line in out.splitlines() if line.strip()})
+
+
+def slugify(text: str) -> str:
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = text.replace("`", "")
+    text = text.strip().lower()
+    chars = []
+    for ch in text:
+        if ch in STRIP_PUNCT:
+            continue
+        if ch.isalnum() or ch in (" ", "-", "_") or ord(ch) > 127:
+            chars.append(ch)
+    return re.sub(r"\s+", "-", "".join(chars))
+
+
+def collect_anchors(path: Path) -> set[str]:
+    counts: Counter[str] = Counter()
+    anchors: set[str] = set()
+    in_code = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        m = HEADING_RE.match(line)
+        if not m:
+            continue
+        base = slugify(m.group(1))
+        idx = counts[base]
+        counts[base] += 1
+        anchors.add(base if idx == 0 else f"{base}-{idx}")
+    return anchors
+
+
+def extract_section(text: str, heading: str) -> str:
+    lines = text.splitlines()
+    level = len(heading) - len(heading.lstrip("#"))
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == heading:
+            start = i + 1
+            break
+    if start is None:
+        return ""
+    out = []
+    for line in lines[start:]:
+        m = re.match(r"^(#{1,6})\s+", line)
+        if m and len(m.group(1)) <= level:
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
+def check_key_facts(errors: list[str]) -> int:
+    checked = 0
+
+    # Fact 1: Rust direct-dependency whitelist crates in docs/03-架构设计.md vs ci/check-deps.py
+    checked += 1
+    deps_mod = load_module("oms_check_deps", "ci/check-deps.py")
+    expected_crates = set(deps_mod.WHITELIST.keys())
+    arch_path = ROOT / "docs/03-架构设计.md"
+    arch_section = extract_section(arch_path.read_text(encoding="utf-8"), "### 6.1 Rust 直接依赖白名单")
+    if not arch_section:
+        errors.append("docs/03-架构设计.md: missing section `### 6.1 Rust 直接依赖白名单`")
+    else:
+        doc_crates: set[str] = set()
+        for line in arch_section.splitlines():
+            s = line.strip()
+            if not s.startswith("|"):
+                continue
+            cols = [c.strip() for c in s.strip("|").split("|")]
+            if not cols or cols[0] in ("crate", "---") or set(cols[0]) <= {"-", " "}:
+                continue
+            doc_crates.update(BACKTICK_CRATE_RE.findall(cols[0]))
+        missing = sorted(expected_crates - doc_crates)
+        extra = sorted(doc_crates - expected_crates)
+        if missing:
+            errors.append(
+                f"docs/03-架构设计.md: whitelist missing crate(s) from ci/check-deps.py: {', '.join(missing)}"
+            )
+        if extra:
+            errors.append(
+                f"docs/03-架构设计.md: whitelist lists extra crate(s) not in ci/check-deps.py: {', '.join(extra)}"
+            )
+
+    # Fact 2: Product locales and resource folders in Android界面本地化.md vs ci/check-localization.py
+    checked += 1
+    loc_mod = load_module("oms_check_localization", "ci/check-localization.py")
+    loc_path = ROOT / "docs/development/Android界面本地化.md"
+    loc_text = loc_path.read_text(encoding="utf-8")
+    sec1 = extract_section(loc_text, "## 1. 语言选择与系统回退契约")
+    sec2 = extract_section(loc_text, "## 2. 资源与接入")
+    if not sec1 or not sec2:
+        errors.append("docs/development/Android界面本地化.md: missing §1 or §2 section for locale fact check")
+    else:
+        for name in sorted(loc_mod.LANGUAGE_SELF_NAMES):
+            if name not in sec1:
+                errors.append(
+                    f"docs/development/Android界面本地化.md: §1 missing product language self-name `{name}`"
+                )
+        for tag in sorted(loc_mod.EXPECTED_PRODUCT_LOCALES):
+            folder = loc_mod.locale_folder_for_tag(tag)
+            if f"{folder}/" not in sec2:
+                errors.append(
+                    f"docs/development/Android界面本地化.md: §2 missing locale resource folder `{folder}/` for `{tag}`"
+                )
+
+    # Fact 3: Android applicationId and testApplicationId in release & device acceptance docs
+    checked += 1
+    pkg_id = (ROOT / "ci/android-package-id.txt").read_text(encoding="utf-8").strip()
+    test_pkg_id = f"{pkg_id}.test"
+    for rel in (
+        "docs/development/testing/发布验收.md",
+        "docs/development/testing/Android设备验收.md",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for expected in (pkg_id, test_pkg_id):
+            if expected not in text:
+                errors.append(f"{rel}: missing package id `{expected}` from ci/android-package-id.txt")
+
+    return checked
+
+
+def main() -> int:
+    md_files = tracked_markdown_files()
+    anchor_map: dict[Path, set[str]] = {}
+    for rel in md_files:
+        p = (ROOT / rel).resolve()
+        if p.is_file():
+            anchor_map[p] = collect_anchors(p)
+
+    errors: list[str] = []
+    link_count = 0
+    script_count = 0
+
+    for rel in md_files:
+        p = ROOT / rel
+        if not p.is_file():
+            continue
+        in_code = False
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+
+            for sm in SCRIPT_PATH_RE.finditer(line):
+                script_rel = sm.group(1)
+                if "*" in script_rel:
+                    continue
+                script_count += 1
+                if not (ROOT / script_rel).is_file():
+                    errors.append(f"{rel}:{lineno}: missing script path `{script_rel}`")
+
+            if in_code:
+                continue
+
+            for lm in LINK_RE.finditer(line):
+                raw_target = lm.group(1).strip()
+                if not raw_target:
+                    continue
+                target = raw_target.split()[0]
+                if target.startswith(EXTERNAL_PREFIXES):
+                    continue
+                link_count += 1
+                if target.startswith("#"):
+                    dest = p.resolve()
+                    frag = target[1:]
+                else:
+                    parts = target.split("#", 1)
+                    dest = (p.parent / parts[0]).resolve()
+                    frag = parts[1] if len(parts) > 1 else None
+                if not dest.exists():
+                    errors.append(f"{rel}:{lineno}: broken path `{target}`")
+                    continue
+                if frag and dest.suffix == ".md":
+                    anchors = anchor_map.get(dest)
+                    if anchors is None:
+                        anchors = collect_anchors(dest)
+                        anchor_map[dest] = anchors
+                    if frag not in anchors:
+                        errors.append(f"{rel}:{lineno}: broken anchor `{target}`")
+
+    fact_count = check_key_facts(errors)
+
+    if errors:
+        for err in errors:
+            print(f"FAIL: {err}", file=sys.stderr)
+        print(
+            f"check-docs failed: {len(errors)} issue(s) across {len(md_files)} markdown files "
+            f"({link_count} local links, {script_count} script references, {fact_count} fact checks).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"check-docs passed: {len(md_files)} markdown files, "
+        f"{link_count} local links, {script_count} script references, "
+        f"{fact_count} fact checks, 0 issues."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

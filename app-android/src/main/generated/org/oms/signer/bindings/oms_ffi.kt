@@ -2484,7 +2484,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_export_account() != 22551) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_walletsession_find_address() != 59792) {
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_find_address() != 35228) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin() != 28659) {
@@ -11526,7 +11526,7 @@ public interface WalletSessionInterface {
     fun `exportAccount`(): AccountExportView
 
     /**
-     * Core searches both chains of the current account (docs/04 section 3 item 6).
+     * Core searches both chains of the current account (docs/04-接口与规范.md current wallet address verification).
      */
     fun `findAddress`(`scanned`: kotlin.String): AddressMatch?
 
@@ -11799,7 +11799,7 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
     /**
-     * Core searches both chains of the current account (docs/04 section 3 item 6).
+     * Core searches both chains of the current account (docs/04-接口与规范.md current wallet address verification).
      */
     @Throws(SessionException::class)override fun `findAddress`(`scanned`: kotlin.String): AddressMatch? {
             return FfiConverterOptionalTypeAddressMatch.lift(

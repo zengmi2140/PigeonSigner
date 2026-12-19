@@ -31,6 +31,8 @@ python3 ci/test-keycard-regtest.py
 step "Android localization"
 python3 ci/check-localization.py
 python3 ci/test-localization.py
+step "documentation consistency"
+python3 ci/check-docs.py
 step "regtest end-to-end"
 sh ci/regtest-e2e.sh
 step "Android JVM, lint, builds, bindings and release package"

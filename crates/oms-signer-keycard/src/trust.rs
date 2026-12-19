@@ -9,7 +9,7 @@
 //! compiled in: the manifest records a single candidate (the SDK default, which also
 //! matches the official Keycard v2 announcement) and keeps the documented value as a
 //! conflict, and the production path stays disabled until a production card proves
-//! which one verifies real certificates (`docs/06` section 4.4). Callers therefore
+//! which one verifies real certificates (see `docs/06-当前状态与待办.md` for remaining real-card verification). Callers therefore
 //! pass the production keys they trust explicitly.
 
 use crate::identity::CardIssuer;

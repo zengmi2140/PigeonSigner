@@ -30,7 +30,7 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 ```
 
-`factory-reset.json` 固定恢复出厂公开协议及 [Satochip 第 9.6 节](../../docs/protocols/Satochip.md#96-恢复出厂016)的客户端合同；来源沿用 sources.json 的 Applet c3baeb6b。真实 Applet 的模拟验证由 `ci/satochip-sim/` 覆盖，结果只写测试输出，不能替代物理 NFC/真卡。
+`factory-reset.json` 固定恢复出厂公开协议及 [Satochip 第 8 节](../../docs/protocols/Satochip.md#8-恢复出厂)的客户端合同；来源沿用 sources.json 的 Applet c3baeb6b。真实 Applet 的模拟验证由 `ci/satochip-sim/` 覆盖，结果只写测试输出，不能替代物理 NFC/真卡。
 
 `m7-readback-mainnet.json` 使用同一公开备份、固定 Coleman 摘要和合成协议来源，独立计算主网 `m/84h/0h/0h` 账户 xpub、父节点及 `/0/0` 子公钥。复现命令为 `python3 test-vectors/satochip/generate-m7-readback.py --mainnet [输出文件]`，不改变原 Signet 输出。Rust 测试检查主网读回匹配及实际请求路径，以有效但不同的 Signet 派生响应分别替换账户和子公钥，必须拒绝并保留结果未知状态。此向量不是主网真卡或 NFC 验收。
 
@@ -46,7 +46,7 @@ python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 | --- | --- |
 | `protocol-facts.json` | 18 字节状态正反向样例、版本识别、握手尾部正反向样例、信封规则、`GET_RANDOM` / `0xFD` / 已废弃命令与 SW 上下文；标 `client_rule` 的是客户端额外拒绝，`negative_injection` 的是非预期 SW 注入 |
 | `signer-vectors.json` | 三个合成安全通道（首次贴卡、同卡续签、外来卡）的握手、会话密钥、按计数器排列的请求与加密响应、账户与签名响应（含高 S 与规范化结果、错误密钥签名） |
-| `init-vectors.json` | 固定 pysatochip 0.18.5 编码器捕获的 SETUP / IMPORT APDU，第一段计数器布局、`GET_RANDOM` 成功与长度/填充错误响应、卡内随机数结果分支及 [Satochip 第 9.4 节](../../docs/protocols/Satochip.md#94-初始化与卡内随机数012-与-016-统一)第一段状态机合同 |
+| `init-vectors.json` | 固定 pysatochip 0.18.5 编码器捕获的 SETUP / IMPORT APDU，第一段计数器布局、`GET_RANDOM` 成功与长度/填充错误响应、卡内随机数结果分支及 [Satochip 第 5、6 节](../../docs/protocols/Satochip.md#5-初始化与写卡)第一段状态机合同 |
 | `factory-reset.json` | 一次贴卡重置的识别、锁定身份握手、包装后的 `B0 FD AA 55`（来自 `card_reset_factory_v3`）与同次读回，及掉卡、身份不符、非空响应、读回仍已设置等负向脚本 |
 
 合成密钥由公开标签经 SHA-256 推出，私钥标量不写入文件；签名用 OpenSSL 确定性 ECDSA（RFC 6979）并逐个复验，信封用 OpenSSL AES-128-CBC 与 CPython HMAC-SHA1。生成记录包含实际 OpenSSL 版本，运行需要工具支持这些命令，但没有新增精确版本门。会话密钥字段标 `test_only`，只供解析与计数器单测。卡片响应仍无 MAC。这些文件不是模拟卡或真卡结果；`GET_RANDOM` 没有 pysatochip 封装，其事实只来自固定 Applet 源码与模拟器。复现：

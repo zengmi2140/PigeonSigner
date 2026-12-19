@@ -4,7 +4,16 @@
 
 核对入口、分支与返回位置时查[页面流程](../../design/页面流程.md)，检查布局、控件和反馈时查 [UI 设计规范](../../design/UI设计规范.md)。
 
-本文件收录 Android 设备准备、完整设备回归、页面、生命周期、界面语言与截图保护的定点入口。入口按[验收范围规则](../测试与验收.md#验收范围规则)选择；全量检查与定点检查的关系按[统一入口](../测试与验收.md#1-提交前的统一入口)执行，专项用例注明的前置条件仍然有效。卡片向量、模拟卡与真卡入口见[硬件卡验收](硬件卡验收.md)；候选包与发布前矩阵见[发布验收](发布验收.md)。测试替身的证据边界见[主指南第 4 节](../测试与验收.md#4-记录与判断)。
+本文件收录 Android 设备准备、完整设备回归、页面、生命周期、界面语言与截图保护的定点入口。按执行环境分为四类，切勿混淆：
+
+| 类型 | 是否需要手机 | 副作用 | 入口 |
+| --- | --- | --- | --- |
+| 软件与模拟器向量回归 | 否 | 只读 | 第 2 节软件回归、第 5 节 JVM 资源检查 |
+| 夹具与向量重生成 | 否 | **改写 `test-vectors/` 文件**，须先按 05 审批 | 第 2 节「重新生成单签固定测试资产」「外部裁判与夹具」 |
+| 真机／Android 模拟器自动化 | 是（授权 USB / 模拟器） | 安装或替换产品与测试 APK、结束时 force-stop | 第 1、2、3、4 节 `check-*` 与 `am instrument` |
+| 人工界面走查 | 是（隔离 Debug 测试安装） | 确认测试安装用前须知、无真卡操作 | 第 5 节「页面语言走查」 |
+
+入口按[验收范围规则](../测试与验收.md#验收范围规则)选择；全量检查与定点检查的关系按[统一入口](../测试与验收.md#1-提交前的统一入口)执行，专项用例注明的前置条件仍然有效。卡片向量、模拟卡与真卡入口见[硬件卡验收](硬件卡验收.md)；候选包、5 种构建产物与发布前矩阵见[发布验收](发布验收.md)。测试替身的证据边界见[主指南第 4 节](../测试与验收.md#4-记录与判断)。
 
 设备证据记录设备、系统、应用版本、实际命令与未覆盖范围。除另行说明外，`am instrument` 入口都在离线、无真实资金的 Debug 测试安装上运行，使用与产品 APK 匹配的测试 APK，并只使用公开夹具。下文命令中的 `$RUNNER` 为：
 
@@ -44,10 +53,11 @@ RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
 
 ## 2. 单签、多签与导出裁判
 
-单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。以下软件检查无需手机：
+单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。
+
+**无需手机的只读软件回归**：
 
 ```bash
-python3 ci/regtest-single-sig.py
 sh ci/satochip-sim/build-v016.sh check
 OMS_REFERENCE_PYTHON="${OMS_REFERENCE_PYTHON:-python3}" \
 OMS_SATOCHIP_SIM_CLASSPATH="$(cat /tmp/pigeon-satochip-sim/classpath.txt)" \
@@ -57,7 +67,15 @@ OMS_SATOCHIP_SIM_CLASSPATH="$(cat /tmp/pigeon-satochip-sim/classpath-v016.txt)" 
   cargo test --locked -p oms-cli --bin oms-cli simulator_v016_single_sig_types -- --ignored --nocapture
 ```
 
-Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构造交易，OMS 只作为被测签名器；裁判节点全部禁网。Core、Sparrow 与 Ian Coleman 的期望版本取自 `ci/toolchain.json` 的 `judges.*`，各入口在创建输出或启动节点前核对，实际工具版本按输出原样记录。重新生成公开账户与 PSBT 语料后，按 05 复核并更新 `accounts_sha256`。签名输出是验收证据，不作为预期签名字节。
+**重新生成单签固定测试资产**（会改写仓库文件，常规回归不要运行）：
+
+> 以下脚本会直接覆写 `test-vectors/bip/single-sig-accounts.json` 与 `test-vectors/psbt/single-sig-core.json`。确需重生成时，先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)履行审批，运行后复核并同步更新 `accounts_sha256`。
+
+```bash
+python3 ci/regtest-single-sig.py
+```
+
+Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构造交易，OMS 只作为被测签名器；裁判节点全部禁网。Core、Sparrow 与 Ian Coleman 的期望版本取自 `ci/toolchain.json` 的 `judges.*`，各入口在创建输出或启动节点前核对，实际工具版本按输出原样记录。签名输出是验收证据，不作为预期签名字节。
 
 0.16 的固定 jCardSim/BC 组合不接受 exponent=2 的 RSA 平方引擎。模拟器桥在原引擎不可用时注入仅桌面的适配，不改 Applet 或产品实现，Schnorr 签名另由固定 BIP340 参考核对；原引擎不可用、适配与真卡结论分别记录。
 
@@ -84,7 +102,7 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 
 ### 外部裁判与夹具
 
-设备页面通过不能证明交易或地址正确。按验收对象选择独立入口，生成夹具会写入向量文件，复用现有夹具时无需重新生成。
+**副作用与边界**：以下 `regtest-multisig.py`、`generate-m6-multi.py` 等生成脚本会写入夹具或向量文件，常规回归复用现有夹具即可，无需重生成；确需重生成须先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
 
 - 多签交易按[受限多签向量](../../../test-vectors/psbt/README.md#受限多签向量)运行 `python3 ci/regtest-multisig.py`，由禁网 Bitcoin Core 生成并裁定交易。
 - 单签双输入联调按[双输入夹具说明](../../../test-vectors/psbt/signet-integration/README.md#m6-双输入人工联调夹具)使用 `generate-m6-multi.py` 生成交易，用 `judge-m6-result.py` 核验签名回传结果。
@@ -166,7 +184,7 @@ adb shell am instrument -w -e suite walletpersistenceu3 -e phase <阶段> "$RUNN
 
 ### 生命周期与跨进程返回
 
-生命周期定点使用 `python3 ci/check-product-lifecycle.py --phase <阶段> --operation <事件>`，`OMS_ADB_SERIAL` 选择设备。普通失焦按 [02 的 A/B/C 合同](../../02-威胁模型与安全边界.md#4-开卡阶段助记词与-abc-三级生命周期)判定：B/C 须证实原 `:session` PID 和对应安全状态保留，再主动结束并验证冷启动。Activity 重建会销毁原会话 Activity，测试验证其进程退出。显式结束与强停另行验证。
+生命周期定点使用 `python3 ci/check-product-lifecycle.py --phase <阶段> --operation <事件>`，`OMS_ADB_SERIAL` 选择设备（需要已安装匹配产品与测试 APK 的授权设备，会操作前台/后台状态并在用例结束停止应用）。普通失焦按 [02 第 4.5 节](../../02-威胁模型与安全边界.md#45-失焦熄屏与会话终结)判定：B/C 须证实原 `:session` PID 和对应安全状态保留，再主动结束并验证冷启动。Activity 重建会销毁原会话 Activity，测试验证其进程退出。显式结束与强停另行验证。
 
 - 按 `--phase` 选择入口。0、5、7 从卡片初始化进入，1–4 从公开钱包档案进入，6 从签名 PIN 页验证退后台清空输入并回到原交易。`--phase 0 --operation card-pending` 验证 PIN 已提交、等待贴卡时重建 Activity；`--phase 7 --operation screen-off` 验证助记词展示时熄屏退出旧进程。空首页入口由主进程检查。
 - 签名中取消、退后台与强停使用和脚本卡导出相同的 0.16 模拟卡，须先准备对应 classpath。退后台前须已验签第一条输入签名，退后台后由 App 关闭贴卡连接并保留这条签名。
@@ -194,7 +212,7 @@ python3 ci/test-localization.py
 ### 设备语言矩阵
 
 - **前置**：先按[统一入口](../测试与验收.md#1-提交前的统一入口)跑全量；分别使用 API 26–32 和 33+ 的隔离模拟器。夹具会确认测试安装的用前须知。
-- **命令**：按[语言矩阵](../../04-接口与规范.md#21-android-界面语言)设置系统首选、次选及应用偏好后运行；预期简中时把 `en` 换成 `zh-Hans`。
+- **命令**：按[语言矩阵](../Android界面本地化.md#1-语言选择与系统回退契约)设置系统首选、次选及应用偏好后运行；预期简中时把 `en` 换成 `zh-Hans`。
 
   ```sh
   adb shell am instrument -w -e suite language -e expected en "$RUNNER"
@@ -240,7 +258,7 @@ adb shell am instrument -w -e suite signing -e start_case 1 -e capture_ui true "
 
 ## 6. 页面截图保护
 
-截图策略以 [02 第 4 节](../../02-威胁模型与安全边界.md#4-开卡阶段助记词与-abc-三级生命周期)为准，按该节逐页核对 Release 窗口。窗口检查按 debuggable 标记验证两种策略；Release 包体检查必须拒绝 debuggable，不增加产品内运行时开关。
+截图策略以 [02 第 4.6 节](../../02-威胁模型与安全边界.md#46-截图与最近任务预览)为准，按该节逐页核对 Release 窗口。窗口检查按 debuggable 标记验证两种策略；Release 包体检查必须拒绝 debuggable，不增加产品内运行时开关。
 
 - **何时运行**：改动涉及秘密明文页、窗口保护或页面切换时。
 - **命令**：Release 定点用 `python3 ci/check-host-process.py` 的 `cardinit 0`、`cardinit 1`、`keycardcredentials` 和 `singlesig 0`，分别覆盖生成、导入、凭据和交易；首页和卡片工具页单跑 `adb shell am instrument -w -e suite host -e mode navigation "$RUNNER"`。用系统截屏验证普通画面可捕获、保护画面被遮蔽，记录系统版本和渲染方式。

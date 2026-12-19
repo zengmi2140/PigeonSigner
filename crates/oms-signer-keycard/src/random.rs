@@ -1,4 +1,4 @@
-//! The only randomness entry point of this backend (`docs/05` section 6).
+//! The only randomness entry point of this backend (`docs/03-架构设计.md` dependency whitelist and `docs/05-开发方法与验收原则.md` source approval).
 //!
 //! Secure Channel v2 needs a fresh 32-byte HKDF salt and a fresh ephemeral
 //! secp256k1 secret per handshake. Identity initialization also draws its identity

@@ -1,7 +1,7 @@
 //! Session secrets of this backend.
 //!
 //! Secure Channel v2 splits one HKDF output into two independent AES-128 keys, one
-//! per direction (`docs/04`, `test-vectors/keycard/sources.json`). The card PIN is
+//! per direction (`docs/protocols/Keycard.md` Secure Channel v2, `test-vectors/keycard/sources.json`). The card PIN is
 //! the other secret this backend handles. All of them live only here, are erased on
 //! drop and never reach `Debug`, `Display` or a log.
 
