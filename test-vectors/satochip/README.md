@@ -10,7 +10,7 @@
 
 安全边界：匹配卡片版本仅对客户端到卡片的安全通道请求验证 HMAC-SHA1；卡片返回的加密响应没有 MAC。不得将它描述为双向认证或响应完整性保护。首次没有可信 Authentikey 时，Applet 要求先验证 PIN 才能读取 Authentikey，因此首个 PIN 请求的对端身份未认证，主动中间人可能读取或篡改 PIN；实现与 UI 必须如实披露此风险。手机产品采用会话内首次信任（`docs/02-威胁模型与安全边界.md` 第 5 节）：首个通道在 PIN 后只允许一次 Authentikey 读取，再用该 Authentikey 补验本通道握手签名，通过后才允许派生或签名；同一会话的后续通道先按锁定的 Authentikey 验证握手再发送 PIN。补验只证明通道与卡片自报身份一致，不证明卡片真伪。桌面 CLI 与硬件测试仍可使用“引导后关闭、按独立参考重新握手”的路径。BIP32 钱包主指纹另由 core 核对，不能代替卡身份（见 [Satochip 协议](../../docs/protocols/Satochip.md)）。握手与派生字段中的签名按固定源码格式验证；无效、截断、长度矛盾、异常填充和非成功 SW 必须失败关闭。GET STATUS 与外层 SW 未经认证，只能作为拒绝/提示信号。每条交易签名仍由 `oms-core` 用预期公钥独立验签。
 
-字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须同步更新来源清单，并按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
+字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须同步更新来源清单，并按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批。
 
 `m7-init-vectors.json` 固定初始化命令、状态、身份响应、`0x9A`（`challenge_response_pki`）卡内随机挑战-应答响应与错误分支。`generate-m7-vectors.py` 从对应根 `sources.json` 读取 `project`、`path` 与 `sha256`，核对 Applet 和 pysatochip（tag `v0.12.6`，含 `CardConnector.py` 与 `CardDataParser.py`）源文件摘要，再通过测试替身运行清单指定版本 pysatochip 的编码函数捕获公开 SETUP / IMPORT / `0x9A` APDU，并以 OpenSSL 确定性 ECDSA 对 `"Challenge:" || card_random32 || host_challenge32` 生成合成测试签名；摘要不匹配时在发送或输出前拒绝。有效身份响应复用已批准的 OpenSSL 合成样例；`wrong_authentikey_x_length` 提供满足解析器 44 字节最小长度的 31 字节零值坐标和零值尾部，在解析签名之前触发长度拒绝。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
 

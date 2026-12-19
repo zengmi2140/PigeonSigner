@@ -69,7 +69,7 @@ OMS_SATOCHIP_SIM_CLASSPATH="$(cat /tmp/pigeon-satochip-sim/classpath-v016.txt)" 
 
 **重新生成单签固定测试资产**（会改写仓库文件，常规回归不要运行）：
 
-> 以下脚本会直接覆写 `test-vectors/bip/single-sig-accounts.json` 与 `test-vectors/psbt/single-sig-core.json`。确需重生成时，先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)履行审批，运行后复核并同步更新 `accounts_sha256`。
+> 以下脚本会直接覆写 `test-vectors/bip/single-sig-accounts.json` 与 `test-vectors/psbt/single-sig-core.json`。确需重生成时，先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)履行审批，运行后复核并同步更新 `accounts_sha256`。
 
 ```bash
 python3 ci/regtest-single-sig.py
@@ -102,7 +102,7 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 
 ### 外部裁判与夹具
 
-**副作用与边界**：以下 `regtest-multisig.py`、`generate-m6-multi.py` 等生成脚本会写入夹具或向量文件，常规回归复用现有夹具即可，无需重生成；确需重生成须先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
+**副作用与边界**：以下 `regtest-multisig.py`、`generate-m6-multi.py` 等生成脚本会写入夹具或向量文件，常规回归复用现有夹具即可，无需重生成；确需重生成须先按 [05 第 2.1 节](../../05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批。
 
 - 多签交易按[受限多签向量](../../../test-vectors/psbt/README.md#受限多签向量)运行 `python3 ci/regtest-multisig.py`，由禁网 Bitcoin Core 生成并裁定交易。
 - 单签双输入联调按[双输入夹具说明](../../../test-vectors/psbt/signet-integration/README.md#m6-双输入人工联调夹具)使用 `generate-m6-multi.py` 生成交易，用 `judge-m6-result.py` 核验签名回传结果。

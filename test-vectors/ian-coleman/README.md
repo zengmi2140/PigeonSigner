@@ -2,7 +2,7 @@
 
 > 读者：验收 `oms-cli account` 的人
 
-由 AI（Droid）操作，按 `../../docs/05-开发方法与验收原则.md` 第 2.1 节的裁判规则执行。
+由 AI（Droid）操作，复核要求见 [05 第 2.2 节](../../docs/05-开发方法与验收原则.md#22-复核外部工具的结果)。
 
 - 工具：固定历史来源为 [Ian Coleman 来源清单](sources.json) 中的 Ian Coleman BIP39 `0.5.6` 离线 bundle；脚本运行前按清单核对路径和摘要。该清单记录的是历史来源身份，不替代当前工具政策。
 - 运行方式：`compare.py` 用 Playwright 驱动系统 Chrome 无头运行，浏览器上下文离线，拦截所有非 `file://` 请求并记录；当前比较还显式核对 `ci/toolchain.json` 的 Ian Coleman 政策值；本次外部请求为 0。

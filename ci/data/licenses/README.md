@@ -9,4 +9,4 @@
 | [runtime-licenses.json](runtime-licenses.json) | [Gradle 构建配置](../../../app-android/build.gradle.kts)中的 `prepareLicenseAssets` 任务和 [ci/prepare-licenses.py](../../prepare-licenses.py) 用它收集运行时依赖的许可证。 |
 | [license-sources.json](license-sources.json) | [ci/check-package.py](../../check-package.py) 用它校验上游许可证原文与包内允许条目。 |
 
-依赖变化时，按[审批流程](../../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)更新对应清单。构建生成的许可证文件位于 `app-android/build/generated/license-assets/`。
+依赖变化时，按[审批流程](../../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)更新对应清单。构建生成的许可证文件位于 `app-android/build/generated/license-assets/`。
