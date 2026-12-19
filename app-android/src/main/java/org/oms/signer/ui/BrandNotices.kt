@@ -2,7 +2,7 @@ package org.oms.signer.ui
 
 import org.oms.signer.R
 
-// Generated from brandkit/card-wallet-logos.json; public brand notices only.
+// Generated from ci/data/card-wallet-logos.json; public brand notices only.
 internal data class CardBrandNotice(val titleRes: Int, val bodyRes: Int)
 
 internal val cardBrandNotices = listOf(

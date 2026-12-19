@@ -94,4 +94,4 @@ Android 卡片选择页使用以下官方图形，仅用于识别对应产品，
 - [Satochip 官方媒体包](https://satochip.io/media-kit/)提供[黑色透明标志](app-android/src/main/res/drawable-nodpi/brand_satochip.png)，使用时须遵循其品牌规则。
 - [Keycard 官方品牌资源](https://keycard.tech/en/developers/brand-assets)提供[橙色标志](app-android/src/main/res/drawable-nodpi/brand_keycard.png)。
 
-两份图形仅作无损 PNG 重编码，保留原色与形状，显示时等比缩放。来源、下载地址与文件摘要见[卡片品牌资源清单](brandkit/card-wallet-logos.json)。公开分发时仍须遵守各权利人的品牌使用条款。
+两份图形仅作无损 PNG 重编码，保留原色与形状，显示时等比缩放。来源、下载地址与文件摘要见[卡片品牌资源清单](ci/data/card-wallet-logos.json)。公开分发时仍须遵守各权利人的品牌使用条款。
