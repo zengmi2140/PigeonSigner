@@ -8,7 +8,7 @@ Pigeon Signer（内部简称 OMS）运行在专用离线 Android 手机上，使
 
 日常签名私钥留在卡内。手机在初始化或恢复写卡时短暂经手助记词，交易审核依赖可信的手机显示。功能与预期行为见[产品规格](docs/01-产品规格.md)，使用条件和风险见[安全边界](docs/02-威胁模型与安全边界.md)。
 
-**当前仅供负责人及指定同事使用无真实资金的测试钱包进行内部测试。** 完整功能与支持范围见[产品规格](docs/01-产品规格.md)，当前阶段、使用限制、未验证边界及真实资产使用前置条件见[当前状态与待办](docs/06-当前状态与待办.md)。
+**当前仅供负责人及指定同事使用无真实资金的测试钱包进行内部测试。** 当前阶段、使用限制、未验证边界及真实资产使用前置条件见[当前状态与待办](docs/06-当前状态与待办.md)。
 
 ## 开发入口
 
@@ -17,7 +17,10 @@ Pigeon Signer（内部简称 OMS）运行在专用离线 Android 手机上，使
 | 任务 | 参考文档 |
 | --- | --- |
 | 领取任务、提交与交接 | [贡献指南](CONTRIBUTING.md) · [Agent 工作规则](AGENTS.md) |
-| 理解模块、依赖和协议 | [架构设计](docs/03-架构设计.md) · [公共接口与交易规范](docs/04-接口与规范.md) · [二维码与数据交换](docs/protocols/二维码与数据交换.md) · [卡片公共接口](docs/protocols/卡片公共接口.md) · [Satochip 协议](docs/protocols/Satochip.md) · [Keycard 协议](docs/protocols/Keycard.md) |
+| 理解模块边界与依赖 | [架构设计](docs/03-架构设计.md) |
+| 修改交易核验与钱包规则 | [公共接口与交易规范](docs/04-接口与规范.md) |
+| 修改二维码格式与扫描规则 | [二维码与数据交换](docs/protocols/二维码与数据交换.md) |
+| 修改硬件卡接口与协议 | [卡片公共接口](docs/protocols/卡片公共接口.md) · [Satochip 协议](docs/protocols/Satochip.md) · [Keycard 协议](docs/protocols/Keycard.md) |
 | 修改 Android 界面 | [UI 设计规范](docs/design/UI设计规范.md) · [页面流程](docs/design/页面流程.md) · [界面本地化](docs/development/Android界面本地化.md) |
 | 判断审批权限、运行检查与验收 | [开发方法与验收原则](docs/05-开发方法与验收原则.md) · [测试与验收](docs/development/测试与验收.md) |
 | 报告安全问题 | [安全报告渠道](SECURITY.md) |

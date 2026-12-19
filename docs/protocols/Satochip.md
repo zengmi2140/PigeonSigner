@@ -41,19 +41,19 @@
 
 ## 3. 安全通道与身份确认
 
-手机生成 secp256k1 临时密钥对发起 `INIT_SECURE_CHANNEL`（明文）；卡用身份密钥完成 ECDH 并返回握手数据与签名，双方推导 AES-128 密钥与请求 MAC 密钥。后续命令加密装入 `PROCESS_SECURE_CHANNEL`。密码学原语来自 `secp256k1`（ECDH）与 RustCrypto（`aes`、`cbc`、`hmac`、`sha1` / `sha2`）；SHA-1 仅用于旧协议请求 MAC 互通，不用于交易摘要或签名安全判断。
+手机生成 secp256k1 临时密钥对发起 `INIT_SECURE_CHANNEL`（明文）；卡返回临时公钥及握手签名。双方用临时密钥完成 ECDH，推导 AES-128 密钥与请求 MAC 密钥。`Authentikey` 用于验证握手签名、核对卡片身份。后续命令加密装入 `PROCESS_SECURE_CHANNEL`。密码学原语来自 `secp256k1`（ECDH）与 RustCrypto（`aes`、`cbc`、`hmac`、`sha1` / `sha2`）；SHA-1 仅用于旧协议请求 MAC 互通，不用于交易摘要或签名安全判断。
 
 | 项目 | 0.12 / Applet 0.5 | 0.16 / Applet 0.1 |
 | --- | --- | --- |
 | `INIT_SECURE_CHANNEL` 响应 | `[x \| 自签名 \| authentikey 签名]` | 末尾追加 `[coordx_size(2) \| authentikey_coordx(32)]`，须正好到达响应末尾；用坐标与签名无歧义恢复 `Authentikey` 并验签 |
-| 身份读取命令（`0x73`/`0xAD`/`0x98`） | 需要先过 PIN；未登记 0.12 首贴兜底在 `VERIFY_PIN` 后调一次 `0x73` 补验握手签名 | 不需要 PIN（未写种子时 `0x73` 返回 `0x9C14`）；用 `0xAD` 与握手恢复的 `Authentikey` 交叉核对 |
-| 新建安全通道对 PIN 的影响 | PIN 状态保留到 deselect | 注销 PIN 并关闭旧通道（本项目每次新通道均先验 PIN） |
+| 身份读取命令（`0x73`/`0xAD`/`0x98`） | 需要先过 PIN；未登记 0.12 首次读取账户时的兜底路径在 `VERIFY_PIN` 后调一次 `0x73` 补验握手签名 | 不需要 PIN（未写种子时 `0x73` 返回 `0x9C14`）；初始化、重置等流程用 `0xAD` 交叉核对身份 |
+| 新建安全通道对 PIN 的影响 | PIN 状态保留到 deselect | 注销 PIN 并关闭旧通道（需 PIN 的操作在新通道内重新验证） |
 | 客户端请求 | 随机 IV、长度、AES-CBC 密文与 HMAC-SHA1 | 相同 |
 | 卡片响应 | 只有随机 IV、密文长度与 AES-CBC 密文，**无响应 MAC** | **仍无响应 MAC** |
 | 无数据响应（`VERIFY_PIN`、`SETUP`、`0xFD`） | 仅外层 `0x9000`，无加密信封 | 相同 |
 
 - **`BIP32_GET_AUTHENTIKEY`（`0x73`）响应**：仅含 `x_coordinate_length(2)=32 || x_coordinate(32) || signature_length(2) || self_signature(DER)`，须验证签名并从 32 字节 X 坐标恢复压缩公钥，不得按 64 字节未压缩点解析。
-- **首贴与二贴顺序**：签名首贴（`SatochipIdentityProbe`）在同一连接内完成识别与零 PIN `INIT_SECURE_CHANNEL`，用本机登记库同卡型全部候选 `Authentikey` 验签握手。命中已登记卡直接锁定公钥，二贴走 `authorize_locked`（先验新握手再发 PIN）；未命中且为 `0.16` 时在零 PIN 下恢复自报 `Authentikey`，确认后同样走 `authorize_locked`；仅登记库未命中且为 `0.12` 时，经用户明确确认首次风险后允许一次先发 PIN 的兜底通道（PIN 前仅允 `VERIFY_PIN`，之后仅允一次 `0x73` 并补验握手签名）。同一会话后续全部通道必须先验锁定 `Authentikey` 再发 PIN。卡片 `Authentikey` 与 BIP32 主密钥指纹互不替代。
+- **添加钱包时的身份探测与账户读取**：首贴（`SatochipIdentityProbe`）在同一连接内完成识别与零 PIN `INIT_SECURE_CHANNEL`，用本机登记库同卡型全部候选 `Authentikey` 验签握手。命中已登记卡直接锁定公钥，二贴走 `authorize_locked`（先验新握手再发 PIN）；未命中且为 `0.16` 时在零 PIN 下恢复自报 `Authentikey`，确认后同样走 `authorize_locked`；仅登记库未命中且为 `0.12` 时，经用户明确确认首次风险后允许一次先发 PIN 的兜底通道（PIN 前仅允 `VERIFY_PIN`，之后仅允一次 `0x73` 并补验握手签名）。同一会话后续全部通道必须先验锁定 `Authentikey` 再发 PIN。卡片 `Authentikey` 与 BIP32 主密钥指纹互不替代。
 - **无响应 MAC 补偿与失败关闭**：每次重新贴卡须重建安全通道，会话密钥与 IV 不跨贴复用。不得把无 MAC 响应称为已认证；须验证所有内嵌签名（握手、`Authentikey`、派生子公钥自签名、`0x9A` 挑战签名）及精确长度、填充、数据结构与外层 `SW == 0x9000`：
   - `0x73`/`0xAD`/`0x6C`、`0x6D`（链码与公钥）、`0x7C`（Schnorr tweak）、`0x7A`/`0x7B`（ECDSA / Schnorr 签名）与 `0x98`（与 `0xAD`/`0x73` 交叉核对）：即便翻转 `IV[0..12]` 通过 CBC 解密与 PKCS#7 填充检查，仍由内嵌签名、预期身份／xpub 比对与 `oms-core` 独立验签拦截。
   - `SELECT`/`GET_STATUS`、恢复出厂、`VERIFY_PIN`/`SETUP` 的 `SW` 无响应认证，仅作失败关闭与禁止静默降级。
@@ -61,7 +61,13 @@
 
 ## 4. 账户读取与签名
 
-命令均在安全通道内发送；签名会话流程：`SELECT`（0.16 校验已写种子、已 setup、未开 2FA、NFC 策略为 0）→ `INIT_SECURE_CHANNEL` → `VERIFY_PIN`（`P1=0x00`）→ 首次贴卡核对 `0xAD` → `BIP32_GET_EXTENDED_KEY` → 逐条 `SIGN_TRANSACTION_HASH`。
+添加钱包时按[第 3 节](#3-安全通道与身份确认)完成身份绑定和首次账户读取。对已保存钱包和临时钱包，每笔交易审核确认后，在同一次贴卡中执行以下步骤。
+
+1. 明文 `SELECT`（0.12 追加 `GET_STATUS`），核对卡型、已 setup、已写种子、未启用 2FA，0.16 还核对 NFC 策略为 0。
+2. 用 `INIT_SECURE_CHANNEL` 建立新通道，先用锁定的 `Authentikey` 验证握手签名。失败立即关通道，不发 PIN。已锁定身份的签名流程无需另发 `0xAD`。
+3. 在通道内发送一次 `VERIFY_PIN`（`P1=0x00`），核对实际脚本能力，通过 `get_account` 读取并复核完整账户。按计划逐条派生、核对预期公钥并签名。
+
+中断续签时须重新贴卡，重复上述身份、PIN 和账户核对，只补签未完成条目。恢复 PIN 的条件见 [02 第 2.2 节](../02-威胁模型与安全边界.md#22-交易授权与中断续签)。
 
 | 命令 | 用途与双版本要点 |
 | --- | --- |
@@ -109,7 +115,7 @@
 | 响应与校验 | `random32 \|\| sig_len(2) \|\| DER_sig`，长度精确且用锁定 `Authentikey` 对 `"Challenge:" \|\| random32 \|\| host_challenge` 验 ECDSA-SHA256 签名防篡改与重放 | 解密后正好 32 字节；**无响应 MAC 或内嵌签名**，篡改 `IV[0..12]` 可静默改写解出字节，完整性依赖手机 CSPRNG 混熵兜底 |
 | 功能不可用判定 | 12 字节状态无策略位；`0x6D00`/`0x6A81`/`0x9C4A` 按功能不可用 | 状态策略为 `1`（禁用）或 `2`（封锁）时不发 `0x30`；策略启用却返回 `0x9C4A` 按功能不可用（未授权返回 `0x9C06`） |
 
-- `0x9C4B`、`0x9C06`、`0x9C21`、长度／解密／验签错误及其他非预期 SW 进入获取失败，不静默降级；仅功能不可用或用户显式确认回退时才允许手机单源生成 24 词（且按轮次失效，再次生成仍须先尝试贴卡）。
+- `0x9C4B`、`0x9C06`、`0x9C21`、长度／解密／验签错误及其他非预期 SW 进入获取失败，不静默降级；只有在卡内取熵不可用或获取失败、会话仍有效且用户明确确认本轮回退后，才允许仅用手机随机源生成 24 词。确认不跨轮次，再次生成仍须先尝试贴卡。错卡、版本不符等终止性错误须结束授权，不得转入回退。
 - 掉卡、超时、`Transport` 等通信失败保留会话 PIN 并允许主动重试；非通信取熵失败擦除 PIN，后续重试或写卡需重输，不能改变锁定身份。每次贴卡最多提交一次 PIN。
 - `CardRandom` 与 `ExternalEntropy` 集中于各自 `secret` 模块（`Zeroizing`、无 `Clone`、`Debug` 脱敏、有 Drop 擦除测试），一次性消费，主动清理不依赖 GC。
 

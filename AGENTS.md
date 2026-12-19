@@ -42,9 +42,9 @@
 
 ## 秘密与禁止事项
 
-- **秘密**（助记词/词序号、种子、passphrase、派生私钥、PIN、PUK、会话密钥）：Rust 侧集中于 `secret` 模块，用 `Zeroizing`，无 `Clone`，`Debug` 输出 `"<redacted>"` 并有擦除测试；Kotlin/Swift 不用 `String`、传入后 `fill(0)`、不进存储/备份/剪贴板/日志/可恢复状态、仅用内置键盘；分层擦除与 `FLAG_SECURE` 细则见 [02](docs/02-威胁模型与安全边界.md)。
+- **秘密**（助记词/词序号、种子、passphrase、派生私钥、PIN、PUK、会话密钥）：Rust 侧集中于 `secret` 模块，用 `Zeroizing`，无 `Clone`，`Debug` 输出 `"<redacted>"` 并有擦除测试；Kotlin/Swift 不用 `String`、传入后 `fill(0)`、不进存储/备份/剪贴板/日志/可恢复状态、仅用内置键盘；秘密输出禁令、分层擦除与 `FLAG_SECURE` 细则见 [02](docs/02-威胁模型与安全边界.md)。
 - **Android 与依赖**：只构建安装 [Pigeon Signer](ci/android-package-id.txt)（禁用 `org.oms.signer.redesign`）；无 `INTERNET`、`allowBackup=false`、禁接 Play/ML Kit/上报 SDK；公开档案硬件密钥保护见 [02](docs/02-威胁模型与安全边界.md)。只用 [03](docs/03-架构设计.md#61-rust-直接依赖白名单) 白名单 crate，不手写密码学、不批量 `cargo update`，提交 `Cargo.lock`；依赖变更按 [05](docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判) 审批。
-- **禁令**：Rust 库禁 `println!`/`eprintln!`/`dbg!`/`log::*`、手写 `unsafe`（`oms-ffi` 仅允许 UniFFI 生成）及 `std::net`/`fs`/`process`/`env`；测试助记词与故障注入不进产品代码；禁真实资产测试；未经授权不初始化/擦写卡或耗尽重试；未知 PIN 不猜测不重试；不绕过 CI 护栏；不以模拟器/向量推断真卡或光学验收。
+- **禁令**：Rust 库禁 `println!`/`eprintln!`/`dbg!`/`log::*`、手写 `unsafe`（`oms-ffi` 仅允许 UniFFI 生成）及 `std::net`/`fs`/`process`/`env`；测试助记词、故障注入和夹具不进产品代码，禁止为自动化在产品中增加种子或 PSBT 注入后门；禁真实资产测试；未经授权不初始化/擦写卡或耗尽重试；未知 PIN 不猜测不重试；不绕过 CI 护栏；不以模拟器/向量推断真卡或光学验收。
 
 ## 验收与交付
 

@@ -7,13 +7,14 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$")
 SCRIPT_PATH_RE = re.compile(
-    r"(?<![A-Za-z0-9_./*-])((?:ci|scripts)/[A-Za-z0-9_.-]+\.(?:py|sh|java))(?![A-Za-z0-9_./*-])"
+    r"(?<![A-Za-z0-9_./*-])(?:\./)?((?:ci|scripts)/[A-Za-z0-9_.-]+\.(?:py|sh|java))(?![A-Za-z0-9_./*-])"
 )
 BACKTICK_CRATE_RE = re.compile(r"`([a-z0-9][a-z0-9_-]*)`")
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "conversation://", "sidecar://", "file://")
@@ -31,13 +32,12 @@ def load_module(name: str, rel_path: str):
     return mod
 
 
-def tracked_markdown_files() -> list[str]:
+def markdown_files() -> list[str]:
     out = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
         cwd=ROOT,
-        text=True,
     )
-    return sorted({line.strip() for line in out.splitlines() if line.strip()})
+    return sorted({name for name in out.decode("utf-8").split("\0") if name})
 
 
 def slugify(text: str) -> str:
@@ -53,11 +53,11 @@ def slugify(text: str) -> str:
     return re.sub(r"\s+", "-", "".join(chars))
 
 
-def collect_anchors(path: Path) -> set[str]:
+def collect_anchors(text: str) -> set[str]:
     counts: Counter[str] = Counter()
     anchors: set[str] = set()
     in_code = False
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if line.strip().startswith("```"):
             in_code = not in_code
             continue
@@ -163,31 +163,29 @@ def check_key_facts(errors: list[str]) -> int:
 
 
 def main() -> int:
-    md_files = tracked_markdown_files()
-    anchor_map: dict[Path, set[str]] = {}
-    for rel in md_files:
-        p = (ROOT / rel).resolve()
-        if p.is_file():
-            anchor_map[p] = collect_anchors(p)
-
+    md_files = markdown_files()
     errors: list[str] = []
+    documents: dict[str, str] = {}
+    for rel in md_files:
+        try:
+            documents[rel] = (ROOT / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            errors.append(f"{rel}: cannot read Markdown: {exc}")
+
+    anchor_map = {(ROOT / rel).resolve(): collect_anchors(body) for rel, body in documents.items()}
     link_count = 0
     script_count = 0
 
-    for rel in md_files:
+    for rel, body in documents.items():
         p = ROOT / rel
-        if not p.is_file():
-            continue
         in_code = False
-        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        for lineno, line in enumerate(body.splitlines(), 1):
             if line.strip().startswith("```"):
                 in_code = not in_code
                 continue
 
             for sm in SCRIPT_PATH_RE.finditer(line):
                 script_rel = sm.group(1)
-                if "*" in script_rel:
-                    continue
                 script_count += 1
                 if not (ROOT / script_rel).is_file():
                     errors.append(f"{rel}:{lineno}: missing script path `{script_rel}`")
@@ -199,45 +197,46 @@ def main() -> int:
                 raw_target = lm.group(1).strip()
                 if not raw_target:
                     continue
-                target = raw_target.split()[0]
+                if raw_target.startswith("<") and ">" in raw_target:
+                    target = raw_target[1:raw_target.index(">")]
+                else:
+                    target = raw_target.split()[0]
                 if target.startswith(EXTERNAL_PREFIXES):
                     continue
                 link_count += 1
-                if target.startswith("#"):
-                    dest = p.resolve()
-                    frag = target[1:]
-                else:
-                    parts = target.split("#", 1)
-                    dest = (p.parent / parts[0]).resolve()
-                    frag = parts[1] if len(parts) > 1 else None
+                path, _, fragment = target.partition("#")
+                dest = (p.parent / unquote(path)).resolve() if path else p.resolve()
+                frag = unquote(fragment)
                 if not dest.exists():
                     errors.append(f"{rel}:{lineno}: broken path `{target}`")
                     continue
                 if frag and dest.suffix == ".md":
                     anchors = anchor_map.get(dest)
                     if anchors is None:
-                        anchors = collect_anchors(dest)
+                        try:
+                            anchors = collect_anchors(dest.read_text(encoding="utf-8"))
+                        except (OSError, UnicodeError) as exc:
+                            errors.append(f"{rel}:{lineno}: cannot read anchor target `{target}`: {exc}")
+                            continue
                         anchor_map[dest] = anchors
                     if frag not in anchors:
                         errors.append(f"{rel}:{lineno}: broken anchor `{target}`")
 
-    fact_count = check_key_facts(errors)
+    try:
+        fact_count = check_key_facts(errors)
+    except (OSError, UnicodeError) as exc:
+        errors.append(f"cannot read key fact source: {exc}")
+        fact_count = 0
 
+    summary = (f"{len(md_files)} discovered, {len(documents)} checked, "
+               f"{link_count} local links, {script_count} script references, {fact_count} fact checks")
     if errors:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)
-        print(
-            f"check-docs failed: {len(errors)} issue(s) across {len(md_files)} markdown files "
-            f"({link_count} local links, {script_count} script references, {fact_count} fact checks).",
-            file=sys.stderr,
-        )
+        print(f"check-docs failed: {len(errors)} issue(s) ({summary}).", file=sys.stderr)
         return 1
 
-    print(
-        f"check-docs passed: {len(md_files)} markdown files, "
-        f"{link_count} local links, {script_count} script references, "
-        f"{fact_count} fact checks, 0 issues."
-    )
+    print(f"check-docs passed: {summary}, 0 issues.")
     return 0
 
 
