@@ -1,0 +1,22 @@
+name: 改进文档
+description: 指出过时的说明、失效链接、翻译问题或缺少的步骤。
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿附上秘密或真实钱包资料。发现疑似漏洞或泄露时，请按[安全报告指南](https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md)私下报告。
+  - type: input
+    id: location
+    attributes:
+      label: 哪份文档的哪一节？
+      placeholder: 文件路径、章节名或页面链接
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: 哪里有误或不够清楚？
+      description: 如果有建议写法或参考资料，也欢迎一并提供。
+    validations:
+      required: true

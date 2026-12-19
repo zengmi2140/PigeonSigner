@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 报告安全问题
+    url: https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md
+    about: 请先阅读私密报告指引。需要联系方式时，只在空白 Issue 中请求联系，切勿披露漏洞细节。

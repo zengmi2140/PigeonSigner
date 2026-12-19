@@ -1,0 +1,27 @@
+name: 建议功能或改进
+description: 说明使用场景、遇到的困难和改进后的预期效果。
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请用虚构数据描述场景，勿附真实钱包或交易资料。疑似漏洞请按[安全报告指南](https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md)私下报告。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想完成什么，在哪一步遇到了困难？
+      description: 请说明当前做法及其局限。已有相关 Issue 时可以附上链接。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 改进后，怎样判断问题已解决？
+      description: 举一个可以验证的使用场景即可，无需提供实现方案。
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: 还有哪些方案或限制值得考虑？
+      description: 可选。比如对离线使用、交易核对或硬件兼容性的影响。

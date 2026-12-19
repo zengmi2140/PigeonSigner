@@ -1,0 +1,33 @@
+name: 基础检查
+
+'on':
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: 文档、本地化与源码规则
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: 检查文档链接和关键配置
+        run: python3 ci/check-docs.py
+      - name: 检查 Android 文案与语言资源
+        run: python3 ci/check-localization.py
+      - name: 检查源码规则
+        run: |
+          if ! command -v rg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ripgrep
+          fi
+          sh ci/check-source.sh

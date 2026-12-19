@@ -1,0 +1,37 @@
+name: 报告问题
+description: 记录可以复现的异常、构建失败或兼容性问题。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        如果问题可能影响资金安全或泄露秘密，请停止填写，按[安全报告指南](https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md)联系负责人。
+        仅使用无真实资金的测试钱包。请勿上传助记词、PIN、PUK、钱包资料、交易文件或未脱敏日志。截图只用合成数据。
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交号
+      placeholder: 应用版本号或 Git 提交号
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 相关环境
+      description: 按需填写手机型号、Android 版本、卡型、Applet 版本、观察钱包或构建系统。不要填写设备或卡片序列号。
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现？
+      description: 从哪个页面或命令开始？按顺序写出能触发问题的最少步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 预期和实际结果有什么差别？
+      placeholder: |
+        我预期……
+        实际看到……
+    validations:
+      required: true

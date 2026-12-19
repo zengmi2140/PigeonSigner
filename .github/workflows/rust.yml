@@ -1,0 +1,44 @@
+name: Rust 核心检查
+
+'on':
+  pull_request:
+    branches: [main]
+    paths: &rust_paths
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'clippy.toml'
+      - '.cargo/**'
+      - 'test-vectors/**'
+      - '!**/*.md'
+      - 'ci/check-deps.py'
+      - '.github/workflows/rust.yml'
+  push:
+    branches: [main]
+    paths: *rust_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: 工作区规范与交易核心测试
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: 读取仓库指定的 Rust 工具链
+        run: rustup show active-toolchain
+      - name: 检查工作区格式
+        run: cargo fmt --all --check
+      - name: 检查依赖白名单与模块边界
+        run: python3 ci/check-deps.py
+      - name: 检查交易核心代码
+        run: cargo clippy --locked -p oms-core --all-targets -- -D warnings
+      - name: 运行交易核心测试
+        run: cargo test --locked -p oms-core
