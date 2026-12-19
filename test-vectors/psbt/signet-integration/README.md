@@ -35,7 +35,7 @@ cargo run --locked -p oms-cli -- sign --psbt test-vectors/psbt/signet-integratio
 
 脚本的再生成方式：先载入既有开发环境，然后运行 `python3 test-vectors/psbt/signet-integration/generate-m6-multi.py --out /tmp/oms-m6`。它依赖已安装的 `bitcoind` / `bitcoin-cli`，使用 Core 内置功能，不添加项目依赖；新生成的 outpoint 与摘要会变化，应将新输出及其 Core JSON 一并审阅后再替换已归档向量。
 
-`m6-two-input-cli-signed.psbt` 是同一公开交易由现有 CLI 集成测试后端签名的对照文件（SHA-256 `417148d0d2de76ff6d4cb9897d2955e191f42eac22222520c84fe0745360c74d`），仅作软件/裁判预检，不代表卡片签名。Bitcoin Core 31.1 离线合并与最终化记录为 archive 分支的 m6-two-input-core-finalize.json。
+[`m6-two-input-cli-signed.psbt`](m6-two-input-cli-signed.psbt) 是同一公开交易由 CLI 集成测试后端签名的对照文件（SHA-256 `417148d0d2de76ff6d4cb9897d2955e191f42eac22222520c84fe0745360c74d`）。要用 Bitcoin Core 离线复核合并与最终化，可运行下方的[裁判脚本](judge-m6-result.py)，将 `--signed` 指向 `test-vectors/psbt/signet-integration/m6-two-input-cli-signed.psbt`，并用 `--out` 将结果另存到 `build/`。该文件仅供软件预检，不能证明卡片签名或手机光学往返成功。
 
 用于 M6 时，在 Sparrow 中通过 **File → Open Transaction** 打开此 PSBT，检查接收索引 2、找零索引 0 与金额，使用 Sparrow 的 PSBT UR/BBQr 播放给手机；手机签名完成后，用 Sparrow 扫描手机返回的 `crypto-psbt` 并另存结果文件。该夹具只测试账户归属、双路径签名、二维码传输和 Core 最终化；Sparrow/Core 均不得广播或查询网络。保存 Sparrow 返回文件后，以本地 Bitcoin Core 31.1 的禁网裁判脚本比较交易主体并最终化：
 

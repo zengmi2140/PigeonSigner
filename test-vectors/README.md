@@ -15,6 +15,6 @@
 | keycard/ | Keycard Applet 4.0 / 4.0.1、官方 SDK／CLI 版本、生产／测试 CA 锚、SELECT 解析／分类与 v2 通道向量 | [说明](keycard/README.md) |
 | ian-coleman/ | 桌面派生的独立工具比对与采集脚本 | [说明](ian-coleman/README.md) |
 
-早期 `preparation/` 目录已拆分：仍被测试或来源清单引用的文件移入 qr/ 与 psbt/signature-behavior/，字节不变；其余历史结果只保留在 `archive` 分支，主干不再维护路径对照表。
+二维码样例见 [qr/](qr/)，Sparrow 与 Bitcoin Core 的签名行为对照文件见 [psbt/signature-behavior/](psbt/signature-behavior/)。
 
 生成器和裁判脚本按各目录说明运行；重生成可能覆盖向量，需要先走审批和摘要核对。索引存在不代表物理扫码、真卡或外部裁判已经通过。
