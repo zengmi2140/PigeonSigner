@@ -56,7 +56,7 @@
     <string name="account_wallet_saved_to_profiles">保存到我的钱包</string>
     <string name="account_wallet_saved_policy_continue">先保存待配置钱包，下次免贴卡继续。</string>
     <string name="account_wallet_saved_review_without_card">保存后，下次无需贴卡即可审核交易。</string>
-    <string name="account_wallet_change_account_notice">卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 时无需重输。</string>
+    <string name="account_wallet_change_account_notice">卡片钱包更改账户需要重新输入 PIN 并贴卡授权。</string>
     <string name="account_wallet_session_save">正在保存</string>
     <string name="account_wallet_export_local_cosigner">导出本方多签公钥</string>
     <string name="account_wallet_export_local_cosigner_help">出示公钥二维码，在观察钱包创建多签。</string>

@@ -58,7 +58,7 @@
     <string name="account_wallet_saved_to_profiles">Save to My wallets</string>
     <string name="account_wallet_saved_policy_continue">Save the wallet as pending and continue without tapping the card next time.</string>
     <string name="account_wallet_saved_review_without_card">Review transactions without tapping the card next time.</string>
-    <string name="account_wallet_change_account_notice">Changing the account on a card requires tapping it again. You do not need to re-enter the PIN if it was verified during this session.</string>
+    <string name="account_wallet_change_account_notice">Changing the account on a card requires re-entering the PIN and tapping the card again.</string>
     <string name="account_wallet_session_save">Saving…</string>
     <string name="account_wallet_export_local_cosigner">Export this device’s multisig public key</string>
     <string name="account_wallet_export_local_cosigner_help">Show a public-key QR code to add this cosigner in a watch-only wallet.</string>
