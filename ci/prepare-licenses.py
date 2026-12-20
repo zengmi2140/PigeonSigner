@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Collect pinned dependency notices offline; never embed machine paths or dates."""
+import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -25,7 +27,28 @@ def store(data):
     return "texts/" + path.name
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--maven-artifacts",
+        type=Path,
+        help="Optional tab-separated coordinate and archive path list resolved from releaseRuntimeClasspath",
+    )
+    return parser.parse_args()
+
+
+def load_resolved_archives(manifest):
+    resolved = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        coordinate, raw_path = line.split("\t", 1)
+        resolved.setdefault(coordinate, []).append(Path(raw_path))
+    return resolved
+
+
 def main():
+    args = parse_args()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -67,13 +90,19 @@ def main():
                      "source": package["repository"],
                      "notices": sorted({store(p.read_bytes()) for p in files})})
     maven = json.loads((ROOT / "ci/data/licenses/runtime-licenses.json").read_text())
-    cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
+    resolved_archives = load_resolved_archives(args.maven_artifacts) if args.maven_artifacts else None
+    gradle_user_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
+    cache = gradle_user_home / "caches/modules-2/files-2.1"
     for artifact in maven:
         if not any("apache" in license_name.lower() for license_name in artifact["licenses"]):
             raise SystemExit("Unapproved Maven license: " + artifact["artifact"])
         group, name, version = artifact["artifact"].split(":")
         notices = set()
-        for archive in sorted((cache / group / name / version).glob("*/*")):
+        if resolved_archives is not None:
+            archives = sorted(resolved_archives.get(artifact["artifact"], ()))
+        else:
+            archives = sorted((cache / group / name / version).glob("*/*"))
+        for archive in archives:
             if archive.suffix not in (".jar", ".aar"):
                 continue
             with zipfile.ZipFile(archive) as bundle:

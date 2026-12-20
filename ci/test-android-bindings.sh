@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 toolchain_value() {
-    /usr/bin/python3 - "$1" <<'PY'
+    python3 - "$1" <<'PY'
 import json
 import sys
 with open("ci/toolchain.json", encoding="utf-8") as stream:
@@ -11,7 +11,8 @@ with open("ci/toolchain.json", encoding="utf-8") as stream:
 PY
 }
 gradle_version="$(toolchain_value gradle)"
-gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle}"
+gradle="${OMS_GRADLE:-$(command -v gradle 2>/dev/null || true)}"
+[ -n "$gradle" ] || gradle="$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle"
 application_id="$(cat ci/android-package-id.txt)"
 test_application_id="${application_id}.test"
 component="${test_application_id}/org.oms.signer.BindingInstrumentation"

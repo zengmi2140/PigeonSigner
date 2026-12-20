@@ -7,7 +7,9 @@ plugins {
 
 val prepareLicenseAssets by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
-    commandLine("/usr/bin/python3", "ci/prepare-licenses.py")
+    val python = providers.environmentVariable("OMS_PYTHON").orElse("python3").get()
+    val runtimeArchivesFile = layout.buildDirectory.file("generated/license-assets-inputs/runtime-archives.txt")
+    commandLine(python, "ci/prepare-licenses.py", "--maven-artifacts", runtimeArchivesFile.get().asFile.absolutePath)
     inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
     inputs.dir(rootDir.parentFile.resolve("crates"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-licenses.py"))
@@ -36,7 +38,8 @@ require(omsApplicationId.isNotBlank()) {
 
 val prepareBindingFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
-    commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
+    val python = providers.environmentVariable("OMS_PYTHON").orElse("python3").get()
+    commandLine(python, "ci/prepare-binding-fixtures.py")
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/seedsigner.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/shieldsigner.json"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-binding-fixtures.py"))
@@ -46,7 +49,8 @@ val prepareBindingFixtures by tasks.registering(Exec::class) {
 
 val prepareQrFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
-    commandLine("/usr/bin/python3", "ci/prepare-qr-fixtures.py")
+    val python = providers.environmentVariable("OMS_PYTHON").orElse("python3").get()
+    commandLine(python, "ci/prepare-qr-fixtures.py")
     inputs.dir(rootDir.parentFile.resolve("test-vectors/qr"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/bip/bip84.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/bip/single-sig-accounts.json"))
@@ -65,6 +69,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    dependenciesInfo {
+        // F-Droid rejects AGP's encrypted dependency information signing block.
+        includeInApk = false
+        includeInBundle = false
     }
     androidResources {
         generateLocaleConfig = true
@@ -154,6 +163,23 @@ val buildRust by tasks.registering(Exec::class) {
     outputs.dir(if (keycardBip86Acceptance) "build/keycard-bip86-acceptance/jniLibs" else "src/main/jniLibs")
 }
 tasks.named("preBuild") { dependsOn(buildRust, prepareLicenseAssets) }
+// Pass only the resolved releaseRuntimeClasspath archives to ci/prepare-licenses.py
+// so cached test/lint variants (such as JNA's JVM .jar) never perturb release assets.
+configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
+    val runtimeClasspath = this
+    prepareLicenseAssets.configure {
+        inputs.files(runtimeClasspath)
+        doFirst {
+            val manifest = layout.buildDirectory.file("generated/license-assets-inputs/runtime-archives.txt").get().asFile
+            manifest.parentFile.mkdirs()
+            val lines = runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+                .map { "${it.moduleVersion.id.group}:${it.moduleVersion.id.name}:${it.moduleVersion.id.version}\t${it.file.absolutePath}" }
+                .sorted()
+                .distinct()
+            manifest.writeText(lines.joinToString("\n", postfix = "\n"))
+        }
+    }
+}
 
 
 dependencies {

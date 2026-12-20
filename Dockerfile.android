@@ -1,0 +1,93 @@
+# syntax=docker/dockerfile:1
+# Fixed Android build environment for Pigeon Signer.
+# Keep the base-image digest and downloaded-tool hashes in sync with the
+# versions recorded in ci/toolchain.json.
+FROM --platform=linux/amd64 ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+ARG RUST_VERSION=1.99.1
+ARG NDK_VERSION=30.0.16248370
+ARG BUILD_TOOLS_VERSION=35.0.0
+ARG COMPILE_SDK_VERSION=36
+ARG GRADLE_VERSION=8.13
+ARG UNIFFI_VERSION=0.31.2
+ARG CARGO_NDK_VERSION=4.1.2
+ARG CARGO_DENY_VERSION=0.20.2
+ARG JAVA_VERSION=17.0.20.1
+ARG JAVA_BUILD=1
+ARG JAVA_X64_SHA256=3808d1d15e3ec6bd5b84057fb5d84c33d8a1536a258146bcea2e603fc726e08e
+ARG ANDROID_CMDLINE_TOOLS_VERSION=16111833
+ARG ANDROID_CMDLINE_TOOLS_SHA256=0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8
+ARG GRADLE_SHA256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    ANDROID_NDK_HOME=/opt/android-sdk/ndk/${NDK_VERSION} \
+    JAVA_HOME=/opt/java \
+    CARGO_HOME=/opt/cargo \
+    RUSTUP_HOME=/opt/rustup \
+    GRADLE_USER_HOME=/home/container/.gradle \
+    ANDROID_USER_HOME=/home/container/.android \
+    PATH=/opt/java/bin:/opt/gradle/bin:/opt/cargo/bin:/opt/oms-tools/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/build-tools/${BUILD_TOOLS_VERSION}:$PATH
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+        build-essential \
+        ca-certificates \
+        clang \
+        curl \
+        file \
+        git \
+        lib32stdc++6 \
+        lib32z1 \
+        libc6-i386 \
+        python3 \
+        ripgrep \
+        unzip \
+        zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/android-sdk/cmdline-tools /opt/oms-tools /home/container \
+    && chmod 0777 /home/container
+
+RUN curl --fail --location --silent --show-error \
+        "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${JAVA_VERSION}%2B${JAVA_BUILD}/OpenJDK17U-jdk_x64_linux_hotspot_${JAVA_VERSION}_${JAVA_BUILD}.tar.gz" \
+        --output /tmp/jdk.tar.gz \
+    && echo "${JAVA_X64_SHA256}  /tmp/jdk.tar.gz" | sha256sum --check --strict \
+    && mkdir -p /opt/java \
+    && tar -xzf /tmp/jdk.tar.gz --strip-components=1 -C /opt/java \
+    && rm -f /tmp/jdk.tar.gz
+
+RUN curl --fail --location --silent --show-error \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" \
+        --output /tmp/android-commandline-tools.zip \
+    && echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/android-commandline-tools.zip" | sha256sum --check --strict \
+    && unzip -q /tmp/android-commandline-tools.zip -d /opt/android-sdk/cmdline-tools \
+    && mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest \
+    && rm -f /tmp/android-commandline-tools.zip \
+    && yes | sdkmanager --licenses >/dev/null \
+    && sdkmanager \
+        "platform-tools" \
+        "platforms;android-${COMPILE_SDK_VERSION}" \
+        "build-tools;${BUILD_TOOLS_VERSION}" \
+        "ndk;${NDK_VERSION}" \
+    && chmod -R a+rX /opt/android-sdk
+
+RUN curl --fail --location --silent --show-error \
+        "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+        --output /tmp/gradle.zip \
+    && echo "${GRADLE_SHA256}  /tmp/gradle.zip" | sha256sum --check --strict \
+    && unzip -q /tmp/gradle.zip -d /opt \
+    && mv "/opt/gradle-${GRADLE_VERSION}" /opt/gradle \
+    && rm -f /tmp/gradle.zip
+
+RUN curl --fail --location --silent --show-error https://sh.rustup.rs | \
+        sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+        --component rustfmt --component clippy \
+        --target aarch64-linux-android --target x86_64-linux-android \
+    && cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked --root /opt/oms-tools \
+    && cargo install cargo-deny --version "${CARGO_DENY_VERSION}" --locked --root /opt/oms-tools \
+    && cargo install uniffi --version "${UNIFFI_VERSION}" --features cli --locked \
+        --bin uniffi-bindgen --root /opt/oms-tools
+
+WORKDIR /workspace
+CMD ["bash"]

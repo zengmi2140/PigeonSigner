@@ -12,7 +12,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT_IGNORES = (
-    ".git", "target", "build", ".gradle", ".kotlin", "jniLibs", "local.properties", ".DS_Store", "__pycache__")
+    ".git", ".work", ".manus", "target", "build", ".gradle", ".kotlin", "jniLibs",
+    "local.properties", ".DS_Store", "__pycache__",
+)
 
 
 def digest(path):
@@ -44,8 +46,9 @@ def main():
             with (output / (name + ".log")).open("w") as log:
                 subprocess.run(["sh", "scripts/build-android.sh", "--native-only"], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)
-                gradle = env.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev" /
-                                                    ("gradle-" + toolchain["gradle"] + "/bin/gradle")))
+                gradle = env.get("OMS_GRADLE") or shutil.which("gradle") or str(
+                    Path.home() / ".local/share/oms-dev" / ("gradle-" + toolchain["gradle"] + "/bin/gradle")
+                )
                 subprocess.run([gradle, "-p", "app-android", "--offline", "--no-build-cache", "--console=plain",
                                 "assembleRelease", "runtimeInventory"], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)

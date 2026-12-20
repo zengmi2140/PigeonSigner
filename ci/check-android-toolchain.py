@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,12 +24,21 @@ def version_from_output(name, text):
     return match.group(1)
 
 
+def configured_tool(env_name, command_name, fallback):
+    return os.environ.get(env_name) or shutil.which(command_name) or fallback
+
+
 def main():
     pinned = json.loads((ROOT / "ci/toolchain.json").read_text())
-    gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev" /
-                                                ("gradle-" + pinned["gradle"] + "/bin/gradle")))
-    bindgen = os.environ.get("OMS_BINDGEN", str(Path.home() / ".local/share/oms-dev" /
-                                                 ("uniffi-" + pinned["uniffi_bindgen"] + "/bin/uniffi-bindgen")))
+    gradle = configured_tool(
+        "OMS_GRADLE", "gradle",
+        str(Path.home() / ".local/share/oms-dev" / ("gradle-" + pinned["gradle"] + "/bin/gradle")),
+    )
+    bindgen = configured_tool(
+        "OMS_BINDGEN", "uniffi-bindgen",
+        str(Path.home() / ".local/share/oms-dev" /
+            ("uniffi-" + pinned["uniffi_bindgen"] + "/bin/uniffi-bindgen")),
+    )
     for name, path, env in (("Gradle", gradle, "OMS_GRADLE"), ("uniffi-bindgen", bindgen, "OMS_BINDGEN")):
         assert os.access(path, os.X_OK), "%s not found at %s; set %s (see docs/development/快速开始.md)" % (name, path, env)
     actual = {"rust": output("rustc", "--version").split()[1],
