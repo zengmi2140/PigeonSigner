@@ -173,9 +173,29 @@ private fun checkSharedPinKeyboard(test: Instrumentation, activity: MainActivity
     }
 
     ui.seek(R.string.card_access_target, "Satochip #1")
-    val digitOneBounds = ui.onScreen(R.string.card_access_digit, 1)
+    val digitBounds = (0..9).map { ui.onScreen(R.string.card_access_digit, it) }
+    val digitOneBounds = digitBounds[1]
     val clearBounds = ui.onScreen(R.string.card_access_clear_credential, "PIN")
     val deleteBounds = ui.onScreen(R.string.card_access_delete_digit, "PIN")
+    check(kotlin.math.abs(clearBounds.top - deleteBounds.top) <= 2 && clearBounds.right < deleteBounds.left) {
+        "clear and delete keys must flank the bottom PIN row"
+    }
+    for (bounds in digitBounds + listOf(clearBounds, deleteBounds)) {
+        check(kotlin.math.abs(bounds.width() - clearBounds.width()) <= 2) {
+            "PIN keypad keys must share uniform 3-column width"
+        }
+    }
+    val bottomRowDigits = digitBounds.filter { kotlin.math.abs(it.top - clearBounds.top) <= 2 }
+    check(bottomRowDigits.size == 1 &&
+        clearBounds.right <= bottomRowDigits[0].left &&
+        bottomRowDigits[0].right <= deleteBounds.left) {
+        "bottom PIN row must place the 10th randomized digit between clear and delete"
+    }
+    val upperDigits = digitBounds.filter { it.bottom <= clearBounds.top }
+    val upperRows = upperDigits.groupBy { it.top / 4 }.values.map { it.size }.sorted()
+    check(upperDigits.size == 9 && upperRows == listOf(3, 3, 3)) {
+        "upper PIN keypad must have 3 rows of 3 digits: rows=$upperRows"
+    }
     pressDigits(3)
     check(ui.onScreen(R.string.card_access_digit, 1) == digitOneBounds) { "PIN keypad moved during one input" }
     check(ui.onScreen(R.string.card_access_clear_credential, "PIN") == clearBounds) { "clear key moved during one input" }

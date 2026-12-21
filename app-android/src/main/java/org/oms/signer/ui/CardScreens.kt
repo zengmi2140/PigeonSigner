@@ -168,7 +168,7 @@ internal fun shuffledPinDigits(random: Random = pinLayoutRandom): List<Int> {
                 if (input.appendDigit(digit)) length = input.length
             }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                for (rowDigits in digitOrder.chunked(3)) {
+                for (rowDigits in digitOrder.take(9).chunked(3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (digit in rowDigits) {
                             KeyboardKey(Modifier.weight(1f), digit.toString(), CardText.get(R.string.card_access_digit, digit), digitsEnabled, pinStyle = true) {
@@ -181,6 +181,10 @@ internal fun shuffledPinDigits(random: Random = pinLayoutRandom): List<Int> {
                     KeyboardKey(Modifier.weight(1f), CardText.get(R.string.common_clear), CardText.get(R.string.card_access_clear_credential, credentialLabel), editingEnabled, function = true, pinStyle = true) {
                         input.clear()
                         length = input.length
+                    }
+                    val lastDigit = digitOrder[9]
+                    KeyboardKey(Modifier.weight(1f), lastDigit.toString(), CardText.get(R.string.card_access_digit, lastDigit), digitsEnabled, pinStyle = true) {
+                        addDigit(lastDigit)
                     }
                     KeyboardKey(Modifier.weight(1f), "⌫", CardText.get(R.string.card_access_delete_digit, credentialLabel), editingEnabled, function = true, pinStyle = true) {
                         input.backspace()
