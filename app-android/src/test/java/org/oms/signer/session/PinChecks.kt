@@ -3,6 +3,8 @@ package org.oms.signer.session
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.cardModelInfo
+import org.oms.signer.ui.shuffledPinDigits
+import java.util.Random
 import org.oms.signer.ui.pinDotRows
 
 private fun pinStorage(input: PinInputBuffer): ByteArray {
@@ -12,6 +14,10 @@ private fun pinStorage(input: PinInputBuffer): ByteArray {
 }
 
 fun main() {
+    val seededOrder = shuffledPinDigits(Random(0))
+    check(seededOrder.size == 10 && seededOrder.toSet() == (0..9).toSet())
+    check(seededOrder == shuffledPinDigits(Random(0)))
+
     check(pinDotRows(4) == listOf(6))
     check(pinDotRows(6) == listOf(6))
     check(pinDotRows(7) == listOf(7))

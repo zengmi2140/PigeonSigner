@@ -13,6 +13,8 @@ import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.bindingVersion
+import org.oms.signer.i18n.AppLanguage
+import org.oms.signer.i18n.AppLanguages
 
 class BindingInstrumentation : HostInstrumentation() {
     private var cardLanguageSuite = false
@@ -272,6 +274,9 @@ class BindingInstrumentation : HostInstrumentation() {
                     return
                 }
                 clearSessionStatus(this, CARD_INIT_STATUS)
+                check(AppLanguages.select(targetContext, AppLanguage.SIMPLIFIED_CHINESE)) {
+                    "could not set the Chinese language fixture"
+                }
                 val home = startEntryHome(this)
                 launchSessionFromHome(home, SessionAction.CARD_INIT,
                     if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12)

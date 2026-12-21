@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.security.SecureRandom
+import java.util.Random
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.AccountType
@@ -59,6 +61,20 @@ import org.oms.signer.session.keycardIdentityMessage
 import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.satochipIdentityMessage
+
+private val pinLayoutRandom = SecureRandom()
+
+/** Returns every PIN digit exactly once in a layout-only random order. */
+internal fun shuffledPinDigits(random: Random = pinLayoutRandom): List<Int> {
+    val digits = (0..9).toMutableList()
+    for (index in digits.lastIndex downTo 1) {
+        val swapIndex = random.nextInt(index + 1)
+        val digit = digits[index]
+        digits[index] = digits[swapIndex]
+        digits[swapIndex] = digit
+    }
+    return digits
+}
 
 /**
  * PIN-only keypad. It never creates a text field, String value, or saveable secret state. After
@@ -87,6 +103,7 @@ import org.oms.signer.session.satochipIdentityMessage
         customRange?.let { org.oms.signer.session.credentialInputBuffer(it.first, it.last) }
             ?: pinInputBufferFor(model)
     }
+    val digitOrder = remember(model, customRange, revision) { shuffledPinDigits() }
     var length by remember(input) { mutableStateOf(0) }
     var submitted by remember(input) { mutableStateOf(false) }
     val latestDisposeCancel by rememberUpdatedState(onDisposeCancel)
@@ -151,9 +168,9 @@ import org.oms.signer.session.satochipIdentityMessage
                 if (input.appendDigit(digit)) length = input.length
             }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                for (first in 1..7 step 3) {
+                for (rowDigits in digitOrder.chunked(3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        for (digit in first until first + 3) {
+                        for (digit in rowDigits) {
                             KeyboardKey(Modifier.weight(1f), digit.toString(), CardText.get(R.string.card_access_digit, digit), digitsEnabled, pinStyle = true) {
                                 addDigit(digit)
                             }
@@ -165,7 +182,6 @@ import org.oms.signer.session.satochipIdentityMessage
                         input.clear()
                         length = input.length
                     }
-                    KeyboardKey(Modifier.weight(1f), "0", CardText.get(R.string.card_access_digit_zero), digitsEnabled, pinStyle = true) { addDigit(0) }
                     KeyboardKey(Modifier.weight(1f), "⌫", CardText.get(R.string.card_access_delete_digit, credentialLabel), editingEnabled, function = true, pinStyle = true) {
                         input.backspace()
                         length = input.length

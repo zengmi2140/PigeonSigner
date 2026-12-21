@@ -139,6 +139,8 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 
 `keycardunknown` 与 `keycardentropy` 由脚本自动附加 `capture_ui=true`。会话套件不经过首页菜单：入口菜单由 `entryui`／`startupui` 覆盖，`entryui` 只检查入口菜单、卡片动作顺序、NFC 不可用状态和身份管理可见性；Satochip 识别页状态机由 `cardIdentityChecks` 覆盖。
 
+`cardaccountselection` 与 `cardinitpin` 使用简体中文断言，夹具在启动产品页面前显式选择简体中文，不依赖模拟器的系统语言。直接替换 Compose 页面后，动态内容先等待无障碍树稳定，再检查旧页面中应消失的字段。
+
 `cardinitfinish` 在入口进程直接驱动首页控制器（会话进程退出会结束 instrumentation），检查仅初始化完成显示完成页、返回首页及再次进入添加钱包。完成标志由 `cardInitChecks` 覆盖，取消路径的跨进程返回由 `ci/check-initialization-return.py` 覆盖；该套件使用合成读回结果，成功路径的跨进程联动与实际卡片读回另行验收。
 
 相关 JVM 定向检查：
@@ -164,7 +166,7 @@ adb shell am instrument -w -e suite startupui "$RUNNER"
 | suite | 覆盖 |
 | --- | --- |
 | `walletdetailui` | 工作台与详情：地址二维码、分页、导出切换、钱包列表行高、左滑改名或移除确认、首页视图切换、居中顶栏和抽屉返回；找零切换、导出折叠行和格式按钮在按下期间比对局部像素 |
-| `review`、`cardaccountselection`、`signing` | 公开金额与找零向量、输出索引、地址抽屉、拒签提示、卡型 PIN 长度与退格；`-e capture_ui true` 加跑进度、放弃确认与二维码布局夹具；未授予相机权限的专用安装可加 `-e scan_permissions true` 检查永久拒权后的设置跳转与重扫 |
+| `review`、`cardaccountselection`、`signing` | 公开金额与找零向量、输出索引、地址抽屉、拒签提示、卡型 PIN 长度与退格；PIN／PUK 同一次输入期间键位保持固定，清空和退格不改变键位，新输入步骤重新排列；`-e capture_ui true` 加跑进度、放弃确认与二维码布局夹具；未授予相机权限的专用安装可加 `-e scan_permissions true` 检查永久拒权后的设置跳转与重扫 |
 | `cardinitpin` | 脚本卡首次 PIN 与确认、退出确认抽屉和系统返回取消 |
 | `focused160`（`-e scenario words｜review｜card`） | `words`：内置键盘导入 12/24 词切换、校验失败后单格修改，以及新建 24 词 `REENTER` 原地修改与「继续」提交；`review`：滚动门禁、轻点无效、短滑回弹与完整滑动授权；`card`：无需贴卡的 PIN 管理识别准备页 |
 

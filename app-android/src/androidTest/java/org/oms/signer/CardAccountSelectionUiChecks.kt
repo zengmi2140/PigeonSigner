@@ -11,6 +11,8 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.WalletSnapshot
+import org.oms.signer.i18n.AppLanguage
+import org.oms.signer.i18n.AppLanguages
 import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityRecordSource
 import org.oms.signer.session.AccountSelection
@@ -26,6 +28,9 @@ import org.oms.signer.ui.LocalPageScroll
 /** Public fixture for the first card account selection page only. */
 fun checkCardAccountSelectionUi(test: Instrumentation): String {
     val ui = UiActions(test)
+    check(AppLanguages.select(test.targetContext, AppLanguage.SIMPLIFIED_CHINESE)) {
+        "could not set the Chinese language fixture"
+    }
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await { activity.hasWindowFocus() }
@@ -126,6 +131,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     UiSnapshots.capture(test, "card-first-enrollment-fingerprint-unregistered")
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(matchedRecord = record)))
     ui.seek("账户 xpub")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "a registered card must not show the first receive address on the enrollment review"
     }
@@ -137,6 +143,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     )))
     ui.seek("原生隔离见证 P2WSH")
     ui.seek("保存钱包并继续")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "multisig account confirmation must not show a single-signature receive address"
     }
@@ -171,7 +178,13 @@ private fun checkSharedPinKeyboard(test: Instrumentation, activity: MainActivity
     }
 
     ui.seek("目标卡片：Satochip #1")
+    val digitOneBounds = ui.onScreen("数字键 1")
+    val clearBounds = ui.onScreen("清空 PIN")
+    val deleteBounds = ui.onScreen("删除 PIN 末位")
     pressDigits(3)
+    check(ui.onScreen("数字键 1") == digitOneBounds) { "PIN keypad moved during one input" }
+    check(ui.onScreen("清空 PIN") == clearBounds) { "clear key moved during one input" }
+    check(ui.onScreen("删除 PIN 末位") == deleteBounds) { "delete key moved during one input" }
     verifyLength(3, false)
     pressDigits(1)
     verifyLength(4, true)
