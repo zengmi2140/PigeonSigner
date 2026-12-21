@@ -25,6 +25,7 @@ enum class IconKind {
     CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, ALERT_CIRCLE, FORBIDDEN, PAUSE,
     EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, HOME_LIST, HOME_CARD, PIGEON,
     SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, SETTINGS_LOCK, SETTINGS_LIST, SETTINGS_WARNING, CLOCK, SPLIT_WINDOW, KEY,
+    PLUS, CARD_TOOLS,
 }
 
 @Composable internal fun Icon(kind: IconKind, color: Color = TextPrimary, size: Dp = 20.dp) {
@@ -339,6 +340,21 @@ enum class IconKind {
                 drawLine(color, Offset(3.5f * u, 10 * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
                 drawLine(color, Offset(11.5f * u, 5.5f * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
                 drawLine(color, Offset(11.5f * u, 14.5f * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
+            }
+            IconKind.PLUS -> {
+                drawLine(color, Offset(10 * u, 4.2f * u), Offset(10 * u, 15.8f * u), 2.1f * u, StrokeCap.Round)
+                drawLine(color, Offset(4.2f * u, 10 * u), Offset(15.8f * u, 10 * u), 2.1f * u, StrokeCap.Round)
+            }
+            IconKind.CARD_TOOLS -> {
+                val line = Stroke(width = 1.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawRoundRect(
+                    color,
+                    Offset(1.8f * u, 4.2f * u),
+                    Size(16.4f * u, 11.6f * u),
+                    CornerRadius(2.0f * u),
+                    style = line,
+                )
+                drawLine(color, Offset(1.8f * u, 8.2f * u), Offset(18.2f * u, 8.2f * u), 1.6f * u)
             }
         }
     }

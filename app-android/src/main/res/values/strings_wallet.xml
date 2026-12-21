@@ -5,10 +5,11 @@
     <!-- %1$s-of-%2$d is multisig threshold notation, not a count. -->
     <string name="wallet_profile_multisig_badge" tools:ignore="PluralsCandidate">%1$s-of-%2$d multisig</string>
     <string name="wallet_script_p2sh_multisig">P2SH multisig</string>
-    <string name="wallet_home_empty_title">No wallets yet</string>
-    <string name="wallet_home_empty_body">Connect a Satochip or Keycard hardware signing card to review and sign transactions offline using QR codes.</string>
-    <string name="wallet_home_signet_empty_body">You are using Signet. There are no Signet wallets yet. Your Bitcoin mainnet wallets are safe. Switch networks in Settings to view them.</string>
-    <string name="wallet_home_learn_how">Learn how to use Pigeon Signer</string>
+    <string name="wallet_home_empty_supported_cards">Supports Satochip 0.12 / 0.16 · Keycard 4.0</string>
+    <string name="wallet_home_empty_signet_badge">Signet</string>
+    <string name="wallet_home_empty_guide_prefix">No wallets yet — </string>
+    <string name="wallet_home_signet_empty_guide_prefix">No Signet wallets yet — </string>
+    <string name="wallet_home_learn_how">Learn how to use</string>
     <string name="wallet_card_tools_detail">Manage saved cards, initialize a new card, or reset a card</string>
     <string name="wallet_card_tools_accessibility">%1$s. %2$s</string>
     <string name="wallet_password_prompt_title">Protect your wallets with a password</string>

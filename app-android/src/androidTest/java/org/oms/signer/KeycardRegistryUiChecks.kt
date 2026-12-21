@@ -58,6 +58,9 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     ui.seek(R.string.card_manage_remove_warning)
     ui.click(R.string.card_manage_remove_local)
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY && registry.read().none { it.key.contentEquals(key) } }
+    ui.seek(R.string.card_manage_empty)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_manage_check_written) == null)
+    UiSnapshots.capture(test, "keycard-registry-empty")
     check(nfc.discover == null)
     finishKeycardSuite(test, activity, KEYCARD_REGISTRY_STATUS, "keycardregistry",
         "PASS: my-cards list, verify-other-card and remove UI; no real NFC or optical scan")

@@ -134,7 +134,7 @@
     <string name="card_manage_read_only_pin">只读检查完成：当前 PIN %1$s%2$s。此检查无法确认新 PIN 是否生效。</string>
     <string name="card_manage_single_card">只贴一张卡。这一步仅读取状态。</string>
     <string name="card_manage_attempts_unknown">次数未知</string>
-    <string name="card_manage_auto_record">在初始化新卡或保存钱包时会自动记录卡片身份。</string>
+    <string name="card_manage_auto_record">初始化新卡或保存钱包时会自动记录卡片身份。</string>
     <string name="card_manage_multisig">多签</string>
     <string name="card_manage_multisig_pending">多签 · 待配置</string>
     <string name="card_manage_done">完成</string>
@@ -338,6 +338,7 @@
     <string name="card_manage_back_tools">返回卡片工具</string>
     <string name="card_manage_back_status">返回查看状态</string>
     <string name="card_manage_empty">还没有记住任何卡片</string>
+    <string name="card_manage_empty_pending_badge">待记录</string>
     <string name="card_manage_wrong_card">这不是「%1$s」，未发送任何凭据，请换回对应卡片重试。</string>
     <string name="card_manage_different_card">这张卡不是本次识别的卡，或身份核验失败。本次没有发送任何凭据。</string>
     <string name="card_manage_no_certificate">这张卡没有声明重置卡片能力。</string>

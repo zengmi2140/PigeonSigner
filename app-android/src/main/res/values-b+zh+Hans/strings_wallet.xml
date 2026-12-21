@@ -4,9 +4,10 @@
     <string name="wallet_profile_pending_badge">多签 · 待导入配置</string>
     <string name="wallet_profile_multisig_badge">%1$s-of-%2$d 多签</string>
     <string name="wallet_script_p2sh_multisig">P2SH 多签</string>
-    <string name="wallet_home_empty_title">还没有钱包</string>
-    <string name="wallet_home_empty_body">连接 Satochip 或 Keycard 硬件签名卡，通过二维码离线审核与签名交易。</string>
-    <string name="wallet_home_signet_empty_body">当前处于 Signet 测试网，暂无测试网钱包。你的比特币主网钱包已安全保留，可在「设置」中切回查看。</string>
+    <string name="wallet_home_empty_supported_cards">支持 Satochip 0.12 / 0.16 · Keycard 4.0</string>
+    <string name="wallet_home_empty_signet_badge">Signet 测试网</string>
+    <string name="wallet_home_empty_guide_prefix">还没有钱包，</string>
+    <string name="wallet_home_signet_empty_guide_prefix">当前测试网暂无钱包，</string>
     <string name="wallet_home_learn_how">先了解怎么用</string>
     <string name="wallet_card_tools_detail">管理已存卡片、初始化新卡与重置卡片</string>
     <string name="wallet_card_tools_accessibility">%1$s，%2$s</string>

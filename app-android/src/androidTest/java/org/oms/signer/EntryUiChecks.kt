@@ -83,7 +83,8 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    ui.seek(R.string.wallet_home_empty_title)
+    ui.seek(R.string.wallet_home_empty_supported_cards)
+    ui.seek(R.string.wallet_home_learn_how)
     ui.click(tools)
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.help_startup_title) == null)

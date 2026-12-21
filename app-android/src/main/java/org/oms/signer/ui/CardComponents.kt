@@ -11,14 +11,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -28,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,10 +39,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -314,22 +321,280 @@ private fun cardBrand(model: CardModel): Int =
     }
 }
 
-@Composable private fun EmvChip(width: Dp) {
+@Composable internal fun EmvChip(width: Dp, outlined: Boolean = false) {
     Canvas(Modifier.size(width = width, height = width * 0.72f)) {
         val corner = CornerRadius(size.height * 0.18f)
-        val stroke = size.height * 0.035f
-        drawRoundRect(Brush.linearGradient(listOf(Color(0xfff3ead8), Color(0xffcbb78e), Color(0xff988259))),
-            cornerRadius = corner)
-        val contact = Color(0xff665737).copy(alpha = 0.52f)
-        for (y in listOf(size.height / 3, size.height * 2 / 3)) {
-            drawLine(contact, Offset(stroke, y), Offset(size.width - stroke, y), stroke)
+        val stroke = size.height * if (outlined) 0.046f else 0.035f
+        if (outlined) {
+            drawRoundRect(
+                Color.White.copy(alpha = 0.65f),
+                Offset(stroke / 2f, stroke / 2f),
+                Size(size.width - stroke, size.height - stroke),
+                cornerRadius = corner,
+            )
+            drawRoundRect(
+                Color(0xff64748b).copy(alpha = 0.42f),
+                Offset(stroke / 2f, stroke / 2f),
+                Size(size.width - stroke, size.height - stroke),
+                cornerRadius = corner,
+                style = Stroke(stroke),
+            )
+            val contact = Color(0xff64748b).copy(alpha = 0.32f)
+            for (y in listOf(size.height / 3f, size.height * 2f / 3f)) {
+                drawLine(contact, Offset(stroke, y), Offset(size.width - stroke, y), stroke * 0.9f)
+            }
+            for (xFrac in listOf(0.33f, 0.67f)) {
+                val x = size.width * xFrac
+                drawLine(contact, Offset(x, stroke), Offset(x, size.height - stroke), stroke * 0.9f)
+            }
+            val x = size.width * 0.33f
+            drawRoundRect(
+                contact,
+                Offset(x, size.height * 0.28f),
+                Size(size.width - 2 * x, size.height * 0.44f),
+                cornerRadius = CornerRadius(stroke * 2f),
+                style = Stroke(stroke * 0.9f),
+            )
+        } else {
+            drawRoundRect(
+                Brush.linearGradient(listOf(Color(0xfff3ead8), Color(0xffcbb78e), Color(0xff988259))),
+                cornerRadius = corner,
+            )
+            val contact = Color(0xff665737).copy(alpha = 0.52f)
+            for (y in listOf(size.height / 3, size.height * 2 / 3)) {
+                drawLine(contact, Offset(stroke, y), Offset(size.width - stroke, y), stroke)
+            }
+            val x = size.width * 0.33f
+            drawRoundRect(
+                contact,
+                Offset(x, size.height * 0.13f),
+                Size(size.width - 2 * x, size.height * 0.74f),
+                cornerRadius = CornerRadius(stroke * 3),
+                style = Stroke(stroke),
+            )
+            for (line in 1..7) {
+                val y = size.height * line / 8
+                drawLine(Color.White.copy(alpha = 0.10f), Offset(corner.x, y), Offset(size.width - corner.x, y), stroke / 2)
+            }
         }
-        val x = size.width * 0.33f
-        drawRoundRect(contact, Offset(x, size.height * 0.13f), Size(size.width - 2 * x, size.height * 0.74f),
-            cornerRadius = CornerRadius(stroke * 3), style = Stroke(stroke))
-        for (line in 1..7) {
-            val y = size.height * line / 8
-            drawLine(Color.White.copy(alpha = 0.10f), Offset(corner.x, y), Offset(size.width - corner.x, y), stroke / 2)
+    }
+}
+
+private fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): Modifier =
+    drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val inset = strokePx / 2f
+        val radius = (cornerDp.toPx() - inset).coerceAtLeast(0f)
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(
+                width = strokePx,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+            ),
+        )
+    }
+
+/** Empty placeholder slot matching the height and corner radius of saved wallet cards. */
+@Composable internal fun EmptyWalletCardSlot(signet: Boolean, modifier: Modifier = Modifier) {
+    val bgBrush = if (signet) {
+        Brush.verticalGradient(listOf(Color(0xfffef8e8), Color(0xfffaf2de)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xffebf0f6), Color(0xffe5ebf3)))
+    }
+    val borderColor = if (signet) WarningAccent.copy(alpha = 0.30f) else Color(0xff64748b).copy(alpha = 0.34f)
+    val backCardColor = if (signet) Color(0xfff1e3c2) else Color(0xffdce3ed)
+    val backCardEdge = if (signet) WarningAccent.copy(alpha = 0.12f) else DeepInk.copy(alpha = 0.06f)
+    val frontCardBrush = if (signet) {
+        Brush.linearGradient(listOf(SurfaceWhite, Color(0xfffff7e0)))
+    } else {
+        Brush.linearGradient(listOf(SurfaceWhite, NeutralBg))
+    }
+    val frontCardEdge = if (signet) WarningAccent.copy(alpha = 0.18f) else DeepInk.copy(alpha = 0.09f)
+    val primaryBar = if (signet) WarningAccent.copy(alpha = 0.16f) else DeepInk.copy(alpha = 0.10f)
+    val secondaryBar = if (signet) WarningAccent.copy(alpha = 0.10f) else TextTertiary.copy(alpha = 0.16f)
+    val captionColor = if (signet) WarningFg else TextTertiary
+    val miniCardShape = RoundedCornerShape(15.dp)
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val slotHeight = walletFaceHeight(maxWidth, LocalDensity.current.fontScale)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(slotHeight)
+                .clip(AppShape.Large)
+                .background(bgBrush)
+                .dashedCardSlot(borderColor)
+                .padding(horizontal = 18.dp, vertical = 15.dp),
+        ) {
+            if (signet) {
+                Text(
+                    stringResource(R.string.wallet_home_empty_signet_badge),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(AppShape.Pill)
+                        .background(Color(0xfffef3c7))
+                        .border(1.dp, WarningOutline, AppShape.Pill)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = WarningAccent,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier.size(width = 210.dp, height = 112.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 162.dp, height = 102.dp)
+                                .graphicsLayer {
+                                    translationX = (-18).dp.toPx()
+                                    translationY = 4.dp.toPx()
+                                    rotationZ = -8f
+                                    alpha = 0.72f
+                                }
+                                .clip(miniCardShape)
+                                .background(backCardColor)
+                                .border(1.dp, backCardEdge, miniCardShape),
+                        )
+                        Box(
+                            Modifier
+                                .size(width = 162.dp, height = 102.dp)
+                                .graphicsLayer {
+                                    translationX = 12.dp.toPx()
+                                    translationY = (-2).dp.toPx()
+                                    rotationZ = 3f
+                                }
+                                .dropShadow(
+                                    miniCardShape,
+                                    Shadow(radius = 12.dp, color = DeepInk.copy(alpha = 0.14f), offset = DpOffset(0.dp, 6.dp)),
+                                )
+                                .clip(miniCardShape)
+                                .background(frontCardBrush)
+                                .border(1.dp, frontCardEdge, miniCardShape)
+                                .padding(horizontal = 13.dp, vertical = 12.dp),
+                        ) {
+                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    EmvChip(30.dp)
+                                    Icon(IconKind.CONTACTLESS, TextTertiary.copy(alpha = 0.75f), size = 16.dp)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.fillMaxWidth(0.66f).height(7.dp).clip(AppShape.Pill).background(primaryBar))
+                                    Box(Modifier.fillMaxWidth(0.42f).height(6.dp).clip(AppShape.Pill).background(secondaryBar))
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.wallet_home_empty_supported_cards),
+                    color = captionColor,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Empty placeholder card matching HardwareCardFace silhouette for My cards. */
+@Composable internal fun EmptyHardwareCardSlot(pendingLabel: String, modifier: Modifier = Modifier) {
+    val borderColor = Color(0xff64748b).copy(alpha = 0.34f)
+    val barColor = Color(0xff94a3b8).copy(alpha = 0.32f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AppShape.Large)
+            .drawWithCache {
+                val base = Brush.linearGradient(
+                    listOf(Color(0xfff8fafc), Color(0xffeaeff6)),
+                    end = Offset(size.width, size.height),
+                )
+                val glow = Brush.radialGradient(
+                    listOf(Color.White.copy(alpha = 0.90f), Color.Transparent),
+                    center = Offset(size.width * 0.18f, 0f),
+                    radius = (size.width * 0.65f).coerceAtLeast(1f),
+                )
+                onDrawBehind {
+                    drawRect(base)
+                    drawRect(glow)
+                }
+            }
+            .dashedCardSlot(borderColor)
+            .padding(20.dp),
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .dropShadow(
+                                RoundedCornerShape(10.dp),
+                                Shadow(radius = 4.dp, color = DeepInk.copy(alpha = 0.05f), offset = DpOffset(0.dp, 2.dp)),
+                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceWhite)
+                            .border(1.dp, DeepInk.copy(alpha = 0.08f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(IconKind.SHIELD_CHECK, TextTertiary, size = 18.dp)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.width(94.dp).height(10.dp).clip(AppShape.Pill).background(barColor))
+                        Box(Modifier.width(58.dp).height(7.dp).clip(AppShape.Pill).background(barColor.copy(alpha = 0.21f)))
+                    }
+                }
+                Text(
+                    pendingLabel,
+                    modifier = Modifier
+                        .clip(AppShape.Pill)
+                        .background(Color.White.copy(alpha = 0.78f))
+                        .border(1.dp, DeepInk.copy(alpha = 0.08f), AppShape.Pill)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    color = TextTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                EmvChip(32.dp, outlined = true)
+                Icon(IconKind.CONTACTLESS, TextTertiary.copy(alpha = 0.55f), size = 24.dp)
+            }
         }
     }
 }

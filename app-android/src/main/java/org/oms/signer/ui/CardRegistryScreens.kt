@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -114,7 +115,7 @@ import org.oms.signer.session.normalizeCardLabel
                     Primary(CardText.get(R.string.card_manage_retry_read), enabled = !state.busy, onClick = session::showKeycardRegistry)
                     DangerGhost(CardText.get(R.string.card_manage_clear_and_rebuild), enabled = !state.busy) { rebuilding = true }
                 }
-            } else {
+            } else if (records.isNotEmpty()) {
                 Ghost(CardText.get(R.string.card_manage_check_written), enabled = !state.busy, onClick = verifyAction)
             }
         },
@@ -130,13 +131,13 @@ import org.oms.signer.session.normalizeCardLabel
                 center = true,
             )
         } else if (records.isEmpty()) {
-            SubtleCard(spacing = 10.dp, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp)) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
-                }
-                Title(CardText.get(R.string.card_manage_empty), center = true)
-                Sub(CardText.get(R.string.card_manage_auto_record), center = true)
-            }
+            EmptyHardwareCardSlot(
+                pendingLabel = CardText.get(R.string.card_manage_empty_pending_badge),
+                modifier = Modifier.height(registryCardFaceHeight()),
+            )
+            Spacer(Modifier.height(10.dp))
+            Title(CardText.get(R.string.card_manage_empty), center = true)
+            Sub(CardText.get(R.string.card_manage_auto_record), center = true)
         } else {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val faceHeight = registryCardFaceHeight()

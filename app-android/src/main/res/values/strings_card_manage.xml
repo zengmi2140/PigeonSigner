@@ -340,6 +340,7 @@
     <string name="card_manage_back_tools">Back to Card tools</string>
     <string name="card_manage_back_status">Back to status</string>
     <string name="card_manage_empty">No cards saved yet</string>
+    <string name="card_manage_empty_pending_badge">Not saved</string>
     <string name="card_manage_wrong_card">This isn’t “%1$s”. No credentials were sent. Use the corresponding card and retry.</string>
     <string name="card_manage_different_card">This isn’t the card identified for this operation, or identity verification failed. No credentials were sent.</string>
     <string name="card_manage_no_certificate">This card does not declare support for reset.</string>

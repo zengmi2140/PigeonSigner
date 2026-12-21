@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -458,35 +460,11 @@ internal fun WalletWorkbench(
                     }
                     profileEditError?.let { HintCard(it, kind = HintKind.DANGER) }
                     if (visibleProfiles.isEmpty()) {
-                        SubtleCard {
-                            Column(
-                                Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
-                                Text(stringResource(R.string.wallet_home_empty_title), style = AppText.H2, color = DeepInk)
-                                Sub(
-                                    if (homeNetwork == AppNetwork.SIGNET) {
-                                        stringResource(R.string.wallet_home_signet_empty_body)
-                                    } else {
-                                        stringResource(R.string.wallet_home_empty_body)
-                                    },
-                                    center = true,
-                                )
-                                Primary(
-                                    stringResource(R.string.common_add_wallet),
-                                    tag = "wallet_home_empty_add_wallet",
-                                    onClick = beginAddWallet,
-                                )
-                                Quiet(
-                                    stringResource(R.string.wallet_home_learn_how),
-                                    tag = "wallet_home_learn_how",
-                                ) {
-                                    onOpenUsageGuide()
-                                }
-                            }
-                        }
+                        EmptyWalletHomeState(
+                            signet = if (homeNetwork == AppNetwork.SIGNET) true else false,
+                            onAddWallet = beginAddWallet,
+                            onOpenUsageGuide = onOpenUsageGuide,
+                        )
                     } else {
                         if (homeViewMode == HomeViewMode.Deck) {
                             WalletDeck(
@@ -524,11 +502,11 @@ internal fun WalletWorkbench(
                             Ghost(stringResource(R.string.common_add_wallet), onClick = beginAddWallet)
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    if (visibleProfiles.isNotEmpty()) Spacer(Modifier.height(12.dp))
                     CompactToolCard(
                         title = stringResource(R.string.common_card_tools),
                         detail = stringResource(R.string.wallet_card_tools_detail),
-                        icon = IconKind.CARD,
+                        icon = IconKind.CARD_TOOLS,
                     ) {
                         session.showCardTools()
                     }
@@ -575,6 +553,58 @@ internal fun WalletWorkbench(
         nfcGuideTarget?.let { availability ->
             NfcGuideSheet(availability, onOpenNfcSettings) { nfcGuideTarget = null }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyWalletHomeState(
+    signet: Boolean,
+    onAddWallet: () -> Unit,
+    onOpenUsageGuide: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        EmptyWalletCardSlot(signet = signet, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(16.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                if (signet) {
+                    stringResource(R.string.wallet_home_signet_empty_guide_prefix)
+                } else {
+                    stringResource(R.string.wallet_home_empty_guide_prefix)
+                },
+                style = AppText.Secondary.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                color = TextTertiary,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            Row(
+                modifier = Modifier
+                    .clip(AppShape.Small)
+                    .clickable(role = Role.Button, onClick = onOpenUsageGuide)
+                    .testTag("wallet_home_learn_how")
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .align(Alignment.CenterVertically),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    stringResource(R.string.wallet_home_learn_how),
+                    style = AppText.Secondary.copy(fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+                    color = BrandBlue,
+                )
+                Icon(IconKind.CHEVRON, BrandBlue, size = 13.dp)
+            }
+        }
+        Primary(
+            stringResource(R.string.common_add_wallet),
+            icon = IconKind.PLUS,
+            tag = "wallet_home_empty_add_wallet",
+            onClick = onAddWallet,
+        )
     }
 }
 
@@ -634,10 +664,10 @@ private fun CompactToolCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(IconWellBg),
+            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(IconWellBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, DeepInk, size = 18.dp)
+            Icon(icon, DeepInk, size = 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = AppText.BodyStrong, color = TextPrimary)
