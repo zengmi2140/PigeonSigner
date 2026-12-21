@@ -85,7 +85,6 @@
     <string name="card_access_length">%1$s length: %2$s digits</string>
     <string name="card_access_digit">Digit %1$s</string>
     <string name="card_access_clear_credential">Clear %1$s</string>
-    <string name="card_access_digit_zero">Digit 0</string>
     <string name="card_access_delete_digit">Delete last digit of %1$s</string>
     <string name="card_access_target">Target card: %1$s</string>
     <string name="card_access_pin_hint">Enter %1$s digits. Tap the same card to check its identity and verify the PIN.</string>

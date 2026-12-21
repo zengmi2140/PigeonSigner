@@ -20,10 +20,10 @@ private fun fails(block: () -> Unit): Boolean =
 internal fun checkSessionHandoffBinder(context: android.content.Context): String {
     val zh = org.oms.signer.i18n.AppLanguages.localizedContext(context, org.oms.signer.i18n.AppLanguage.SIMPLIFIED_CHINESE)
     val en = org.oms.signer.i18n.AppLanguages.localizedContext(context, org.oms.signer.i18n.AppLanguage.ENGLISH)
-    fun notice(result: SessionResult?, validReturn: Boolean): String? {
+    fun notice(result: SessionResult?, validReturn: Boolean): Int? {
         val id = sessionFailureNotice(result, validReturn) ?: return null
         check(en.getString(id) != zh.getString(id))
-        return zh.getString(id)
+        return id
     }
     val handler = Handler(Looper.getMainLooper())
     checkCardStorageHandoff(handler)
@@ -34,15 +34,15 @@ internal fun checkSessionHandoffBinder(context: android.content.Context): String
         val result = SessionHandoff::class.java.getDeclaredField("result").apply { isAccessible = true }
             .get(failed) as? SessionResult
         check(result?.endReason == org.oms.signer.session.SessionEndReason.INTERNAL_ERROR && result.cleaned == cleaned)
-        check(notice(result, validReturn = true) == "本次操作异常结束，请重新开始。")
-        check(notice(result.copy(resetResultUnknown = true), validReturn = true)?.startsWith("重置结果未知") == true)
+        check(notice(result, validReturn = true) == R.string.common_operation_failed)
+        check(notice(result.copy(resetResultUnknown = true), validReturn = true) == R.string.common_reset_unknown)
         failed.revoke()
     }
     val normal = SessionResult(cleaned = true, cardModel = null, interrupted = false, initializationFinished = false)
     check(notice(normal, validReturn = true) == null)
     check(notice(normal.copy(endReason = org.oms.signer.session.SessionEndReason.INTERRUPTED), validReturn = false) ==
-        "本次操作已中断，请重新开始。")
-    check(notice(null, validReturn = false) == "会话已中断，请重新开始。")
+        R.string.common_operation_interrupted)
+    check(notice(null, validReturn = false) == R.string.common_interrupted)
     check(SessionAction.RETIRED_ACTION_1.ordinal == 1 && SessionAction.CARD_INIT.ordinal == 2)
     val retiredGateway = SessionHandoff(handler, onDeath = {})
     for (action in intArrayOf(1, 14)) {

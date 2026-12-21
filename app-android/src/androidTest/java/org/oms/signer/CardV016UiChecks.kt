@@ -116,7 +116,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     val setup = V016Setup(test, scenario)
     val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
     ports.set(host.cardInit, V016Ports(setup))
-    ui.click("贴卡识别")
+    ui.click(R.string.card_init_tap_identify)
     fun tap(channel: CardChannel) {
         ui.await { host.state.value.cardInit?.waitingForTap == true }
         val token = checkNotNull(host.state.value.cardInit).tapToken
@@ -133,13 +133,13 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         check(legacy.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && legacy.closed)
         // A later tap must keep the settled version; a 0.16 applet is then a version mismatch.
         test.runOnMainSync { host.cardInit.identifyAgain() }
-        ui.click("贴卡识别")
+        ui.click(R.string.card_init_tap_identify)
         val changed = V016StatusChannel()
         tap(changed)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.VERSION_MISMATCH }
         check(host.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
         check(changed.commands == 1 && changed.closed)
-        ui.seek("卡片版本与所选版本不符，通道已关闭，没有发送 PIN。")
+        ui.seek(R.string.card_init_version_mismatch)
         test.sendStatus(1, Bundle().apply {
             putString("cardinit_checks", "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
             putInt("pid", android.os.Process.myPid())
@@ -148,7 +148,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
         test.runOnMainSync { host.requestEnd() }
         ui.await { host.state.value.endConfirmation }
-        ui.click("退出")
+        ui.click(R.string.help_startup_exit)
         SystemClock.sleep(15000)
         error("card init process survived shutdown")
     }
@@ -156,12 +156,12 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     tap(status)
     check(status.instructions == java.util.Arrays.asList(0xa4, 0x81) && status.closed)
     ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
-    for (digit in 1..4) ui.click("数字键 $digit")
-    ui.click("继续")
-    for (digit in 1..4) ui.click("数字键 $digit")
-    ui.click("继续")
+    for (digit in 1..4) ui.click(R.string.card_access_digit, digit)
+    ui.click(R.string.card_init_continue_action)
+    for (digit in 1..4) ui.click(R.string.card_access_digit, digit)
+    ui.click(R.string.card_init_continue_action)
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.CONFIRM }
-    ui.click("贴卡设置")
+    ui.click(R.string.card_init_tap_setup)
     tap(V016StatusChannel())
     run {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
@@ -172,27 +172,27 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
                 putString("ready", "cardinit")
             })
             writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 setup cancellation exits the process")
-            ui.click("返回")
+            ui.click(R.string.common_back)
             SystemClock.sleep(15000)
             error("card init process survived setup cancellation")
         }
     }
-    ui.seek("初始化进度：第 2 步，共 3 步：识别卡片、准备密钥、写入卡片。")
+    ui.seek(ui.initProgress(2))
     check(setup.fetches == 0)
-    ui.click("创建新的助记词")
+    ui.click(R.string.card_init_create_phrase)
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
-    ui.seek("采集卡片随机数")
-    ui.seek("共同混合生成")
-    ui.seek("24 个助记词")
-    ui.click("贴卡获取随机数")
+    ui.seek(R.string.card_init_collect_entropy)
+    ui.seek(R.string.card_init_combined)
+    ui.seek(R.string.card_init_word_count)
+    ui.click(R.string.card_init_tap_entropy)
     tap(V016StatusChannel())
     if (scenario == 3) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
         check(host.state.value.cardInit?.setupComplete == true)
-        ui.click("仅用手机随机数生成")
+        ui.click(R.string.card_init_phone_only)
     } else if (scenario == 4) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
-        ui.click("重新贴卡获取")
+        ui.click(R.string.card_init_retry_entropy)
         tap(V016StatusChannel())
         ui.await { host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
         check(setup.retries == 1)
@@ -201,23 +201,23 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     check(host.state.value.cardInit?.wordCount == 24)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "共 24 个词") == null)
     if (scenario == 3) {
-        ui.seek("已由手机系统安全随机源生成 24 词助记词。")
+        ui.seek(R.string.card_init_phone_phrase_ready)
     } else {
-        ui.seek("已由手机与卡片芯片共同生成 24 词助记词。")
+        ui.seek(R.string.card_init_joint_phrase_ready)
     }
-    ui.seek("本机不保存助记词；离开应用或熄屏后将清空且无法再次查看。")
+    ui.seek(R.string.card_init_no_storage)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
     if (scenario == 2) {
-        ui.click("显示助记词")
+        ui.click(R.string.card_init_reveal_phrase)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SHOW_WORD }
-        ui.click("返回")
+        ui.click(R.string.common_back)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
         check(host.cardInit.displayedWord(0) == -1)
-        ui.click("创建新的助记词")
+        ui.click(R.string.card_init_create_phrase)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
         check(setup.fetches == 1)
-        ui.click("贴卡获取随机数")
+        ui.click(R.string.card_init_tap_entropy)
         tap(V016StatusChannel())
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
         check(setup.fetches == 2)
@@ -226,7 +226,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.click("清空并退出")
+    ui.click(R.string.card_access_exit_clear)
     SystemClock.sleep(15000)
     error("card init process survived shutdown")
 }
@@ -273,7 +273,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     check(sessionField.get(host.cardReset) === port)
     fun tap(channel: ResetUiChannel = ResetUiChannel()) {
         ui.await { host.state.value.cardReset?.waitingForTap == true }
-        ui.seek("贴卡示意：正在监听 NFC，请将卡片靠近手机背面")
+        ui.seek(R.string.card_access_listening)
         ui.await { platform.discover != null }
         test.runOnMainSync { checkNotNull(platform.discover).invoke(ResetTestTag(channel)) }
         ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
@@ -282,7 +282,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
         ui.await { host.state.value.cardReset?.removed == true }
     }
     val inspectionChannel = ResetUiChannel()
-    ui.click("贴卡识别"); tap(inspectionChannel)
+    ui.click(R.string.card_manage_tap_identify); tap(inspectionChannel)
     val confirmDeadline = SystemClock.elapsedRealtime() + 15000
     while (host.state.value.cardReset?.stage != org.oms.signer.session.CardResetStage.CONFIRM &&
         SystemClock.elapsedRealtime() < confirmDeadline) SystemClock.sleep(80)
@@ -292,19 +292,19 @@ fun checkCardV016ResetUi(test: Instrumentation) {
             "busy=${host.state.value.busy}, notice=${host.state.value.cardReset?.notice}, fakeInspections=${port.inspections}, " +
             "channelCommands=${inspectionChannel.instructions.size}, channelClosed=${inspectionChannel.closed}"
     }
-    ui.seek("重置会清除卡内钱包、PIN 与标签，无法撤销。恢复原钱包需助记词及原密码短语（如有）。")
-    ui.click("我已备份助记词，了解重置无法撤销")
-    ui.click("开始重置卡片")
+    ui.seek(R.string.card_manage_satochip_reset_warning)
+    ui.click(R.string.card_manage_backup_ack)
+    ui.click(R.string.card_manage_start_reset)
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }
-    ui.click("贴卡重置"); tap()
+    ui.click(R.string.card_manage_tap_reset); tap()
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT }
-    ui.seek("卡片已重置")
+    ui.seek(R.string.card_manage_reset_done)
     check(port.writes == 1 && port.verifications == 0)
     test.sendStatus(1, Bundle().apply { putString("cardreset_checks", "PASS: 0.16 single-tap reset navigation with scripted port"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardreset") })
     writeSessionStatus(test, CARD_RESET_STATUS, "PASS: 0.16 single-tap reset navigation with scripted port")
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.click("停止重置")
+    ui.click(R.string.card_access_stop_reset)
     SystemClock.sleep(15000)
     error("reset process survived shutdown")
 }

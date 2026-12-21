@@ -155,7 +155,7 @@ internal fun testSessionProcessRunning(context: android.content.Context): Boolea
  * Entry side: keeps the one-use handoff alive while the session runs, then exits so the package has no
  * surviving process once the session ends.
  */
-internal fun holdForSessionDeath(context: android.content.Context): Nothing {
+internal fun holdForSessionDeath(context: android.content.Context, beforeExit: () -> Unit): Nothing {
     val started = SystemClock.elapsedRealtime()
     while (!testSessionProcessRunning(context)) {
         check(SystemClock.elapsedRealtime() - started < 10_000) { "the session process did not start" }
@@ -163,6 +163,7 @@ internal fun holdForSessionDeath(context: android.content.Context): Nothing {
     }
     while (testSessionProcessRunning(context)) SystemClock.sleep(200)
     SystemClock.sleep(500)
+    beforeExit()
     android.os.Process.killProcess(android.os.Process.myPid())
     error("entry process survived session death")
 }

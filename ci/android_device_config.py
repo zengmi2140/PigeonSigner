@@ -4,6 +4,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+import uuid
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTRUMENTATION_RUNNER = "org.oms.signer.BindingInstrumentation"
@@ -29,6 +32,40 @@ def application_ids():
 def instrumentation_component():
     _, test_application_id = application_ids()
     return test_application_id + "/" + INSTRUMENTATION_RUNNER
+
+
+def restore_test_language(adb, component, checkpoint):
+    """Run only after checking termination, since instrumentation starts the app process."""
+    result = subprocess.run(adb + ["shell", "am", "instrument", "-w", "-e", "suite", "restorelanguage",
+                                   "-e", "language_checkpoint", checkpoint, component],
+                            capture_output=True, text=True, check=True, timeout=30)
+    results = result.stdout.splitlines()
+    if ("INSTRUMENTATION_CODE: -1" not in results or not any(
+            "INSTRUMENTATION_RESULT: result=" + result in results for result in (
+                "PASS: restored application language", "PASS: no application language checkpoint"))):
+        raise RuntimeError("Failed to restore application language: " + result.stdout)
+
+
+@contextmanager
+def test_language_checkpoint(adb, application_id, component):
+    """Restore only this run's checkpoint, including when instrumentation never starts."""
+    checkpoint = uuid.uuid4().hex
+
+    def cleanup():
+        # A timed-out adb client may leave instrumentation alive and still writing the preference.
+        subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True, timeout=30)
+        restore_test_language(adb, component, checkpoint)
+
+    try:
+        yield checkpoint
+    except BaseException:
+        try:
+            cleanup()
+        except Exception as cleanup_error:
+            print("FAIL: language restoration after test failure: " + repr(cleanup_error), file=sys.stderr, flush=True)
+        raise
+    else:
+        cleanup()
 
 
 def package_id_from_apk(apk):

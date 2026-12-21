@@ -8,6 +8,8 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.camera.PublicScanResult
+import org.oms.signer.i18n.AppLanguage
+import org.oms.signer.i18n.AppLanguages
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
@@ -25,13 +27,16 @@ fun checkMultisigUi(test: Instrumentation) {
         ),
         WalletSignerBinding("02" + "1111111111111111111111111111111111111111111111111111111111111111", CardModel.SATOCHIP_V0_16),
     )
-    val zh = org.oms.signer.i18n.AppLanguages.localizedContext(test.targetContext, org.oms.signer.i18n.AppLanguage.SIMPLIFIED_CHINESE)
-    check(defaultWalletProfileName(
-        pendingEnrollment, null,
-        multisigPrefix = zh.getString(R.string.common_multisig_wallet),
-        walletSuffix = zh.getString(R.string.wallet_name_suffix),
-    ) == "多签钱包 #1") {
-        "pending P2WSH must default to a multisig wallet name before its descriptor is imported"
+    for (language in AppLanguage.entries) {
+        val copy = AppLanguages.localizedContext(test.targetContext, language)
+        val prefix = copy.getString(R.string.common_multisig_wallet)
+        check(defaultWalletProfileName(
+            pendingEnrollment, null,
+            multisigPrefix = prefix,
+            walletSuffix = copy.getString(R.string.wallet_name_suffix),
+        ) == "$prefix #1") {
+            "pending P2WSH must default to a multisig wallet name before its descriptor is imported"
+        }
     }
     val fixture = java.io.DataInputStream(test.context.assets.open("multisig-native.bin"))
     val policy = fixture.readUTF()

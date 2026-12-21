@@ -43,20 +43,20 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     UiSnapshots.capture(test, "keycard-registry-list")
-    ui.click("贴卡检查是否已记住")
-    ui.seek("贴卡核验")
+    ui.click(R.string.card_manage_check_written)
+    ui.seek(R.string.card_access_tap_verify)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)
-    ui.click("返回")
+    ui.click(R.string.common_back)
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
     val cardTitle = registry.read().single { it.key.contentEquals(key) }.displayName
     ui.click(cardTitle)
     ui.await { host.state.value.page == HostPage.KEYCARD_DETAIL }
-    ui.seek("查看卡片身份信息")
+    ui.seek(R.string.card_manage_identity_info)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "迁移与备份（导出二维码）") == null)
-    ui.click("从本机移除")
-    ui.seek("移除只影响这台手机，不会修改卡片。")
-    ui.click("从本机移除")
+    ui.click(R.string.card_manage_remove_local)
+    ui.seek(R.string.card_manage_remove_warning)
+    ui.click(R.string.card_manage_remove_local)
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY && registry.read().none { it.key.contentEquals(key) } }
     check(nfc.discover == null)
     finishKeycardSuite(test, activity, KEYCARD_REGISTRY_STATUS, "keycardregistry",

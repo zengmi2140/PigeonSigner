@@ -14,7 +14,6 @@ import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.bindingVersion
 import org.oms.signer.i18n.AppLanguage
-import org.oms.signer.i18n.AppLanguages
 
 class BindingInstrumentation : HostInstrumentation() {
     private var cardLanguageSuite = false
@@ -65,10 +64,18 @@ class BindingInstrumentation : HostInstrumentation() {
     private var walletPersistenceArgs: Bundle? = null
     private var authFixtureSuite = false
     private var focusedUiScenario: String? = null
+    private var languageState: TestLanguageState? = null
+    private var requestedLanguage: String? = null
+    private var restoreLanguageSuite = false
+    private var languageCheckpoint: String? = null
+    private var languageCheckpointChecks = false
+    private var expectProcessDeath = false
+
     override fun onCreate(arguments: Bundle?) {
         if (arguments?.getString("suite") == "language") {
             languageExpected = requireNotNull(arguments.getString("expected"))
         }
+        requestedLanguage = arguments?.getString("language")
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
         cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
@@ -125,12 +132,16 @@ class BindingInstrumentation : HostInstrumentation() {
         cardResetSuite = arguments?.getString("suite") == "cardreset"
         cardResetScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         hostSuite = arguments?.getString("suite") == "host"
+        restoreLanguageSuite = arguments?.getString("suite") == "restorelanguage"
+        languageCheckpointChecks = arguments?.getString("suite") == "languagecheckpoint"
+        languageCheckpoint = arguments?.getString("language_checkpoint")
+        expectProcessDeath = (lifecycleSuite && lifecycleOperation != "entry") ||
+            (hostSuite && arguments?.getString("mode") in listOf("exit", "background"))
         super.onCreate(arguments)
         watchSessionActivities(targetContext.applicationContext as android.app.Application)
     }
 
     override fun onStart() {
-        if (hostSuite) { super.onStart(); return }
         val processName = if (android.os.Build.VERSION.SDK_INT >= 28) {
             android.app.Application.getProcessName()
         } else {
@@ -140,6 +151,32 @@ class BindingInstrumentation : HostInstrumentation() {
         val sessionProcess = processName.length >= 8 && processName.substring(processName.length - 8) == ":session"
         val result = Bundle()
         try {
+            if (!sessionProcess) {
+                val state = TestLanguageState(targetContext)
+                if (restoreLanguageSuite) {
+                    val checkpoint = requireNotNull(languageCheckpoint) { "Missing test language checkpoint" }
+                    val restored = state.restoreAfterProcessDeath(checkpoint)
+                    result.putString("result", if (restored) "PASS: restored application language"
+                        else "PASS: no application language checkpoint")
+                    finish(Activity.RESULT_OK, result)
+                    return
+                }
+                languageState = state
+                languageCheckpoint?.let { state.saveForProcessDeath(it) }
+                // The language matrix verifies an existing preference, including system fallback.
+                if (languageExpected == null && (!cardLanguageSuite || requestedLanguage != null)) {
+                    state.select(when (requestedLanguage) {
+                        null, "en" -> AppLanguage.ENGLISH
+                        "zh-Hans" -> AppLanguage.SIMPLIFIED_CHINESE
+                        else -> error("Expected language en or zh-Hans")
+                    })
+                }
+            }
+            if (hostSuite) {
+                if (!sessionProcess) super.onStart()
+                else if (expectProcessDeath) prepareHostTermination()
+                return
+            }
             languageExpected?.let { expected ->
                 checkLanguageResources(this, expected, sessionProcess)?.let { summary ->
                     result.putString("result", summary)
@@ -274,9 +311,6 @@ class BindingInstrumentation : HostInstrumentation() {
                     return
                 }
                 clearSessionStatus(this, CARD_INIT_STATUS)
-                check(AppLanguages.select(targetContext, AppLanguage.SIMPLIFIED_CHINESE)) {
-                    "could not set the Chinese language fixture"
-                }
                 val home = startEntryHome(this)
                 launchSessionFromHome(home, SessionAction.CARD_INIT,
                     if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12)
@@ -350,7 +384,7 @@ class BindingInstrumentation : HostInstrumentation() {
                         launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
                     }
                 }
-                holdForSessionDeath(this.targetContext)
+                holdForSessionDeath(this.targetContext) { restoreLanguage() }
             }
             if (wordLayoutSuite) {
                 if (sessionProcess) {
@@ -413,6 +447,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 return
             }
             if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
+            if (languageCheckpointChecks) { result.putString("result", checkTestLanguageCheckpoint(targetContext)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder(targetContext)); finish(Activity.RESULT_OK, result); return }
             if (cardLanguageSuite) { result.putString("result", checkCardLanguageUi(this)); finish(Activity.RESULT_OK, result); return }
             if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this, walletActionsOnly)); finish(Activity.RESULT_OK, result); return }
@@ -449,6 +484,24 @@ class BindingInstrumentation : HostInstrumentation() {
             result.putString("failure", writer.toString())
             finish(Activity.RESULT_CANCELED, result)
         }
+    }
+
+    private fun restoreLanguage() {
+        languageState?.restore()
+        languageState = null
+    }
+
+    // finish can terminate the instrumentation before an onStart finally block runs.
+    override fun finish(resultCode: Int, results: Bundle?) {
+        try {
+            restoreLanguage()
+        } catch (failure: Throwable) {
+            val report = results ?: Bundle()
+            report.putString("result", "FAIL: language restoration: " + failure.javaClass.simpleName)
+            super.finish(Activity.RESULT_CANCELED, report)
+            return
+        }
+        super.finish(resultCode, results)
     }
 
     private fun checkCardInitBackupAndProfile() {

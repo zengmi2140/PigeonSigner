@@ -41,7 +41,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(windowBounds)
     check(kotlin.math.abs(titleBounds.centerX() - windowBounds.centerX()) <= 3)
     check(kotlin.math.abs(continueBounds.centerX() - windowBounds.centerX()) <= 3)
-    check(exitBounds.top >= continueBounds.bottom - 1) { "退出 must stay below the primary action" }
+    check(exitBounds.top >= continueBounds.bottom - 1) { "Exit must stay below the primary action" }
     UiSnapshots.capture(test, "u2-startup-notice")
     if (ui.find(test.uiAutomation.rootInActiveWindow, activity.getString(R.string.help_startup_read_gate)) != null) {
         requireDisabled(activity.getString(R.string.help_startup_acknowledge))
@@ -66,14 +66,16 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
-        ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, "我的钱包") != null }
+        ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, R.string.common_my_wallets) != null }
     }
-    ui.seek("我的钱包")
+    ui.seek(R.string.common_my_wallets)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
-    ui.seek("添加钱包")
-    ui.onScreen("卡片工具，管理已存卡片、初始化新卡与重置卡片")
+    ui.seek(R.string.common_add_wallet)
+    val tools = ui.string(R.string.wallet_card_tools_accessibility,
+        ui.string(R.string.common_card_tools), ui.string(R.string.wallet_card_tools_detail))
+    ui.onScreen(tools)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "临时使用，助记词或贴卡") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "Signet 测试网") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.common_signet) == null)
     UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
         if (node == null) return ""
@@ -81,10 +83,10 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    ui.seek("还没有钱包")
-    ui.click("卡片工具，管理已存卡片、初始化新卡与重置卡片")
+    ui.seek(R.string.wallet_home_empty_title)
+    ui.click(tools)
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.help_startup_title) == null)
     fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):
         android.view.accessibility.AccessibilityNodeInfo? {
         if (node == null) return null
@@ -113,12 +115,13 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("我的卡片，查看、改名、修改 PIN / PUK 解锁或移除卡片")
+    settle(ui.string(R.string.common_my_cards))
     requireOrder(
-        "我的卡片，查看、改名、修改 PIN / PUK 解锁或移除卡片",
-        "初始化新卡，贴卡识别，设置身份、PIN 并写入钱包",
-        "重置卡片，清空卡内钱包与 PIN，恢复未设置状态",
+        ui.string(R.string.common_my_cards), ui.string(R.string.common_init_card), ui.string(R.string.common_reset_card),
     )
+    ui.onScreen(R.string.common_cards_hint)
+    ui.onScreen(R.string.common_init_hint)
+    ui.onScreen(R.string.common_reset_hint)
     UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.HOME }
@@ -130,32 +133,32 @@ fun checkWordLayoutUi(test: Instrumentation) {
     val ui = UiActions(test)
     val activity = openCardInit(test)
     val host = activity.session
-    ui.click("导入已有助记词")
+    ui.click(R.string.card_init_import_backup)
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == org.oms.signer.session.CardInitStage.BACKUP_WORDS }
     UiSnapshots.capture(test,"07-word-entry-initial")
-    ui.await{test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo;ui.find(test.uiAutomation.rootInActiveWindow,"字母 q")!=null}
-    ui.onScreen("导入助记词");ui.onScreen("助记词长度")
-    val keys=ui.onScreen("字母 q")
-    ui.onScreen("删除字母");ui.onScreen("12 词");ui.onScreen("24 词")
+    ui.await{test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo;ui.find(test.uiAutomation.rootInActiveWindow,R.string.card_init_letter, "q")!=null}
+    ui.onScreen(R.string.card_init_import_phrase);ui.onScreen(R.string.card_init_phrase_length)
+    val keys=ui.onScreen(R.string.card_init_letter, "q")
+    ui.onScreen(R.string.card_init_delete_letter);ui.onScreen(R.string.card_init_words_12);ui.onScreen(R.string.card_init_words_24)
     UiSnapshots.capture(test,"07-words-12")
-    ui.click("24 词")
+    ui.click(R.string.card_init_words_24)
     ui.await{host.state.value.cardInit?.wordCount==24}
-    ui.seek("第 24 词，未输入")
+    ui.seek(R.string.card_init_word_status, 24, ui.string(R.string.card_init_empty))
     UiSnapshots.capture(test,"07-words-24")
-    check(ui.onScreen("字母 q")==keys){"24-word grid moved the keyboard"}
-    ui.onScreen("删除字母")
-    ui.click("12 词")
-    ui.click("字母 a");ui.click("字母 b")
-    ui.seek("选择候选 1 · 第 1 词 · 2 个字母")
-    check(ui.onScreen("字母 q")==keys){"candidate rows moved the keyboard"}
+    check(ui.onScreen(R.string.card_init_letter, "q")==keys){"24-word grid moved the keyboard"}
+    ui.onScreen(R.string.card_init_delete_letter)
+    ui.click(R.string.card_init_words_12)
+    ui.click(R.string.card_init_letter, "a");ui.click(R.string.card_init_letter, "b")
+    ui.seek(ui.candidate(1, 1, 2))
+    check(ui.onScreen(R.string.card_init_letter, "q")==keys){"candidate rows moved the keyboard"}
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
     val summary = "PASS: 12/24 grid scroll, stable visible keyboard and candidates, no mnemonic entered"
     writeSessionStatus(test, "wordlayout-status.txt", summary)
     test.sendStatus(1, Bundle().apply { putString("word_layout", summary) })
     test.runOnMainSync{host.requestEnd()}
-    ui.seek("清空并退出？")
+    ui.seek(R.string.card_access_exit_phrase_title)
     UiSnapshots.capture(test,"31-end-session")
-    ui.click("清空并退出")
+    ui.click(R.string.card_access_exit_clear)
     android.os.SystemClock.sleep(15000)
     error("word layout process survived shutdown")
 }

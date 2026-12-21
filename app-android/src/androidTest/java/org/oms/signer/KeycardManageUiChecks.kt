@@ -82,7 +82,7 @@ internal fun tapManageCard(
     pinSet: Boolean,
     hasWallet: Boolean,
 ): ManageUiChannel {
-    if (host.state.value.keycardManage?.waitingForTap != true) ui.click("贴卡识别")
+    if (host.state.value.keycardManage?.waitingForTap != true) ui.click(R.string.card_manage_tap_identify)
     ui.await { host.state.value.keycardManage?.waitingForTap == true }
     ui.await { platform.discover != null }
     val channel = ManageUiChannel(hasIdentity = true, pinSet = pinSet, hasWallet = hasWallet)
@@ -115,33 +115,33 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     managePlatform = platform
     val ui = UiActions(test)
     val host = activity.session
-    ui.seek("贴卡识别")
+    ui.seek(R.string.card_manage_tap_identify)
     UiSnapshots.capture(test, "20-keycard-manage-entry")
 
     if (manageCase == 0) {
-        ui.click("贴卡识别")
+        ui.click(R.string.card_manage_tap_identify)
         val missing = ManageUiChannel(hasIdentity = false)
         tapManage(test, ui, host, missing)
         check(missing.instructions == java.util.Arrays.asList(0xa4, 0xa4)) { "identification must only send two SELECTs" }
         check(missing.closed)
         ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
-        ui.seek("未写入")
-        ui.seek("写入卡片身份")
+        ui.seek(R.string.card_manage_not_written)
+        ui.seek(R.string.card_manage_write_identity)
         check(host.state.value.keycardManage?.card?.hasIdentity == false)
         UiSnapshots.capture(test, "20-keycard-manage-no-identity")
         finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
             "PASS: manage entry and read-only identification without a card identity; no physical NFC")
     }
 
-    ui.click("贴卡识别")
+    ui.click(R.string.card_manage_tap_identify)
     val present = ManageUiChannel(hasIdentity = true)
     tapManage(test, ui, host, present)
     check(present.instructions == java.util.Arrays.asList(0xa4, 0xa4))
     ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
     ui.seek("Keycard 4.0")
-    ui.seek("已写入")
+    ui.seek(R.string.card_manage_written)
     if (manageCase != 2) {
-        ui.seek("使用已有钱包")
+        ui.seek(R.string.card_manage_existing_wallet)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
             "initialization must not ask for registration trust"
         }
@@ -155,34 +155,34 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
         }
     } else {
         check(host.state.value.keycardResetIntent) { "case 2 must use the direct reset entry" }
-        ui.seek("确认重置卡片")
+        ui.seek(R.string.card_manage_reset_title)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
             "reset must not ask for registration trust"
         }
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "使用已有钱包") == null) {
+        check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_manage_existing_wallet) == null) {
             "reset entry must not offer the manage wallet action"
         }
         UiSnapshots.capture(test, "20-keycard-manage-reset-entry")
     }
 
-    ui.click("确认重置卡片")
+    ui.click(R.string.card_manage_reset_title)
     ui.await { host.state.value.page == HostPage.CARD_RESET }
     check(host.state.value.cardReset?.model == CardModel.KEYCARD4)
-    ui.seek("贴卡识别")
-    ui.click("贴卡识别")
+    ui.seek(R.string.card_manage_tap_identify)
+    ui.click(R.string.card_manage_tap_identify)
     val resetTap = ManageUiChannel(hasIdentity = true)
     tapResetIdentify(test, ui, host, resetTap)
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.CONFIRM }
     check(host.state.value.cardReset?.totalSteps == 1)
     check(host.state.value.cardReset?.outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT)
-    ui.seek("重置会清除卡内钱包密钥与 PIN / PUK，无法撤销。无可靠备份时，原钱包将无法恢复。")
-    ui.seek("我已备份助记词，了解重置无法撤销")
+    ui.seek(R.string.card_manage_keycard_reset_warning)
+    ui.seek(R.string.card_manage_backup_ack)
     UiSnapshots.capture(test, "20-keycard-reset-confirm")
 
     // Request end confirmation once, keep session so the suite finishes on the expected page.
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.click("继续重置")
+    ui.click(R.string.common_continue_reset)
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
         "PASS: direct reset entry from an identified card without registration trust; no physical NFC")

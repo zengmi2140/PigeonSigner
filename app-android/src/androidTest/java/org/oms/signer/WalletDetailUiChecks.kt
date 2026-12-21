@@ -60,14 +60,14 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
     val cardRecords = listOf(
         CardIdentityRecord(cardKey, CardIdentityRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16, "Satochip #1"),
     )
-    val single = WalletProfile(UUID.randomUUID(), "日常钱包", PublicWalletAccount(
+    val single = WalletProfile(UUID.randomUUID(), "Everyday wallet", PublicWalletAccount(
         AppNetwork.SIGNET, AccountType.P2WPKH, "m/84h/1h/0h", "64D6B690",
         "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
         binding, 0L)
     val policyText = DataInputStream(test.context.assets.open("multisig-native.bin")).use { it.readUTF() }
     val policy = inspectMultisig(AppNetwork.SIGNET, policyText, byteArrayOf())
     val local = policy.cosigners.single { it.fingerprint == "73C5DA0A" }
-    val multi = WalletProfile(UUID.randomUUID(), "家庭金库", PublicWalletAccount(
+    val multi = WalletProfile(UUID.randomUUID(), "Family vault", PublicWalletAccount(
         AppNetwork.SIGNET, AccountType.P2WSH, local.path, local.fingerprint, local.xpub, policy.descriptor),
         binding, 0L, colorSlot = 2)
     var signed: UUID? = null
@@ -122,35 +122,37 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
         check(signed == null && deleted == null)
         return "PASS: localized list, saved name, wallet details, addresses, export and management"
     }
-    ui.seek("我的钱包")
-    if (HomeViewPreference(activity).mode == HomeViewMode.List) ui.click("卡片视图")
-    ui.seek("列表视图")
+    ui.seek(R.string.common_my_wallets)
+    if (HomeViewPreference(activity).mode == HomeViewMode.List) ui.click(R.string.common_card_view)
+    ui.seek(R.string.common_list_view)
     UiSnapshots.capture(test, "home-toggle-deck")
-    ui.click("列表视图")
-    ui.seek("卡片视图")
+    ui.click(R.string.common_list_view)
+    ui.seek(R.string.common_card_view)
     UiSnapshots.capture(test, "home-toggle-list")
-    ui.seek("管理钱包 日常钱包")
-    val menuAtRest = ui.onScreen("管理钱包 日常钱包")
+    val manage = ui.string(R.string.wallet_row_manage, single.name)
+    val remove = ui.string(R.string.account_wallet_management_remove_title, single.name)
+    ui.seek(manage)
+    val menuAtRest = ui.onScreen(manage)
     val singleHeight = walletRowBounds(ui, single.name).height()
     val multiHeight = walletRowBounds(ui, multi.name).height()
     check(kotlin.math.abs(singleHeight - multiHeight) <= 1) { "List row heights: $singleHeight px, $multiHeight px" }
     swipeWalletLeft(test, ui, single.name)
-    ui.seek("移除")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "修改本机上的钱包名称") == null)
+    ui.seek(R.string.common_remove)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.account_wallet_management_rename_help) == null)
     UiSnapshots.capture(test, "wallet-list-swipe-actions")
-    ui.click("重命名")
-    ui.seek("重命名钱包")
-    ui.click("取消")
+    ui.click(R.string.wallet_profile_manage_rename)
+    ui.seek(R.string.account_wallet_management_rename_title)
+    ui.click(R.string.common_cancel)
     ui.await {
         val root = test.uiAutomation.rootInActiveWindow
-        ui.find(root, "重命名钱包") == null && ui.find(root, "管理钱包 日常钱包") != null &&
-            ui.onScreen("管理钱包 日常钱包") == menuAtRest
+        ui.find(root, R.string.account_wallet_management_rename_title) == null && ui.find(root, manage) != null &&
+            ui.onScreen(manage) == menuAtRest
     }
     swipeWalletLeft(test, ui, single.name)
-    ui.click("移除")
-    ui.seek("移除「日常钱包」？")
-    ui.click("取消")
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "移除「日常钱包」？") == null }
+    ui.click(R.string.common_remove)
+    ui.seek(remove)
+    ui.click(R.string.common_cancel)
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, remove) == null }
     check(deleted == null)
     if (actionsOnly) {
         test.runOnMainSync {
@@ -161,7 +163,7 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
                             HardwareCardFace(
                                 record = CardIdentityRecord(cardKey, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4, "Keycard #1"),
                                 modifier = Modifier.height(walletFaceHeight(maxWidth, LocalDensity.current.fontScale)),
-                                sourceBadge = "本机 NFC 写入",
+                                sourceBadge = activity.getString(R.string.card_manage_local_nfc),
                             )
                         }
                     }
@@ -176,7 +178,7 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
                     Page {
                         BoxWithConstraints {
                             WalletProfileCardFace(
-                                profile = single.copy(name = "主力冷储蓄", signerBinding = WalletSignerBinding(cardKeyHex, CardModel.KEYCARD4)),
+                                profile = single.copy(name = "Cold savings", signerBinding = WalletSignerBinding(cardKeyHex, CardModel.KEYCARD4)),
                                 signerLabel = "Keycard #1",
                                 modifier = Modifier.height(walletFaceHeight(maxWidth, LocalDensity.current.fontScale)),
                             )
@@ -185,48 +187,48 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
                 }
             }
         }
-        ui.seek("主力冷储蓄")
+        ui.seek("Cold savings")
         UiSnapshots.capture(test, "wallet-card-face")
         return "PASS: wallet list swipe actions and hardware card face"
     }
     dragWallet(test, ui, multi.name, single.name, holdMillis = 340)
     ui.await { ui.onScreen(multi.name).top < ui.onScreen(single.name).top }
-    ui.click("卡片视图")
-    ui.seek("列表视图")
+    ui.click(R.string.common_card_view)
+    ui.seek(R.string.common_list_view)
     dragWallet(test, ui, single.name, multi.name, holdMillis = 340)
     ui.await { ui.onScreen(single.name).top < ui.onScreen(multi.name).top }
     UiSnapshots.capture(test, "u1-wallet-deck")
-    ui.click("日常钱包")
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "钱包详情") != null }
-    ui.centeredTitle("钱包详情")
-    ui.seek("日常钱包")
+    ui.click(single.name)
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, R.string.wallet_detail_title) != null }
+    ui.centeredTitle(R.string.wallet_detail_title)
+    ui.seek(single.name)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包管理 ⋮") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "退出本次使用") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "返回我的钱包") == null)
-    ui.seek("单签")
+    ui.seek(R.string.account_mode_singlesig)
     ui.seek("64D6 B690")
-    ui.seek("原生隔离见证 · P2WPKH")
+    ui.seek(R.string.account_type_native_segwit)
     ui.seek("m/84h/1h/0h")
     ui.seek("Satochip #1")
     UiSnapshots.capture(test, "186-wallet-detail")
-    ui.click("扫描交易")
+    ui.click(R.string.common_scan_tx)
     check(signed == single.profileId)
     signed = null
 
-    ui.click("收款地址")
-    ui.seek("扫码核验地址")
-    ui.seek("显示地址 0 二维码")
+    ui.click(R.string.account_address_receive_chain)
+    ui.seek(R.string.account_wallet_verify_address)
+    ui.seek(R.string.account_wallet_show_address_qr, 0)
     UiSnapshots.capture(test, "154-single-addresses")
-    ui.click("显示地址 0 二维码")
-    ui.seek("地址二维码")
+    ui.click(R.string.account_wallet_show_address_qr, 0)
+    ui.seek(R.string.account_wallet_qr_description)
     UiSnapshots.capture(test, "154-single-address-qr")
-    ui.click("关闭")
-    tapWithoutPressOverlay(test, ui, "找零地址")
-    ui.seek("显示地址 0 二维码")
-    ui.seek("下一页")
-    ui.click("下一页")
-    ui.seek("显示地址 10 二维码")
-    ui.click("返回")
+    ui.click(R.string.common_close)
+    tapWithoutPressOverlay(test, ui, ui.string(R.string.account_address_change_chain))
+    ui.seek(R.string.account_wallet_show_address_qr, 0)
+    ui.seek(R.string.account_wallet_next_page)
+    ui.click(R.string.account_wallet_next_page)
+    ui.seek(R.string.account_wallet_show_address_qr, 10)
+    ui.click(R.string.common_back)
 
     fun hasTextContaining(node: android.view.accessibility.AccessibilityNodeInfo?, needle: String): Boolean {
         if (node == null) return false
@@ -235,73 +237,73 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
         return false
     }
 
-    ui.click("导出账户")
-    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-Account 动态码") }
-    ui.seek("切换导出格式与速度")
-    tapWithoutPressOverlay(test, ui, "切换导出格式与速度")
-    tapWithoutPressOverlay(test, ui, "纯公钥 HDKey")
-    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-HDKey 动态码") }
-    ui.click("单张文本码")
-    ui.seek("静态文本码")
+    ui.click(R.string.common_export_account)
+    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_account)) }
+    ui.seek(R.string.account_export_formats_toggle)
+    tapWithoutPressOverlay(test, ui, ui.string(R.string.account_export_formats_toggle))
+    tapWithoutPressOverlay(test, ui, ui.string(R.string.account_export_public_hdkey))
+    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_hdkey)) }
+    ui.click(R.string.account_export_text_qr)
+    ui.seek(R.string.account_export_mode_text)
     UiSnapshots.capture(test, "186-single-account-export")
-    ui.click("完成")
+    ui.click(R.string.common_done)
 
-    ui.click("钱包管理")
-    ui.seek("重命名")
-    ui.click("重命名")
-    ui.seek("钱包名称")
-    ui.click("取消")
-    ui.click("钱包管理")
-    ui.click("移除")
-    ui.seek("仅从本机移除该钱包记录，硬件卡内的密钥与链上资产不受影响。")
-    ui.click("取消")
+    ui.click(R.string.wallet_manage)
+    ui.seek(R.string.wallet_profile_manage_rename)
+    ui.click(R.string.wallet_profile_manage_rename)
+    ui.seek(R.string.account_wallet_name_label)
+    ui.click(R.string.common_cancel)
+    ui.click(R.string.wallet_manage)
+    ui.click(R.string.common_remove)
+    ui.seek(R.string.account_wallet_management_remove_help)
+    ui.click(R.string.common_cancel)
     check(deleted == null)
 
-    ui.click("返回")
-    ui.seek("我的钱包")
-    ui.click("列表视图")
+    ui.click(R.string.common_back)
+    ui.seek(R.string.common_my_wallets)
+    ui.click(R.string.common_list_view)
     check(HomeViewPreference(activity).mode == HomeViewMode.List)
-    ui.click("管理钱包 日常钱包")
-    ui.seek("重命名")
-    check(kotlin.math.abs(walletRowBounds(ui, "重命名").height() - walletRowBounds(ui, "移除").height()) <= 1)
+    ui.click(manage)
+    ui.seek(R.string.wallet_profile_manage_rename)
+    check(kotlin.math.abs(walletRowBounds(ui, ui.string(R.string.account_wallet_management_rename)).height() - walletRowBounds(ui, ui.string(R.string.common_remove)).height()) <= 1)
     UiSnapshots.capture(test, "u1-wallet-sheet")
     test.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "重命名") == null }
-    ui.seek("我的钱包")
-    ui.click("管理钱包 日常钱包")
-    ui.click("重命名")
-    ui.seek("钱包名称")
-    ui.click("取消")
-    ui.click("管理钱包 日常钱包")
-    ui.click("移除")
-    ui.seek("仅从本机移除该钱包记录，硬件卡内的密钥与链上资产不受影响。")
-    ui.click("取消")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, R.string.wallet_profile_manage_rename) == null }
+    ui.seek(R.string.common_my_wallets)
+    ui.click(manage)
+    ui.click(R.string.wallet_profile_manage_rename)
+    ui.seek(R.string.account_wallet_name_label)
+    ui.click(R.string.common_cancel)
+    ui.click(manage)
+    ui.click(R.string.common_remove)
+    ui.seek(R.string.account_wallet_management_remove_help)
+    ui.click(R.string.common_cancel)
     check(deleted == null)
-    ui.click("管理钱包 日常钱包")
-    ui.click("移除")
-    ui.click("移除钱包")
-    ui.seek("我的钱包")
+    ui.click(manage)
+    ui.click(R.string.common_remove)
+    ui.click(R.string.account_wallet_management_remove_confirm)
+    ui.seek(R.string.common_my_wallets)
     check(deleted == single.profileId)
     deleted = null
 
-    ui.click("家庭金库")
-    ui.click("多签配置")
-    ui.seek("共同签名者 1")
-    ui.seek("本机 · Satochip #1")
-    ui.seek("查看多签钱包描述符")
+    ui.click(multi.name)
+    ui.click(R.string.wallet_detail_multisig_config_title)
+    ui.seek(R.string.account_cosigner_indexed, 1)
+    ui.seek(R.string.account_multisig_local_source, "Satochip #1")
+    ui.seek(R.string.account_descriptor_toggle)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫描并替换多签配置") == null)
     UiSnapshots.capture(test, "186-multisig-policy")
-    ui.click("返回")
-    ui.click("导出多签公钥")
-    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, "UR Crypto-HDKey 动态码") }
-    ui.seek("再用此公钥新建多签钱包")
-    ui.click("再用此公钥新建多签钱包")
-    ui.seek("扫描多签配置")
-    ui.click("返回")
-    ui.seek("再用此公钥新建多签钱包")
-    ui.click("返回钱包")
-    ui.click("返回")
-    ui.seek("我的钱包")
+    ui.click(R.string.common_back)
+    ui.click(R.string.wallet_export_multisig_key)
+    ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_hdkey)) }
+    ui.seek(R.string.account_export_reuse_key)
+    ui.click(R.string.account_export_reuse_key)
+    ui.seek(R.string.wallet_detail_scan_multisig_title)
+    ui.click(R.string.common_back)
+    ui.seek(R.string.account_export_reuse_key)
+    ui.click(R.string.account_wallet_scanner_return)
+    ui.click(R.string.common_back)
+    ui.seek(R.string.common_my_wallets)
     checkCosignerReviewFixture(test, activity, 2)
     checkCosignerReviewFixture(test, activity, 5)
     return "PASS: P08 wallet detail, P07 deck and list reordering, S03 inline actions and management menu, address QR/pagination, P16 export defaults, read-only policy and 2/5 signer review scroll"
@@ -334,13 +336,13 @@ private fun checkCosignerReviewFixture(test: Instrumentation, activity: MainActi
             Box(Modifier.height(420.dp)) {
                 CompositionLocalProvider(LocalPageScroll provides scroll) {
                     Page(compactHeight = 300.dp, foot = {
-                        Primary("确认多签钱包", enabled = atEnd) {}
-                        if (!atEnd) Tiny("向下滚动核对全部签名者后确认。", center = true)
+                        Primary(activity.getString(R.string.wallet_multisig_save_config), enabled = atEnd) {}
+                        if (!atEnd) Tiny(activity.getString(R.string.wallet_multisig_review_scroll), center = true)
                     }) {
                         MultisigPolicyReviewContent(
                             imported = imported,
                             network = AppNetwork.SIGNET,
-                            intro = "仅用于验证共同签名者列表的排版与滚动门禁。",
+                            intro = "Cosigner list layout and scroll gate fixture.",
                         )
                     }
                 }
@@ -349,16 +351,16 @@ private fun checkCosignerReviewFixture(test: Instrumentation, activity: MainActi
         }
     }
     val ui = UiActions(test)
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "共同签名者 1") != null }
-    ui.onScreen("共同签名者 1")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, R.string.account_cosigner_indexed, 1) != null }
+    ui.onScreen(R.string.account_cosigner_indexed, 1)
     fun confirmButton(): android.view.accessibility.AccessibilityNodeInfo {
-        var node = ui.find(test.uiAutomation.rootInActiveWindow, "确认多签钱包")
+        var node = ui.find(test.uiAutomation.rootInActiveWindow, activity.getString(R.string.wallet_multisig_save_config))
         while (node != null && !node.isClickable) node = node.parent
         return checkNotNull(node)
     }
     check(!confirmButton().isEnabled) { "$signerCount signer confirmation must stay locked before reading to the end" }
-    ui.scrollToBottom("确认多签钱包")
-    ui.onScreen("共同签名者 $signerCount")
+    ui.scrollToBottom(activity.getString(R.string.wallet_multisig_save_config))
+    ui.onScreen(R.string.account_cosigner_indexed, signerCount)
     val finalXpub = "tpub-ui-display-fixture-$signerCount-${"A".repeat(96)}"
     ui.seek(finalXpub)
     check(confirmButton().isEnabled)

@@ -1,12 +1,8 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.app.LocaleManager
 import android.content.Intent
-import android.os.Build
-import android.os.LocaleList
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.annotation.RequiresApi
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,7 +16,6 @@ import org.oms.signer.ui.Page
 import org.oms.signer.ui.PassphraseReviewContent
 import org.oms.signer.i18n.AppLanguage
 import org.oms.signer.i18n.AppLanguages
-import java.io.File
 
 /** Blank public UI states only; no secret values, product hooks, or backend operations. */
 fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): String {
@@ -28,13 +23,8 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     // The chosen network is persisted across launches; start from mainnet so the banner assertions are stable.
     test.targetContext.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
         .edit().putString("preferred_bitcoin_network", "BITCOIN").commit()
-    if (settingsOnly) {
-        checkLanguagePreferenceUi(test, ui)
-    } else {
-        check(AppLanguages.select(test.targetContext, AppLanguage.SIMPLIFIED_CHINESE)) {
-            "could not set the Chinese language fixture"
-        }
-    }
+    val language = AppLanguages.current(test.targetContext)
+    if (settingsOnly) checkLanguagePreferenceUi(test, ui, language)
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await { activity.hasWindowFocus() }
@@ -45,7 +35,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.clickTag("chrome_SETTINGS", activity.getString(R.string.common_settings))
     if (settingsOnly) {
         ui.seek(activity.getString(R.string.settings_group_security))
-        ui.seek(org.oms.signer.i18n.AppLanguages.current(activity).nativeName)
+        ui.seek(language.nativeName)
         ui.clickTag("settings_safety", activity.getString(R.string.settings_page_safety))
         ui.seek(activity.getString(R.string.help_safety_topic1_title))
         ui.seek(activity.getString(R.string.help_safety_topic8_title))
@@ -60,71 +50,76 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ui.seek(activity.getString(R.string.settings_mpl_source))
         return "PASS: localized settings, help, safety and licenses"
     }
-    ui.seek("设置")
-    ui.seek("安全与偏好")
-    ui.seek("简体中文")
+    ui.seek(R.string.common_settings)
+    ui.seek(R.string.settings_group_security)
+    ui.seek(language.nativeName)
+    val otherName = if (language == AppLanguage.ENGLISH) {
+        AppLanguage.SIMPLIFIED_CHINESE.nativeName
+    } else {
+        AppLanguage.ENGLISH.nativeName
+    }
     UiSnapshots.capture(test, "settings-root")
-    ui.click("界面语言")
+    ui.click(R.string.settings_language_title)
     UiSnapshots.capture(test, "settings-language-open")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
         flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
     }
-    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, otherName) != null } }
     check(activity.hasWindowFocus() && host.state.value.foreground) { "language menu must not hide the settings page" }
-    val menu = checkNotNull(test.uiAutomation.windows.firstOrNull { ui.find(it.root, "English") != null }?.root)
+    val menu = checkNotNull(test.uiAutomation.windows.firstOrNull { ui.find(it.root, otherName) != null }?.root)
     val english = clickableLanguageOption(ui, menu, AppLanguage.ENGLISH.nativeName)
     val chinese = clickableLanguageOption(ui, menu, AppLanguage.SIMPLIFIED_CHINESE.nativeName)
     check(english.isEnabled && chinese.isEnabled) { "both supported language choices must be available" }
-    check(chinese.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
-    ui.seek("安全与偏好")
-    ui.click("界面语言")
-    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    val selected = if (language == AppLanguage.ENGLISH) english else chinese
+    check(selected.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, otherName) != null } }
+    ui.seek(R.string.settings_group_security)
+    ui.click(R.string.settings_language_title)
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, otherName) != null } }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
-    ui.seek("安全与偏好")
-    ui.click("界面语言")
-    ui.await { test.uiAutomation.windows.any { ui.find(it.root, "English") != null } }
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, otherName) != null } }
+    ui.seek(R.string.settings_group_security)
+    ui.click(R.string.settings_language_title)
+    ui.await { test.uiAutomation.windows.any { ui.find(it.root, otherName) != null } }
     val downTime = android.os.SystemClock.uptimeMillis()
     for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
         val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, 8f, 300f, 0)
         try { check(test.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
     }
-    ui.await { test.uiAutomation.windows.none { ui.find(it.root, "English") != null } }
-    ui.seek("安全与偏好")
-    ui.click("Signet")
+    ui.await { test.uiAutomation.windows.none { ui.find(it.root, otherName) != null } }
+    ui.seek(R.string.settings_group_security)
+    ui.click(R.string.settings_network_signet)
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.SIGNET }
-    ui.seek("Signet 测试网")
-    ui.click("主网")
+    ui.seek(R.string.common_signet)
+    ui.click(R.string.settings_network_mainnet)
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.BITCOIN }
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "Signet 测试网") == null }
-    ui.click("安全说明")
-    ui.seek("1 · 使用专用离线设备")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, R.string.common_signet) == null }
+    ui.click(R.string.settings_page_safety)
+    ui.seek(R.string.help_safety_topic1_title)
     UiSnapshots.capture(test, "settings-safety")
-    ui.click("返回")
-    ui.click("使用指南")
-    ui.seek("准备专用离线手机与硬件卡")
+    ui.click(R.string.common_back)
+    ui.click(R.string.settings_page_usage)
+    ui.seek(R.string.help_usage_step1_title)
     UiSnapshots.capture(test, "settings-usage")
-    ui.click("返回")
-    ui.click("关于 Pigeon Signer")
-    ui.seek("安装包签名证书指纹（SHA-256）")
+    ui.click(R.string.common_back)
+    ui.click(R.string.settings_page_about)
+    ui.seek(R.string.settings_certificate_fingerprint_title)
     UiSnapshots.capture(test, "settings-about")
-    ui.click("开源许可")
-    ui.seek("MPL 对应源码")
-    ui.click("MPL 对应源码")
+    ui.click(R.string.settings_page_licenses)
+    ui.seek(R.string.settings_mpl_source)
+    ui.click(R.string.settings_mpl_source)
     ui.seek("https://github.com/mozilla/uniffi-rs/tree/v0.31.2")
     UiSnapshots.capture(test, "settings-licenses")
-    ui.click("MPL 对应源码")
-    ui.click("返回")
-    ui.seek("开源许可")
-    ui.click("返回")
-    ui.click("返回")
-    ui.seek("我的钱包")
-    if (settingsOnly) return "PASS: settings root, safety directory, usage, about, license navigation and return"
+    ui.click(R.string.settings_mpl_source)
+    ui.click(R.string.common_back)
+    ui.seek(R.string.settings_page_licenses)
+    ui.click(R.string.common_back)
+    ui.click(R.string.common_back)
+    ui.seek(R.string.common_my_wallets)
     UiSnapshots.state(test, activity, original.copy(connectivity = Connectivity(false, true, true)), "u2-offline-gate") {
-        ui.seek("离线环境检查")
-        ui.seek("请开启")
-        ui.seek("请关闭")
+        ui.seek(R.string.common_offline_check)
+        ui.seek(R.string.common_enable)
+        ui.seek(R.string.common_disable)
     }
     UiSnapshots.state(
         test,
@@ -132,16 +127,16 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         original.copy(connectivity = Connectivity(true, false, false), error = HostError.CARD_CHANNEL_FAILED),
         "u2-error-page",
     ) {
-        ui.seek("卡片连接已中断")
-        ui.seek("确认卡片后重新贴卡")
-        ui.seek("返回首页")
+        ui.seek(R.string.card_error_title_connection)
+        ui.seek(R.string.card_error_action_tap)
+        ui.seek(R.string.common_home)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "查看技术标识") == null) {
             "internal error codes must not reach the generic error page"
         }
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.ENDED, timedOut = true), "u2-ended-timeout") {
-        ui.seek("已超时退出")
-        ui.seek("因长时间未操作已自动退出。内存中的临时钱包与未完成交易均已清空，卡片与已保存钱包不受影响。")
+        ui.seek(R.string.common_timeout)
+        ui.seek(R.string.common_timeout_detail)
     }
     UiSnapshots.state(
         test,
@@ -149,7 +144,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         original.copy(page = HostPage.ENDED, externalConnection = true, connectivity = Connectivity(false, true, false)),
         "u2-ended-external",
     ) {
-        ui.seek("检测到外部连接")
+        ui.seek(R.string.common_connection)
     }
     UiSnapshots.state(
         test,
@@ -161,10 +156,10 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ),
         "refinement-fingerprint",
     ) {
-        ui.seek("核对钱包指纹")
+        ui.seek(R.string.common_verify_fingerprint)
         ui.seek("73C5 DA0A")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "YOUR WALLET") == null)
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "卡片身份") == null)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_access_identity_label) == null)
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_ACTIONS), "refinement-card-entry-public-fixture")
     val passphraseLength = mutableIntStateOf(3)
@@ -184,24 +179,25 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         }
     }
     test.waitForIdleSync()
-    ui.click("显示明文核对")
-    ui.seek("隐藏明文")
+    ui.click(R.string.card_init_review_plaintext)
+    ui.seek(R.string.card_init_hide_plaintext)
     UiSnapshots.capture(test, "refinement-card-passphrase-first-public-fixture")
     test.runOnMainSync { passphraseLength.intValue = 0; passphraseRevision.intValue++ }
-    ui.seek("共 0 个字符")
-    ui.seek("显示明文核对")
+    ui.seek(ui.quantity(R.plurals.card_init_total_characters, 0, 0))
+    ui.seek(R.string.card_init_review_plaintext)
     UiSnapshots.capture(test, "refinement-card-passphrase-cleared-public-fixture")
     test.runOnMainSync { passphraseLength.intValue = 3; passphraseRevision.intValue++ }
     test.waitForIdleSync()
-    ui.seek("显示明文核对")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏明文") == null)
+    ui.seek(R.string.card_init_review_plaintext)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_hide_plaintext) == null)
     UiSnapshots.capture(test, "refinement-card-passphrase-reentered-public-fixture")
     return "PASS: settings navigation and language, status pages, blank passphrase modes, all keys reachable, fingerprint and unique titles; no secret entered"
 }
 
-private fun checkLanguagePreferenceUi(test: Instrumentation, ui: UiActions) {
+private fun checkLanguagePreferenceUi(test: Instrumentation, ui: UiActions, target: AppLanguage) {
     val context = test.targetContext
-    clearLanguageSelection(context)
+    val preference = TestLanguageState(context)
+    preference.write(null)
     var activity = launchMainForLanguageCheck(test)
     ui.await { activity.hasWindowFocus() }
     val automaticLanguage = AppLanguages.current(activity)
@@ -229,7 +225,7 @@ private fun checkLanguagePreferenceUi(test: Instrumentation, ui: UiActions) {
         val option = if (language == AppLanguage.ENGLISH) english else chinese
         check(option.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "could not select ${language.nativeName}" }
         test.waitForIdleSync()
-        ui.await { explicitLanguageTag(context) == language.localeTag }
+        ui.await { preference.read() == language.localeTag }
 
         activity = launchMainForLanguageCheck(test)
         ui.await { activity.hasWindowFocus() }
@@ -250,6 +246,7 @@ private fun checkLanguagePreferenceUi(test: Instrumentation, ui: UiActions) {
     }
     chooseAndVerify(otherLanguage)
     chooseAndVerify(automaticLanguage)
+    if (target != automaticLanguage) chooseAndVerify(target)
 }
 
 private fun launchMainForLanguageCheck(test: Instrumentation) =
@@ -261,27 +258,3 @@ private fun clickableLanguageOption(ui: UiActions, menu: AccessibilityNodeInfo, 
     while (node != null && !node.isClickable) node = node.parent
     return checkNotNull(node) { "language option is not clickable: $label" }
 }
-
-private fun clearLanguageSelection(context: android.content.Context) {
-    if (Build.VERSION.SDK_INT >= 33) {
-        clearFrameworkLanguageSelection(context)
-    } else {
-        val selection = File(context.noBackupFilesDir, "app-language")
-        check(!selection.exists() || selection.delete()) { "could not clear the language test preference" }
-    }
-}
-
-private fun explicitLanguageTag(context: android.content.Context): String? =
-    if (Build.VERSION.SDK_INT >= 33) frameworkLanguageTag(context)
-    else File(context.noBackupFilesDir, "app-language").takeIf(File::exists)?.readText()
-
-@RequiresApi(33)
-private fun clearFrameworkLanguageSelection(context: android.content.Context) {
-    checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales =
-        LocaleList.getEmptyLocaleList()
-}
-
-@RequiresApi(33)
-private fun frameworkLanguageTag(context: android.content.Context): String? =
-    checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales
-        .takeUnless { it.isEmpty }?.get(0)?.toLanguageTag()

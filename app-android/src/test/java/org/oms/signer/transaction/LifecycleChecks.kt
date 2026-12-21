@@ -111,5 +111,67 @@ fun main() = runBlocking {
     withTimeout(5000) { while (scanLeaveExits == 0) delay(1) }
     check(scanLeave.state.value.page == HostPage.ENDED)
 
+    // SessionActivity absorbs only non-public screenLayout compat bit flips outside Tier A and multi-window.
+    val baseConfig = org.oms.signer.SessionConfigSnapshot(
+        screenLayout = android.content.res.Configuration.SCREENLAYOUT_SIZE_NORMAL or
+            android.content.res.Configuration.SCREENLAYOUT_LONG_YES or
+            android.content.res.Configuration.SCREENLAYOUT_LAYOUTDIR_LTR or
+            android.content.res.Configuration.SCREENLAYOUT_ROUND_NO,
+        orientation = android.content.res.Configuration.ORIENTATION_PORTRAIT,
+        screenWidthDp = 411,
+        screenHeightDp = 914,
+        smallestScreenWidthDp = 411,
+        densityDpi = 420,
+        uiMode = 17,
+        fontScale = 1.0f,
+    )
+    val hiddenCompatBitConfig = baseConfig.copy(screenLayout = baseConfig.screenLayout or 0x10000000)
+    check(org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = true, previous = baseConfig, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_C_PUBLIC, inMultiWindowMode = false,
+    ))
+    check(org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = true, previous = baseConfig, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_B_CARD_PIN, inMultiWindowMode = false,
+    ))
+    check(!org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = true, previous = baseConfig, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_A_SEED, inMultiWindowMode = false,
+    ))
+    check(!org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = true, previous = baseConfig, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_C_PUBLIC, inMultiWindowMode = true,
+    ))
+    check(!org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = false, previous = baseConfig, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_C_PUBLIC, inMultiWindowMode = false,
+    ))
+    check(!org.oms.signer.shouldAbsorbSessionConfigurationChange(
+        sessionActivity = true, previous = null, next = hiddenCompatBitConfig,
+        tier = LifecycleTier.TIER_C_PUBLIC, inMultiWindowMode = false,
+    ))
+    for (realChange in listOf(
+        baseConfig.copy(screenLayout = (baseConfig.screenLayout and android.content.res.Configuration.SCREENLAYOUT_SIZE_MASK.inv()) or
+            android.content.res.Configuration.SCREENLAYOUT_SIZE_LARGE),
+        baseConfig.copy(screenLayout = (baseConfig.screenLayout and android.content.res.Configuration.SCREENLAYOUT_LONG_MASK.inv()) or
+            android.content.res.Configuration.SCREENLAYOUT_LONG_NO),
+        baseConfig.copy(screenLayout = (baseConfig.screenLayout and android.content.res.Configuration.SCREENLAYOUT_LAYOUTDIR_MASK.inv()) or
+            android.content.res.Configuration.SCREENLAYOUT_LAYOUTDIR_RTL),
+        baseConfig.copy(screenLayout = (baseConfig.screenLayout and android.content.res.Configuration.SCREENLAYOUT_ROUND_MASK.inv()) or
+            android.content.res.Configuration.SCREENLAYOUT_ROUND_YES),
+        baseConfig.copy(orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE),
+        baseConfig.copy(screenWidthDp = 360),
+        baseConfig.copy(screenHeightDp = 640),
+        baseConfig.copy(smallestScreenWidthDp = 360),
+        baseConfig.copy(densityDpi = 480),
+        baseConfig.copy(uiMode = 33),
+        baseConfig.copy(fontScale = 1.3f),
+    )) {
+        check(!org.oms.signer.shouldAbsorbSessionConfigurationChange(
+            sessionActivity = true, previous = baseConfig, next = realChange,
+            tier = LifecycleTier.TIER_C_PUBLIC, inMultiWindowMode = false,
+        ))
+    }
+
     println("PASS: QR/observer release; Tier A focus loss ends, Tier C saved-profile background survival & reauthorize teardown")
 }

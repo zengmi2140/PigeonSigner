@@ -84,7 +84,6 @@
     <string name="card_access_length">%1$s 长度 %2$s 位</string>
     <string name="card_access_digit">数字键 %1$s</string>
     <string name="card_access_clear_credential">清空 %1$s</string>
-    <string name="card_access_digit_zero">数字键 0</string>
     <string name="card_access_delete_digit">删除 %1$s 末位</string>
     <string name="card_access_target">目标卡片：%1$s</string>
     <string name="card_access_pin_hint">输入 %1$s 位数字，贴卡核对同卡后验证</string>

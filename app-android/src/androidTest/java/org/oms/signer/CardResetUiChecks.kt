@@ -100,25 +100,25 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val ui = UiActions(test)
     val host = activity.session
     UiSnapshots.capture(test,"15-reset-entry")
-    ui.seek("贴卡示意：准备就绪，点击下方按钮开始贴卡")
+    ui.seek(R.string.card_access_ready)
     test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
-    ui.seek("停止重置卡片？")
-    ui.click("继续重置")
+    ui.seek(R.string.card_access_stop_reset_title)
+    ui.click(R.string.common_continue_reset)
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
-    ui.click("贴卡识别")
+    ui.click(R.string.card_manage_tap_identify)
     tapReset(test, ui, host, ResetUiChannel())
     ui.await { host.state.value.cardReset?.stage == CardResetStage.CONFIRM }
     test.runOnMainSync { host.cardReset.confirm() }
     check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
-    ui.seek("确认重置卡片")
-    ui.seek("重置会清除卡内钱包、PIN 与标签，无法撤销。恢复原钱包需助记词及原密码短语（如有）。")
-    ui.seek("接下来需连续贴卡 5 次重置并核对状态，请使用刚才识别的同一张卡。")
+    ui.seek(R.string.card_manage_reset_title)
+    ui.seek(R.string.card_manage_satochip_reset_warning)
+    ui.seek(R.string.card_manage_reset_legacy_steps)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "停止并返回") == null &&
         ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
     UiSnapshots.capture(test,"15-reset-confirm")
-    ui.click("我已备份助记词，了解重置无法撤销")
-    ui.click("开始重置卡片")
+    ui.click(R.string.card_manage_backup_ack)
+    ui.click(R.string.card_manage_start_reset)
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
     if (scenario == 2) {
         check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS))
@@ -132,7 +132,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
         error("reset session survived shutdown")
     }
     for (round in 1..5) {
-        ui.click("继续第 $round 次")
+        ui.click(R.string.card_manage_next_round, round)
         val channel = ResetUiChannel(remaining = 5 - round, loseReply = scenario == 1 && round == 5)
         val duplicate = ResetUiChannel(remaining = 5 - round)
         tapReset(test, ui, host, channel, duplicate)
@@ -140,23 +140,23 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
         check(duplicate.instructions.isEmpty() && duplicate.closed)
     }
     ui.await { host.state.value.cardReset?.stage == CardResetStage.VERIFY }
-    ui.seek("重置卡片")
+    ui.seek(R.string.common_reset_card)
     if (scenario == 1) {
         check(host.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
-        ui.seek("重置结果未知，请保留助记词备份。")
-        ui.click("贴卡检查结果")
+        ui.seek(R.string.card_manage_reset_backup)
+        ui.click(R.string.card_manage_check_result)
         val unverified = ResetUiChannel()
         tapReset(test, ui, host, unverified)
         check(unverified.instructions.size == 2 && unverified.instructions[0] == 0xa4 && unverified.instructions[1] == 0x3c)
         check(host.state.value.cardReset?.stage == CardResetStage.VERIFY)
     }
-    ui.click("贴卡检查结果")
+    ui.click(R.string.card_manage_check_result)
     val verified = ResetUiChannel(blank = true)
     tapReset(test, ui, host, verified)
     check(verified.instructions.size == 2 && verified.instructions[0] == 0xa4 && verified.instructions[1] == 0x3c)
     ui.await { host.state.value.cardReset?.stage == CardResetStage.RESULT }
-    ui.seek("卡片已重置")
-    ui.seek("卡片已恢复为未设置状态，可重新设置 PIN 并创建或导入钱包。仅核对卡片返回状态，不代表硬件已物理擦除。")
+    ui.seek(R.string.card_manage_reset_done)
+    ui.seek(R.string.card_manage_reset_verified)
     if (test.targetContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
     val stateField = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
@@ -164,15 +164,15 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val originalState = hostState.value
     try {
         test.runOnMainSync { hostState.value = originalState.copy(cardReset = originalState.cardReset!!.copy(alreadyBlank = true)) }
-        ui.seek("卡片原本未设置")
-        ui.seek("卡片原本已是未设置状态，本次未执行重置。")
+        ui.seek(R.string.card_manage_blank_no_reset)
+        ui.seek(R.string.card_manage_already_blank)
     } finally {
         test.runOnMainSync { hostState.value = originalState }
     }
     }
-    ui.seek("卡片已重置")
+    ui.seek(R.string.card_manage_reset_done)
     UiSnapshots.capture(test,"16-reset-result")
-    ui.click("初始化这张卡")
+    ui.click(R.string.card_manage_initialize_card)
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardReset == null }
     readyReset(test, "PASS: reset confirmation, five rounds, duplicate tap, read-only verification and initialization routing; scenario=$scenario")
     // Initialization returns through a new process; verify that route separately.
@@ -184,7 +184,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
 private fun tapReset(test: Instrumentation, ui: UiActions, host: SessionController, channel: ResetUiChannel, duplicate: ResetUiChannel? = null) {
     ui.await { host.state.value.cardReset?.waitingForTap == true }
     val token = checkNotNull(host.state.value.cardReset).tapToken
-    ui.seek("贴卡示意：正在监听 NFC，请将卡片靠近手机背面")
+    ui.seek(R.string.card_access_listening)
     ui.await { resetPlatform.discover != null }
     test.runOnMainSync {
         checkNotNull(resetPlatform.discover).invoke(ResetTestTag(channel))

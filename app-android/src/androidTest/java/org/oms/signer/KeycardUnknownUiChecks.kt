@@ -27,9 +27,9 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     val (activity, _) = openKeycardPage(test, HostPage.CARD_FIRST_TAP)
     val host = activity.session
     val ui = UiActions(test)
-    ui.seek("贴卡识别")
-    ui.seek("把卡片贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
+    ui.seek(R.string.common_tap)
+    ui.seek(R.string.card_access_hold_no_pin)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_access_digit, 1) == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     // The live page is waiting for a tap; the disclosure state is the one shown after it.
     UiSnapshots.state(test, activity, host.state.value.copy(
@@ -41,22 +41,22 @@ internal fun keycardUnknownSession(test: Instrumentation) {
             canAcceptRisk = true,
         ),
     ), "keycard-unknown-risk") {
-        ui.seek("确认这是你的卡片")
-        ui.seek("查看卡片身份信息")
-        ui.seek("确认继续")
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
+        ui.seek(R.string.card_access_confirm_ownership)
+        ui.seek(R.string.card_access_view_identity)
+        ui.seek(R.string.card_access_confirm_continue)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_access_digit, 1) == null)
     }
-    // 未登记身份确认之后才选账户；从账户页返回会撤销这次身份核验。
+    // Account selection follows confirmation of the unregistered identity. Back revokes that verification.
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.ACCOUNT,
         accountSelection = AccountSelection(HostPage.CARD_FIRST_TAP, java.util.Arrays.asList(
             AccountType.P2PKH, AccountType.P2WPKH, AccountType.P2WSH)),
     ), "keycard-unknown-account") {
-        ui.seek("贴卡步骤：第 2 步，共 3 步：识别卡片、选择账户、输入 PIN。")
-        ui.seek("选择地址类型")
-        ui.click("多签")
-        ui.seek("原生隔离见证 P2WSH")
-        ui.click("继续")
+        ui.seek(ui.cardProgress(2, R.string.card_access_tap_steps, R.string.card_access_choose_account, R.string.card_access_enter_pin))
+        ui.seek(R.string.common_choose_type)
+        ui.click(R.string.account_mode_multisig)
+        ui.seek(R.string.account_choice_native_multisig)
+        ui.click(R.string.common_continue)
     }
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FINGERPRINT,
@@ -72,13 +72,13 @@ internal fun keycardUnknownSession(test: Instrumentation) {
             canRegisterOnFingerprint = true,
         ),
     ), "keycard-unknown-wallet") {
-        ui.seek("进入临时钱包")
-        ui.seek("账户 xpub")
-        ui.seek("钱包归属尚未核验。请与观察钱包或备份核对。")
+        ui.seek(R.string.card_access_enter_temporary)
+        ui.seek(R.string.account_xpub_label)
+        ui.seek(R.string.card_access_ownership)
     }
     publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",
         "PASS: Keycard first tap, risk disclosure and independent wallet reference UI")
-    ui.click("取消")
+    ui.click(R.string.common_cancel)
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     SystemClock.sleep(15000)
     error("keycardunknown session process survived shutdown")

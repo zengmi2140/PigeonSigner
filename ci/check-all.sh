@@ -31,6 +31,7 @@ python3 ci/test-keycard-regtest.py
 step "Android localization"
 python3 ci/check-localization.py
 python3 ci/test-localization.py
+python3 ci/test-android-test-language.py
 step "documentation consistency"
 python3 ci/test-docs.py
 python3 ci/check-docs.py

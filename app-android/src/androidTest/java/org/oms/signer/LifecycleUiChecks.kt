@@ -89,9 +89,9 @@ fun checkProductLifecycle(
         cameras.registerAvailabilityCallback(availability,android.os.Handler(android.os.Looper.getMainLooper()))
     }
     if(phase==0) {
-        ui.click("导入已有助记词")
+        ui.click(R.string.card_init_import_backup)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
-        ui.click("字母 a")
+        ui.click(R.string.card_init_letter, "a")
     } else if(phase==1) {
         test.runOnMainSync{host.showPsbtScanner()}
         ui.await{host.state.value.scanCameraRunning}
@@ -104,16 +104,16 @@ fun checkProductLifecycle(
             "Expected one QR scan worker while the scanner is active"
         }
     } else if(phase==5) {
-        ui.click("导入已有助记词")
+        ui.click(R.string.card_init_import_backup)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
-        repeat(11) { ui.click("字母 a"); ui.click("字母 b"); ui.click("选择候选 1 · 第 ${it + 1} 词 · 2 个字母") }
-        for (letter in "abou") ui.click("字母 $letter")
-        ui.click("选择候选 1 · 第 12 词 · 4 个字母")
-        ui.click("继续")
+        repeat(11) { ui.click(R.string.card_init_letter, "a"); ui.click(R.string.card_init_letter, "b"); ui.click(ui.candidate(1, it + 1, 2)) }
+        for (letter in "abou") ui.click(R.string.card_init_letter, letter.toString())
+        ui.click(ui.candidate(1, 12, 4))
+        ui.click(R.string.card_init_continue_action)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
-        ui.click("使用密码短语")
+        ui.click(R.string.card_init_enable_passphrase)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE }
-        ui.click("键 a")
+        ui.click(R.string.card_init_key, "a")
     } else {
         val fixture = if (isRealLifecycleSigning(phase, operation)) "multi.psbt" else "review.psbt"
         val bytes = readLifecyclePsbt(test, fixture)
@@ -153,13 +153,13 @@ fun checkProductLifecycle(
             "sign-cancel" -> {
                 test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                 ui.await { host.state.value.transaction.confirmSigningAbandon }
-                ui.seek("放弃这笔未签完的交易？")
+                ui.seek(R.string.signing_abandon_title)
                 // Keep the process alive just long enough to observe the app enter ENDED.
                 val drain = java.util.concurrent.CompletableFuture<Unit>()
                 test.runOnMainSync { check(host.trackCameraDrain(drain)) }
                 ready()
                 try {
-                    ui.click("放弃交易")
+                    ui.click(R.string.signing_abandon_confirm)
                     ui.await { host.state.value.page == HostPage.ENDED && channel.wasClosed() }
                     check(host.state.value.transaction.review == null && host.state.value.transaction.signedPsbt == null)
                     test.sendStatus(1, Bundle().apply {
@@ -240,9 +240,9 @@ fun checkProductLifecycle(
         check(operation=="retain")
         fun verifyPublicQr() {
             check(host.state.value.page==HostPage.SIGNED_QR)
-            ui.click("调节二维码密度与速度")
-            ui.click("暂停播放");ui.seek("继续播放")
-            ui.seek("签名交易二维码").performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            ui.click(R.string.signed_qr_settings_open)
+            ui.click(R.string.signed_qr_pause_playback);ui.seek(R.string.signed_qr_resume_playback)
+            ui.seek(R.string.signed_qr_description).performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             test.waitForIdleSync();SystemClock.sleep(300)
             var bitmap:android.graphics.Bitmap?=null
             test.runOnMainSync {
@@ -260,7 +260,7 @@ fun checkProductLifecycle(
                 val frame=String(checkNotNull(decoded[0].bytes),java.nio.charset.StandardCharsets.US_ASCII)
                 check(java.util.regex.Pattern.matches("UR:CRYPTO-PSBT/.*",frame))
             } finally {image.recycle()}
-            ui.click("继续播放")
+            ui.click(R.string.signed_qr_resume_playback)
         }
         check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         if(phase==3) {
@@ -323,12 +323,12 @@ fun checkProductLifecycle(
             ui.await{host.state.value.endConfirmation}
             ui.seek(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
         } catch(failure:Exception) {
-            test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}; paused=${ui.find(test.uiAutomation.rootInActiveWindow,"会话已暂停")!=null}")})
+            test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}")})
             throw failure
         }
         application.unregisterActivityLifecycleCallbacks(callbacks)
         test.targetContext.unregisterReceiver(screenEvents)
-        ui.click("继续使用")
+        ui.click(R.string.common_keep_using)
         ui.await { !host.state.value.endConfirmation }
         check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
@@ -377,8 +377,8 @@ private fun startLifecycleSigning(
     val host = activity.session
     val platform = isolateCardUiNfc(test, activity)
     openLifecycleSigningPin(ui, host, review)
-    for (digit in intArrayOf(1, 2, 3, 4)) ui.click("数字键 $digit")
-    ui.click("贴卡签名")
+    for (digit in intArrayOf(1, 2, 3, 4)) ui.click(R.string.card_access_digit, digit)
+    ui.click(R.string.card_access_tap_sign)
     ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.waitingForTap }
     val channel = InterruptibleExportCardChannel(endpoint) {
         // Process the observer's queued main-thread update before the next card command.
@@ -539,9 +539,9 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, phase: Int, oper
         putString("lifecycle_case", "card PIN; operation=$operation")
     })
     if (operation != "card-pending") {
-        ui.seek("数字键 1")
-        ui.click("数字键 1"); ui.click("数字键 2")
-        ui.seek("PIN 长度 2 位")
+        ui.seek(R.string.card_access_digit, 1)
+        ui.click(R.string.card_access_digit, 1); ui.click(R.string.card_access_digit, 2)
+        ui.seek(R.string.card_access_length, "PIN", 2)
         ready()
     }
     when(operation) {
@@ -600,7 +600,7 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, phase: Int, oper
         // The first PIN entry exercised the slider. Reopen via its owner action to inspect the fresh keypad.
         test.runOnMainSync { host.confirmAndSign(review.sessionId, review.transactionId) }
         ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && !host.state.value.busy }
-        ui.seek("PIN 长度 0 位")
+        ui.seek(R.string.card_access_length, "PIN", 0)
         check(host.state.value.page == HostPage.CARD_REAUTHORIZE &&
             host.state.value.cardSession.pinRevision > initialPinRevision &&
             !host.state.value.cardSession.waitingForTap && !host.state.value.cardSession.sessionPin)

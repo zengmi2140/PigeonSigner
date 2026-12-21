@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 
-from android_device_config import ROOT, application_ids, instrumentation_component
+from android_device_config import ROOT, application_ids, instrumentation_component, test_language_checkpoint
 from android_sim_card import disposable_card, simulator_classpath
 
 
@@ -48,25 +48,32 @@ def wake_device(adb, *, wait_for_unlock=False):
 
 def check_permissions(adb, application_id, component):
     camera = [application_id, "android.permission.CAMERA"]
-    try:
-        subprocess.run(adb + ["shell", "pm", "revoke"] + camera, check=True)
-        subprocess.run(adb + ["shell", "pm", "clear-permission-flags"] + camera + ["user-set", "user-fixed"], check=True)
-        scanner = subprocess.run(adb + ["shell", "am", "instrument", "-w", "-e", "suite", "signing",
-                                       "-e", "scan_permissions", "true", component],
-                                 capture_output=True, text=True, check=True, timeout=90)
-        print(scanner.stdout, scanner.stderr, sep="", end="", flush=True)
-        assert "INSTRUMENTATION_STATUS: scan_permissions=PASS:" in scanner.stdout
-        assert "INSTRUMENTATION_RESULT: result=PASS:" in scanner.stdout and "INSTRUMENTATION_CODE: -1" in scanner.stdout
-    finally:
-        subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
-        subprocess.run(adb + ["shell", "pm", "grant"] + camera, check=True)
+    with test_language_checkpoint(adb, application_id, component) as checkpoint:
+        try:
+            subprocess.run(adb + ["shell", "pm", "revoke"] + camera, check=True)
+            subprocess.run(adb + ["shell", "pm", "clear-permission-flags"] + camera + ["user-set", "user-fixed"], check=True)
+            scanner = subprocess.run(adb + ["shell", "am", "instrument", "-w", "-e", "suite", "signing",
+                                           "-e", "scan_permissions", "true", "-e", "language_checkpoint", checkpoint, component],
+                                     capture_output=True, text=True, check=True, timeout=90)
+            print(scanner.stdout, scanner.stderr, sep="", end="", flush=True)
+            assert "INSTRUMENTATION_STATUS: scan_permissions=PASS:" in scanner.stdout
+            assert "INSTRUMENTATION_RESULT: result=PASS:" in scanner.stdout and "INSTRUMENTATION_CODE: -1" in scanner.stdout
+        finally:
+            subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
+            subprocess.run(adb + ["shell", "pm", "grant"] + camera, check=True)
 
 
 def check_lifecycle(adb, application_id, component, phase, operation, card_args=()):
+    with test_language_checkpoint(adb, application_id, component) as checkpoint:
+        run_lifecycle(adb, application_id, component, phase, operation, card_args, checkpoint)
+
+
+def run_lifecycle(adb, application_id, component, phase, operation, card_args, checkpoint):
     retain = expects_retention(phase, operation)
     process_name = application_id if operation == "entry" else application_id + ":session"
     command = adb + ["shell", "am", "instrument", "-w", "-e", "suite", "lifecycle",
-                     "-e", "phase", str(phase), "-e", "operation", operation, *card_args, component]
+                     "-e", "phase", str(phase), "-e", "operation", operation,
+                     "-e", "language_checkpoint", checkpoint, *card_args, component]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
         timer = threading.Timer(390 if operation == "screen-off" else 180, process.kill)
         timer.start()

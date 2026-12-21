@@ -122,6 +122,7 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 
 | 套件 | 交接动作 | `start_case` | 覆盖 |
 | --- | --- | --- | --- |
+| `exit`、`background` | 公开夹具临时钱包 | — | 检查首页和卡片工具后，在独立会话的临时钱包退出确认页点击退出或退至后台，核对进程退出和语言恢复 |
 | `cardinit` | 初始化会话 | 0 生成、1 导入、2–6 Satochip 0.16 | 2–4 卡熵已取得、关闭回退与获取失败重试，5 首贴定版本后拒绝另一版本的卡，6 取得卡熵后返回结束进程 |
 | `cardreset` | `CARD_RESET` | 0–3 | 0.12 五轮与结果未知只读核对、通知栏失焦撤销授权并保留页面（2）、0.16 一次贴卡（3） |
 | `signing` | `PROFILE_CARD` | 0 单签、1 多签 | 交易审核与贴卡确认门禁 |
@@ -139,7 +140,9 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 
 `keycardunknown` 与 `keycardentropy` 由脚本自动附加 `capture_ui=true`。会话套件不经过首页菜单：入口菜单由 `entryui`／`startupui` 覆盖，`entryui` 只检查入口菜单、卡片动作顺序、NFC 不可用状态和身份管理可见性；Satochip 识别页状态机由 `cardIdentityChecks` 覆盖。
 
-`cardaccountselection` 与 `cardinitpin` 使用简体中文断言，夹具在启动产品页面前显式选择简体中文，不依赖模拟器的系统语言。直接替换 Compose 页面后，动态内容先等待无障碍树稳定，再检查旧页面中应消失的字段。
+普通功能套件在入口进程启动页面前统一选用英文，会话进程沿用该选择。界面断言从字符串和复数资源读取，动态无障碍文案按资源参数格式化。测试结束或断言失败时恢复原有的应用语言，保留“跟随系统”与显式选择的区别。会话套件、权限检查、生命周期用例和会主动结束进程的 `host` 用例请通过 `ci/check-host-process.py` 和 `ci/check-product-lifecycle.py` 执行。这两个脚本为每次运行生成专属语言检查点，在进程退出、崩溃、断言失败或超时后停止应用并恢复该检查点。测试进程未启动时不会读取旧检查点；恢复失败会报告，原测试错误仍保留。
+
+直接替换 Compose 页面后，动态内容先等待无障碍树稳定，再检查旧页面中应消失的字段。
 
 `cardinitfinish` 在入口进程直接驱动首页控制器（会话进程退出会结束 instrumentation），检查仅初始化完成显示完成页、返回首页及再次进入添加钱包。完成标志由 `cardInitChecks` 覆盖，取消路径的跨进程返回由 `ci/check-initialization-return.py` 覆盖；该套件使用合成读回结果，成功路径的跨进程联动与实际卡片读回另行验收。
 
@@ -205,6 +208,7 @@ adb shell am instrument -w -e suite walletpersistenceu3 -e phase <阶段> "$RUNN
 ```sh
 python3 ci/check-localization.py
 python3 ci/test-localization.py
+python3 ci/test-android-test-language.py
 "$OMS_GRADLE" -p app-android --offline --console=plain languageChecks lifecycleChecks accountChecks walletProfileRegistryChecks sessionChecks cardCopyChecks reviewChecks processDebugResources compileDebugAndroidTestKotlin
 ```
 
@@ -221,16 +225,18 @@ python3 ci/test-localization.py
   ```
 
 - **核对**：主进程与新建会话实际读取的标题、测试 APK 专有法语资源的语言选择与缺项英文回退；系统第一项为 `es`、第二项为 `zh-CN` 时的英文标题；设置中选中项、双向手选、点当前项、冷启动和 33+ 系统外部设置与清除。用公开夹具触发配置重建，按 [02](../../02-威胁模型与安全边界.md) 检查 A/B/C 级处理与窗口保护。不采集秘密明文。
-- **签名中断后的配置重建**：先准备 [Satochip 0.16 模拟卡](硬件卡验收.md#完整模拟器与同卡对照)，设备使用简体中文，运行 `python3 ci/check-product-lifecycle.py --phase 3 --operation sign-recreate`，确认进度保留、PIN 和授权清除、旧会话退出、冷启动状态为空。
+- **签名中断后的配置重建**：先准备 [Satochip 0.16 模拟卡](硬件卡验收.md#完整模拟器与同卡对照)，运行 `python3 ci/check-product-lifecycle.py --phase 3 --operation sign-recreate`，确认进度保留、PIN 和授权清除、旧会话退出、冷启动状态为空。
 
 ### 页面语言走查
 
-在隔离的 Debug 测试安装上分别选简中与英文，每轮从未确认须知、无真实钱包的离线环境开始，在常规宽度和 360 dp 窄屏、字体倍率 1.3 下检查。设备布局须结合实际画面验收。
+在隔离的 Debug 测试安装上分别设 `LANG_TAG=en` 和 `LANG_TAG=zh-Hans` 运行以下命令。普通套件省略 `-e language` 时默认英文。`cardlanguage` 省略该参数时沿用当前应用语言。`settings` 先检查跟随系统以及两种语言的双向切换，再按指定语言检查页面。`language` 只核对已有语言与预期是否相符，保留独立的中英文标题样例。
+
+每轮从未确认须知、无真实钱包的离线环境开始，在常规宽度和 360 dp 窄屏、字体倍率 1.3 下检查。设备布局须结合实际画面验收。
 
 ```sh
-adb shell am instrument -w -e suite startupui "$RUNNER"
-adb shell am instrument -w -e suite settings -e capture_ui true "$RUNNER"
-adb shell am instrument -w -e suite walletdetailui "$RUNNER"
+adb shell am instrument -w -e suite startupui -e language "$LANG_TAG" "$RUNNER"
+adb shell am instrument -w -e suite settings -e capture_ui true -e language "$LANG_TAG" "$RUNNER"
+adb shell am instrument -w -e suite walletdetailui -e language "$LANG_TAG" "$RUNNER"
 ```
 
 1. 须知读到底才能确认；打开安全说明、返回、确认后进入空钱包首页，检查添加按钮及卡片工具描述。
@@ -241,7 +247,7 @@ adb shell am instrument -w -e suite walletdetailui "$RUNNER"
 
 ```sh
 "$OMS_GRADLE" -p app-android --offline --console=plain processDebugResources cardCopyChecks cardErrorChecks cardInitChecks cardPinManageChecks cardResetChecks keycardManageChecks keycardRegistryChecks cardIdentityChecks pinChecks inputChecks compileDebugAndroidTestKotlin
-adb shell am instrument -w -e suite cardlanguage "$RUNNER"
+adb shell am instrument -w -e suite cardlanguage -e language "$LANG_TAG" "$RUNNER"
 ```
 
 按上面的双语、窄屏和放大字体组合运行，核对 Satochip 0.12 信任说明、恢复时的合成指纹核对、新 PIN 写入中断和 Keycard 重置确认：警告可滚动读完、指纹完整、操作可达；勾选备份确认前及取消勾选后，重置按钮均禁用。
@@ -250,9 +256,9 @@ adb shell am instrument -w -e suite cardlanguage "$RUNNER"
 
 ```sh
 "$OMS_GRADLE" -p app-android --offline --console=plain processDebugResources cameraChecks qrChecks reviewChecks signingChecks accountChecks sessionChecks compileDebugAndroidTestKotlin
-adb shell am instrument -w -e suite review -e capture_ui true "$RUNNER"
-adb shell am instrument -w -e suite signing -e start_case 0 -e capture_ui true "$RUNNER"
-adb shell am instrument -w -e suite signing -e start_case 1 -e capture_ui true "$RUNNER"
+adb shell am instrument -w -e suite review -e capture_ui true -e language "$LANG_TAG" "$RUNNER"
+adb shell am instrument -w -e suite signing -e start_case 0 -e capture_ui true -e language "$LANG_TAG" "$RUNNER"
+adb shell am instrument -w -e suite signing -e start_case 1 -e capture_ui true -e language "$LANG_TAG" "$RUNNER"
 ```
 
 - 审核页的付款、已验证找零、手续费警告、时间锁、地址末位、拒签原因和长英文警告须能完整读到；滑块门禁在双语下行为一致。

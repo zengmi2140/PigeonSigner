@@ -96,6 +96,7 @@ open class MainActivity : ComponentActivity() {
     private var sessionEntered = false
     private var sessionFocused = false
     private var sessionInterrupted = false
+    private var sessionConfigSnapshot: SessionConfigSnapshot? = null
     private var walletProfiles: WalletProfileHostCoordinator? = null
     private var walletProfileStorage: WalletProfileRegistry? = null
     private var cardProtection: CardRegistryProtection? = null
@@ -538,6 +539,7 @@ open class MainActivity : ComponentActivity() {
                 Process.killProcess(Process.myPid())
                 return
             }
+            sessionConfigSnapshot = SessionConfigSnapshot.from(resources.configuration)
         }
         val protectScreenshots = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -1036,6 +1038,26 @@ open class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!sessionActivity) return
+        val next = SessionConfigSnapshot.from(newConfig)
+        val tier = if (::session.isInitialized) session.currentLifecycleTier() else LifecycleTier.TIER_A_SEED
+        if (shouldAbsorbSessionConfigurationChange(
+                sessionActivity = true,
+                previous = sessionConfigSnapshot,
+                next = next,
+                tier = tier,
+                inMultiWindowMode = isInMultiWindowMode,
+            )
+        ) {
+            sessionConfigSnapshot = next
+            return
+        }
+        sessionInterrupted = true
+        abortSession()
+    }
+
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         inMultiWindow = isInMultiWindowMode
@@ -1062,4 +1084,58 @@ open class MainActivity : ComponentActivity() {
         nfcReader.destroy()
         super.onDestroy()
     }
+}
+
+internal const val SESSION_PUBLIC_SCREEN_LAYOUT_MASK =
+    android.content.res.Configuration.SCREENLAYOUT_SIZE_MASK or
+        android.content.res.Configuration.SCREENLAYOUT_LONG_MASK or
+        android.content.res.Configuration.SCREENLAYOUT_LAYOUTDIR_MASK or
+        android.content.res.Configuration.SCREENLAYOUT_ROUND_MASK
+
+internal data class SessionConfigSnapshot(
+    val screenLayout: Int,
+    val orientation: Int,
+    val screenWidthDp: Int,
+    val screenHeightDp: Int,
+    val smallestScreenWidthDp: Int,
+    val densityDpi: Int,
+    val uiMode: Int,
+    val fontScale: Float,
+) {
+    companion object {
+        fun from(config: android.content.res.Configuration): SessionConfigSnapshot = SessionConfigSnapshot(
+            screenLayout = config.screenLayout,
+            orientation = config.orientation,
+            screenWidthDp = config.screenWidthDp,
+            screenHeightDp = config.screenHeightDp,
+            smallestScreenWidthDp = config.smallestScreenWidthDp,
+            densityDpi = config.densityDpi,
+            uiMode = config.uiMode,
+            fontScale = config.fontScale,
+        )
+    }
+}
+
+/**
+ * Android 17 (API 37) drops a hidden screenLayout compat flag when per-app locales are active and
+ * restores it after camera close. SessionActivity absorbs that hidden bit flip only outside Tier A
+ * and multi-window; any real layout/metric change or Tier A still terminates the session.
+ */
+internal fun shouldAbsorbSessionConfigurationChange(
+    sessionActivity: Boolean,
+    previous: SessionConfigSnapshot?,
+    next: SessionConfigSnapshot,
+    tier: LifecycleTier,
+    inMultiWindowMode: Boolean,
+): Boolean {
+    if (!sessionActivity || previous == null || inMultiWindowMode || tier == LifecycleTier.TIER_A_SEED) return false
+    return (previous.screenLayout and SESSION_PUBLIC_SCREEN_LAYOUT_MASK) ==
+        (next.screenLayout and SESSION_PUBLIC_SCREEN_LAYOUT_MASK) &&
+        previous.orientation == next.orientation &&
+        previous.screenWidthDp == next.screenWidthDp &&
+        previous.screenHeightDp == next.screenHeightDp &&
+        previous.smallestScreenWidthDp == next.smallestScreenWidthDp &&
+        previous.densityDpi == next.densityDpi &&
+        previous.uiMode == next.uiMode &&
+        previous.fontScale == next.fontScale
 }

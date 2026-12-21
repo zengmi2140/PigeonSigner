@@ -57,8 +57,8 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         val host = activity.session
         val ui = UiActions(test)
         ui.await { host.state.value.page == HostPage.CARD_PIN_MANAGE && host.state.value.cardPinManage != null }
-        ui.seek("贴卡识别")
-        ui.seek("将卡片贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。")
+        ui.seek(R.string.card_manage_tap_identify)
+        ui.seek(R.string.card_manage_read_target, ui.string(R.string.card_manage_card_placeholder))
         UiSnapshots.capture(test, "160-card-pin-management")
         if (UiSnapshots.enabled) {
             val probe = org.oms.signer.bindings.CardCredentialProbe(
@@ -96,38 +96,38 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
     val activity = if (scenario == "words") {
         val initActivity = openCardInit(test)
         val host = initActivity.session
-        ui.click("导入已有助记词")
+        ui.click(R.string.card_init_import_backup)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS && !host.state.value.busy }
-        ui.click("24 词")
+        ui.click(R.string.card_init_words_24)
         ui.await { host.state.value.cardInit?.wordCount == 24 && !host.state.value.busy }
-        ui.seek("第 24 词，未输入")
-        ui.onScreen("字母 q")
-        ui.click("12 词")
+        ui.seek(R.string.card_init_word_status, 24, ui.string(R.string.card_init_empty))
+        ui.onScreen(R.string.card_init_letter, "q")
+        ui.click(R.string.card_init_words_12)
         ui.await { host.state.value.cardInit?.wordCount == 12 && !host.state.value.busy }
-        ui.seek("第 12 词，未输入")
+        ui.seek(R.string.card_init_word_status, 12, ui.string(R.string.card_init_empty))
         repeat(12) { index ->
-            ui.click("字母 a")
-            ui.click("字母 b")
-            ui.click("选择候选 1 · 第 ${index + 1} 词 · 2 个字母")
+            ui.click(R.string.card_init_letter, "a")
+            ui.click(R.string.card_init_letter, "b")
+            ui.click(ui.candidate(1, index + 1, 2))
             ui.await { host.state.value.cardInit?.enteredWords == index + 1 && !host.state.value.busy }
         }
-        ui.click("继续")
+        ui.click(R.string.card_init_continue_action)
         ui.await { host.state.value.cardInit?.notice != null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
-        ui.seek("助记词校验未通过。请对照纸质备份检查词和顺序，点按单词即可修改。")
-        ui.click("第 12 词，已输入，点按修改")
+        ui.seek(R.string.card_init_invalid_checksum)
+        ui.click(R.string.card_init_word_status, 12, ui.string(R.string.card_init_filled))
         ui.await { host.state.value.cardInit?.editingPosition == 11 }
-        for (letter in "abou") ui.click("字母 $letter")
-        ui.click("选择候选 1 · 第 12 词 · 4 个字母")
+        for (letter in "abou") ui.click(R.string.card_init_letter, letter.toString())
+        ui.click(ui.candidate(1, 12, 4))
         ui.await { host.state.value.cardInit?.editingPosition == null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
-        ui.click("继续")
+        ui.click(R.string.card_init_continue_action)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE && !host.state.value.busy }
 
         // Reset back to SOURCE and run generated-route 24-word REENTER double-column grid + inplace edit + explicit submit.
         test.runOnMainSync { host.cardInit.returnToSource() }
         ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE && !host.state.value.busy }
-        ui.click("创建新的助记词")
+        ui.click(R.string.card_init_create_phrase)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
-        ui.click("贴卡获取随机数")
+        ui.click(R.string.card_init_tap_entropy)
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
         val entropyToken = checkNotNull(host.state.value.cardInit).tapToken
         val entropyChannel = object : org.oms.signer.bindings.CardChannel {
@@ -138,15 +138,15 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         test.runOnMainSync { host.cardInit.onChannel(entropyChannel, entropyToken) }
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
-        ui.click("显示助记词")
+        ui.click(R.string.card_init_reveal_phrase)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SHOW_WORD }
         val dict = dictionary(test)
         val shown = IntArray(24) { host.cardInit.displayedWord(it) }
-        ui.click("已全部抄写，开始核对")
+        ui.click(R.string.card_init_start_verification)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.REENTER }
-        ui.seek("第 24 词，未输入")
+        ui.seek(R.string.card_init_word_status, 24, ui.string(R.string.card_init_empty))
         typeWord(ui, dict, shown[0], 0)
-        ui.click("第 1 词，已输入，点按修改")
+        ui.click(R.string.card_init_word_status, 1, ui.string(R.string.card_init_filled))
         ui.await { host.state.value.cardInit?.editingPosition == 0 }
         typeWord(ui, dict, shown[0], 0)
         ui.await { host.state.value.cardInit?.editingPosition == null && host.state.value.cardInit?.enteredWords == 1 }
@@ -156,7 +156,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 24 }
         java.util.Arrays.fill(shown, 0)
-        ui.click("继续")
+        ui.click(R.string.card_init_continue_action)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
         initActivity
     } else {
@@ -168,12 +168,12 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
             host.publicScanResult(PublicScanResult.Psbt(payload))
         }
         ui.await { host.state.value.page == HostPage.REVIEW && !host.state.value.busy }
-        ui.seek("审核交易")
+        ui.seek(R.string.common_review_tx)
         UiSnapshots.capture(test, "160-review-at-entry")
-        val lockedSlider = ui.seek("滑动确认交易")
+        val lockedSlider = ui.seek(R.string.review_slide_to_sign)
         check(!lockedSlider.isEnabled) {
             "long review slider state: ${lockedSlider.stateDescription}; scroll hint visible: " +
-                (ui.find(test.uiAutomation.rootInActiveWindow, "向下滚动查看完整内容后确认") != null)
+                (ui.find(test.uiAutomation.rootInActiveWindow, R.string.review_scroll_full_transaction) != null)
         }
         ui.dragReviewSlider()
         check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
@@ -195,11 +195,11 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
     val host = activity.session
 
     if (scenario == "review") {
-        ui.click("返回")
+        ui.click(R.string.common_back)
         ui.await { host.state.value.page == HostPage.REVIEW && !host.state.value.busy }
-        ui.click("放弃交易")
+        ui.click(R.string.signing_abandon_confirm)
         ui.await { host.state.value.page == HostPage.WALLET && !host.state.value.busy }
-        ui.click("返回")
+        ui.click(R.string.common_back)
     } else test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
     val summary = "PASS: focused 160 $scenario UI"

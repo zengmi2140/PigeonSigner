@@ -575,7 +575,7 @@ internal fun SessionExitSheet(
         Sub(copy.sheetBody, center = true)
         detailMessage?.let { HintCard(it, kind = HintKind.WARNING) }
         DangerPrimary(copy.confirmLabel, onClick = onConfirm)
-        Quiet(stringResource(R.string.account_wallet_temporary_use), onClick = onDismiss)
+        Quiet(stringResource(R.string.common_keep_using), onClick = onDismiss)
     }
 }
 

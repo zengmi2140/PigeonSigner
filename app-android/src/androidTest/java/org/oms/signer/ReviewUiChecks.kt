@@ -38,7 +38,7 @@ fun checkReviewUi(test: Instrumentation) {
                 }
                 ui.seek(activity.getString(R.string.common_review_tx))
                 if (review.feeVerified) {
-                    ui.seek("${review.feeSatFormatted} sats · ${review.feeRate} sat/vB")
+                    ui.seek(R.string.review_fee_summary, review.feeSatFormatted, review.feeRate)
                 } else {
                     ui.seek(activity.getString(R.string.review_total_payments_excluding_fee))
                     ui.seek(activity.getString(R.string.review_fee_unverified_title))

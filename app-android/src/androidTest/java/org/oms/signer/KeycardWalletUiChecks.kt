@@ -32,17 +32,17 @@ internal fun keycardWalletSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
-    ui.click("创建或导入钱包")
+    ui.click(R.string.card_manage_create_or_import)
     ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE && !host.state.value.busy }
-    ui.seek("选择密钥来源")
+    ui.seek(R.string.card_init_choose_source)
     ui.await {
-        ui.find(test.uiAutomation.rootInActiveWindow, "创建新的助记词") != null &&
-            ui.find(test.uiAutomation.rootInActiveWindow, "导入已有助记词") != null
+        ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_create_phrase) != null &&
+            ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_import_backup) != null
     }
     UiSnapshots.capture(test, "keycard-wallet-source")
 
     // Choose backup import -> direct 12 words -> no passphrase -> fingerprint -> PIN -> tap write -> result.
-    ui.click("导入已有助记词")
+    ui.click(R.string.card_init_import_backup)
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS &&
         host.state.value.cardInit?.wordCount == 12 }
     val words = dictionary(test)
@@ -53,21 +53,21 @@ internal fun keycardWalletSession(test: Instrumentation) {
         typeWord(ui, words, vector[position], position)
     }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
-    ui.click("继续")
+    ui.click(R.string.card_init_continue_action)
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用密码短语")
+    ui.click(R.string.card_init_no_passphrase)
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.FINGERPRINT }
-    ui.seek("核对钱包指纹")
+    ui.seek(R.string.card_init_verify_fingerprint)
     UiSnapshots.capture(test, "keycard-wallet-fingerprint")
-    ui.click("指纹一致，继续")
+    ui.click(R.string.card_init_matches)
     ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
-    ui.seek("输入这张卡片的 6 位 PIN。")
-    for (digit in intArrayOf(2, 4, 6, 8, 1, 0)) ui.click("数字键 $digit")
+    ui.seek(R.string.card_init_keycard_pin)
+    for (digit in intArrayOf(2, 4, 6, 8, 1, 0)) ui.click(R.string.card_access_digit, digit)
     UiSnapshots.capture(test, "keycard-wallet-pin")
-    ui.click("继续")
+    ui.click(R.string.card_init_continue_action)
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
         host.state.value.cardInit?.waitingForTap == true }
-    ui.seek("贴卡写入")
+    ui.seek(R.string.card_init_tap_write)
     UiSnapshots.capture(test, "keycard-wallet-write")
 
     // The scripted card is not the identified identity: refused after SELECT, no PIN or seed.
@@ -75,20 +75,20 @@ internal fun keycardWalletSession(test: Instrumentation) {
     test.runOnMainSync { platform.discover?.invoke(ResetTestTag(refused)) }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
         host.state.value.cardInit?.waitingForTap == false && host.state.value.cardInit?.notice != null }
-    ui.seek("卡片身份核验失败，没有写入种子，通道已关闭。")
+    ui.seek(R.string.card_init_identity_failed)
     check(refused.closed && refused.instructions == java.util.Arrays.asList(0xa4))
     check(host.state.value.cardInit?.notice?.problem == CardInitProblem.IDENTITY_FAILED)
     UiSnapshots.capture(test, "keycard-wallet-refused")
 
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.VERIFY, model = CardModel.KEYCARD4, setupComplete = true, waitingForTap = true)), "keycard-wallet-verify") {
-        ui.seek("核对写入结果")
-        ui.seek("写入中途连接中断。请留好纸质备份，贴回同一张卡只读确认状态（不会重复写入）。")
+        ui.seek(R.string.card_init_verify_write)
+        ui.seek(R.string.card_init_connection_lost)
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.STOPPED, model = CardModel.KEYCARD4, setupComplete = true,
         notice = CardInitNotice(CardInitProblem.WALLET_NOT_WRITTEN), outcome = CardInitOutcome.SEED_NOT_SENT)), "keycard-wallet-stopped") {
-        ui.seek("只读核对显示卡片仍没有钱包。本次没有重发助记词；如需继续，请重新开始流程。")
+        ui.seek(R.string.card_init_wallet_not_written)
     }
     finishKeycardSuite(test, activity, KEYCARD_WALLET_STATUS, "keycardwallet",
         "PASS: manage no-wallet route, Keycard wallet source, backup entry, fingerprint, 6-digit PIN, write page and identity-mismatch refusal; no physical NFC")

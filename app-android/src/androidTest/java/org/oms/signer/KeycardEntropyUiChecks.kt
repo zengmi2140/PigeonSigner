@@ -23,32 +23,32 @@ internal fun keycardEntropySession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
-    ui.click("创建或导入钱包")
+    ui.click(R.string.card_manage_create_or_import)
     ui.await { host.state.value.page == HostPage.CARD_INIT }
     val entropy = CardInitView(stage = CardInitStage.CARD_ENTROPY, model = CardModel.KEYCARD4,
         source = CardInitSource.GENERATE, setupComplete = true)
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT, cardInit = entropy),
         "keycard-entropy") {
-        ui.seek("采集卡片随机数")
-        ui.seek("贴卡获取随机数")
-        ui.seek("手机系统")
-        ui.seek("卡片芯片")
-        ui.seek("共同混合生成")
-        ui.seek("24 个助记词")
+        ui.seek(R.string.card_init_collect_entropy)
+        ui.seek(R.string.card_init_tap_entropy)
+        ui.seek(R.string.card_init_phone)
+        ui.seek(R.string.card_init_chip)
+        ui.seek(R.string.card_init_combined)
+        ui.seek(R.string.card_init_word_count)
     }
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = entropy.copy(notice = CardInitNotice(CardInitProblem.CHANNEL_LOST))), "keycard-entropy-failed") {
-        ui.seek("重新贴卡获取")
-        ui.seek("卡片连接中断。请重新贴同一张卡继续；会先核对卡片身份信息。")
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用手机随机数生成") == null) {
+        ui.seek(R.string.card_init_retry_entropy)
+        ui.seek(R.string.card_init_retry_keycard)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_phone_only) == null) {
             "the Keycard entropy page must not offer a phone-only fallback"
         }
     }
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = CardInitView(stage = CardInitStage.COPY_GUIDE, model = CardModel.KEYCARD4,
             source = CardInitSource.GENERATE, setupComplete = true, wordCount = 24)), "keycard-copy-guide") {
-        ui.seek("准备纸笔抄写助记词")
-        ui.seek("已由手机与卡片芯片共同生成 24 词助记词。")
+        ui.seek(R.string.card_init_prepare_paper)
+        ui.seek(R.string.card_init_joint_phrase_ready)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null) {
             "mixed generation is fixed at 24 words"
         }

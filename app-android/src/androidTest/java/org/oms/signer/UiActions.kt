@@ -5,11 +5,44 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.MotionEvent
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
+import org.oms.signer.i18n.AppLanguages
 
 /** UI synchronization shared by independent review and signing acceptance. */
 private val reviewSlider get() = org.oms.signer.i18n.CardText.get(R.string.review_slide_to_sign)
 
 class UiActions(private val test: Instrumentation) {
+    fun string(@StringRes id: Int, vararg args: Any): String {
+        val context = AppLanguages.wrap(test.targetContext)
+        return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
+    }
+
+    fun quantity(@PluralsRes id: Int, count: Int, vararg args: Any): String =
+        AppLanguages.wrap(test.targetContext).resources.getQuantityString(id, count, *args)
+
+    fun find(node: AccessibilityNodeInfo?, @StringRes id: Int, vararg args: Any) = find(node, string(id, *args))
+    fun clickTag(tag: String, @StringRes id: Int) = clickTag(tag, string(id))
+    fun centeredTitle(@StringRes id: Int) = centeredTitle(string(id))
+    fun onScreen(@StringRes id: Int, vararg args: Any) = onScreen(string(id, *args))
+    fun scrollToBottom(@StringRes id: Int) = scrollToBottom(string(id))
+    fun seek(@StringRes id: Int, vararg args: Any) = seek(string(id, *args))
+    fun hasEnabledAction(@StringRes id: Int, vararg args: Any) = hasEnabledAction(string(id, *args))
+    fun click(@StringRes id: Int, vararg args: Any) = click(string(id, *args))
+
+    fun candidate(ordinal: Int, position: Int, letters: Int) =
+        quantity(R.plurals.card_init_candidate, letters, ordinal, position, letters)
+
+    fun cardProgress(step: Int, @StringRes title: Int, @StringRes second: Int, @StringRes third: Int): String {
+        val separator = string(R.string.common_list_separator)
+        val steps = string(R.string.common_identify) + separator + string(second) + separator + string(third)
+        return string(R.string.card_access_steps, string(title), step, 3, steps)
+    }
+
+    fun initProgress(step: Int) = cardProgress(
+        step, R.string.card_access_setup_progress, R.string.card_access_prepare, R.string.card_access_write,
+    )
+
     private fun root(): AccessibilityNodeInfo? {
         test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -67,7 +100,7 @@ class UiActions(private val test: Instrumentation) {
         val window=android.graphics.Rect()
         checkNotNull(root()).getBoundsInScreen(window)
         check(kotlin.math.abs(bounds.centerX()-window.centerX())<=3){"page title is not centered: $text"}
-        val back=onScreen(org.oms.signer.i18n.AppLanguages.wrap(test.targetContext).getString(R.string.common_back))
+        val back=onScreen(R.string.common_back)
         check(!android.graphics.Rect.intersects(bounds,back)){"page title overlaps the back button: $text"}
     }
     fun scroll(node:AccessibilityNodeInfo?,action:Int):Boolean {
@@ -146,7 +179,7 @@ class UiActions(private val test: Instrumentation) {
 
     fun acknowledgeStartup() {
         test.waitForIdleSync()
-        val context = org.oms.signer.i18n.AppLanguages.wrap(test.targetContext)
+        val context = AppLanguages.wrap(test.targetContext)
         val title = context.getString(R.string.help_startup_title)
         val action = context.getString(R.string.help_startup_acknowledge)
         if (find(root(), title) == null) return
@@ -158,6 +191,8 @@ class UiActions(private val test: Instrumentation) {
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()
         find(root(),text)?.let{return it}
+        val acknowledge = string(R.string.help_startup_acknowledge)
+        val notice = string(R.string.help_startup_title)
         var backwards=0
         while(backwards++<35 && scroll(root(),AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
             SystemClock.sleep(250)
@@ -167,8 +202,8 @@ class UiActions(private val test: Instrumentation) {
         while(SystemClock.elapsedRealtime()<deadline) {
             val currentRoot=root()
             find(currentRoot,text)?.let{return it}
-            if (text != "开始使用" && text != "用前须知") {
-                clickableMatch(currentRoot, "开始使用")
+            if (text != acknowledge && text != notice) {
+                clickableMatch(currentRoot, acknowledge)
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
             scroll(currentRoot,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)

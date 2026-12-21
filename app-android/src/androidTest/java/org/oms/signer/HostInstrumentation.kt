@@ -13,11 +13,16 @@ import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.HostPage
+import org.oms.signer.session.isTemporaryWalletExit
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+
+private const val HOST_READY = "host-termination-ready.txt"
 
 open class HostInstrumentation : Instrumentation() {
     private var mode = "navigation"
@@ -100,20 +105,24 @@ open class HostInstrumentation : Instrumentation() {
             activity = rotate(rotated, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
             val current = activity
             if (mode == "exit" || mode == "background") {
-                sendStatus(1, Bundle().apply {
-                    putString("ready", mode)
-                    putInt("pid", android.os.Process.myPid())
-                })
+                // The public entry survives backgrounding. Only a temporary wallet owns a session to end.
+                clearSessionStatus(this, HOST_READY)
+                val profile = deriveCardProfileFromWords(this, null, AppNetwork.SIGNET)
+                launchSessionFromHome(current, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
+                val status = awaitSessionStatus(this, HOST_READY, 30_000)
+                check(status == "ready") { status }
+                val ui = UiActions(this)
+                ui.seek(R.string.card_access_exit_wallet_title)
                 if (mode == "exit") {
-                    runOnMainSync { current.session.requestEnd() }
-                    click("退出")
+                    ui.click(R.string.card_access_exit_clear)
                 } else {
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME), true)
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HOME), true)
                 }
-                // The real controller must terminate this process, including instrumentation.
-                SystemClock.sleep(40000)
-                error("session process survived termination deadline")
+                await { !testSessionProcessRunning(targetContext) }
+                finished.set(true)
+                finish(Activity.RESULT_OK, result)
+                return
             }
             runOnMainSync { current.session.backFromCardActions() }
             await { current.session.state.value.page == HostPage.HOME }
@@ -129,6 +138,23 @@ open class HostInstrumentation : Instrumentation() {
             finish(Activity.RESULT_CANCELED, result)
         }
     }
+    // The entry process owns UiAutomation. This instance reports the actual session PID.
+    internal fun prepareHostTermination() {
+        runInSession(this, HOST_READY) {
+            val activity = openCardProfileWallet(this)
+            // Backgrounding ends the temporary wallet while its exit sheet is open.
+            runOnMainSync {
+                activity.session.requestEnd()
+                check(activity.session.state.value.isTemporaryWalletExit)
+            }
+            sendStatus(1, Bundle().apply {
+                putString("ready", mode)
+                putInt("pid", android.os.Process.myPid())
+            })
+            writeSessionStatus(this, HOST_READY, "ready")
+        }
+    }
+
     private fun rotate(activity: MainActivity, orientation: Int): MainActivity {
         try {
             uiAutomation.setRotation(if(orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
@@ -142,63 +168,6 @@ open class HostInstrumentation : Instrumentation() {
     }
     private fun containsText(value: CharSequence?, text: String): Boolean =
         value != null && java.util.regex.Pattern.compile(text, java.util.regex.Pattern.LITERAL).matcher(value).find()
-    private fun freshRoot(): AccessibilityNodeInfo? {
-        // Re-applying the same test-service configuration clears UiAutomation's node cache.
-        uiAutomation.serviceInfo = uiAutomation.serviceInfo
-        return uiAutomation.rootInActiveWindow
-    }
-    private fun hasText(text: String): Boolean = findText(freshRoot(), text) != null
-    private fun findText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (containsText(node.text, text) || containsText(node.contentDescription, text)) return node
-        for (index in 0 until node.childCount) {
-            val found = findText(node.getChild(index), text)
-            if (found != null) return found
-        }
-        return null
-    }
-    private fun click(text: String) {
-        for (attempt in 0 until 8) {
-            if (hasText(text)) break
-            val root = uiAutomation.rootInActiveWindow
-            if (root?.packageName?.toString() == targetContext.packageName) scroll(root, if (attempt < 4) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-            SystemClock.sleep(150)
-        }
-        await { hasText(text) }
-        // Compose may still be recomposing the enabled state of the target, so retry bounded.
-        val deadline = SystemClock.elapsedRealtime() + 5000
-        while (SystemClock.elapsedRealtime() < deadline) {
-            var node = findText(freshRoot(), text)
-            while (node != null) {
-                if (node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    return
-                }
-                node = node.parent
-            }
-            SystemClock.sleep(100)
-        }
-        error("no enabled action: $text; node=${describeNode(findText(freshRoot(), text))}")
-    }
-    private fun describeNode(node: AccessibilityNodeInfo?): String {
-        if (node == null) return "none"
-        val chain = StringBuilder("text=${node.text} desc=${node.contentDescription} clickable=${node.isClickable} enabled=${node.isEnabled} actions=${node.actionList}")
-        var parent = node.parent
-        var depth = 0
-        while (parent != null && depth < 4) {
-            chain.append(" ^ [${parent.className}] clickable=${parent.isClickable} enabled=${parent.isEnabled}")
-            parent = parent.parent
-            depth++
-        }
-        return chain.toString()
-    }
-    private fun scroll(node: AccessibilityNodeInfo, action: Int): Boolean {
-        if (node.isScrollable && node.performAction(action)) return true
-        for (index in 0 until node.childCount) {
-            val child = node.getChild(index) ?: continue
-            if (scroll(child, action)) return true
-        }
-        return false
-    }
     private fun describePermission(node: AccessibilityNodeInfo): String {
         val out = StringBuilder()
         out.append(node.viewIdResourceName).append(" | ").append(node.text).append("\n")
