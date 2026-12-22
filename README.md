@@ -9,7 +9,7 @@
 Review transactions on the phone’s screen, tap your card to sign, and exchange transactions with your watch-only wallet using QR codes.
 
 > [!WARNING]
-> **Internal testing only. Do not use real funds.** Testing is limited to the project owner and designated testers using unfunded wallets. End-to-end testing with phone cameras and physical cards is still pending. The project has not completed an independent security audit. No public APK is available.
+> **Internal testing only. Do not use real funds.** Testing is limited to the project owner and designated testers using unfunded wallets. End-to-end testing with phone cameras and physical cards is still pending. The project has not had an independent security audit, and most of its code was written by AI. No public APK is available.
 
 ## Why Pigeon Signer?
 
@@ -93,7 +93,7 @@ See the [testing guide](docs/development/测试与验收.md) for additional chec
 
 - Complete camera-to-card signing tests, including multisig, and check QR exchange with Sparrow, BlueWallet, and Nunchuk.
 - Test more Android devices and card versions, including recovery after an interrupted NFC session.
-- Prepare for independent security review.
+- Invite external security review after the source is public.
 
 Follow [project status](docs/06-当前状态与待办.md) for results and outstanding work.
 
