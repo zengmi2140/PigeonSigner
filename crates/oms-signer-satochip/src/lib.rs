@@ -26,8 +26,8 @@ pub use initialization::{
     InitializationSession, InitializationTermination, inspect_initialization_card_with_identity,
 };
 pub use pin_change::{
-    PinCardStatus, PinChangeAttemptError, PinChangeError, change_pin_first_use_v012,
-    change_pin_locked, check_pin_status, probe_pin_status_open, verify_pin_once,
+    PinCardStatus, PinChangeAttemptError, PinChangeError, change_pin_locked, check_pin_status,
+    probe_pin_status_open, verify_pin_once,
 };
 pub use profile::{CardProfile, identify};
 pub use secret::{CardRandom, SecretPin};

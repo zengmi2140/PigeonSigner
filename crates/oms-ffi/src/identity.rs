@@ -1,16 +1,15 @@
 //! Session-only card identity and tap authorization handles.
 
 use crate::backend::CardAuthorization;
-use crate::card_family::{CardIdentity, authorize_first_use, authorize_locked};
+use crate::card_family::{CardIdentity, authorize_locked};
 use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardModel, PendingCardPin, SessionError};
 use oms_signer_api::CardChannel as _;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-/// The Authentikey bound on this session's first-use tap. Platform code cannot
-/// construct it from bytes; it only comes from `CardTapAuthorization::first_use_for_model`
-/// and lives for the current session.
+/// The card identity this session verified before sending a PIN. Platform code
+/// cannot construct it from bytes, and it lives for the current session.
 #[derive(uniffi::Object)]
 pub struct CardSessionIdentity {
     identity: CardIdentity,
@@ -73,26 +72,6 @@ impl CardSessionIdentity {
 
 #[uniffi::export]
 impl CardTapAuthorization {
-    /// Session first use: one tap, one PIN. The Authentikey read after the PIN
-    /// must have signed this channel's handshake and is then locked for the
-    /// session. This cannot detect a relay that is present on the first tap.
-    #[uniffi::constructor]
-    pub fn first_use_for_model(
-        channel: Arc<CardChannelAdapter>,
-        pin: Arc<PendingCardPin>,
-        model: CardModel,
-    ) -> Result<Arc<Self>, SessionError> {
-        let pin = match pin.take() {
-            Ok(pin) => pin,
-            Err(error) => {
-                channel.close();
-                return Err(error);
-            }
-        };
-        let (authorization, identity) = authorize_first_use(model, channel, &pin)?;
-        Ok(Self::verified(authorization, identity, pin))
-    }
-
     /// The session identity this tap is bound to, for later taps in the same session.
     pub fn identity(&self) -> Arc<CardSessionIdentity> {
         Arc::new(CardSessionIdentity {

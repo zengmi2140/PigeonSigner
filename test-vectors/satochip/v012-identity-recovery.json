@@ -1,0 +1,82 @@
+{
+  "schema": "oms-satochip-v012-identity-recovery-v1",
+  "source": {
+    "generator": "test-vectors/satochip/generate-v012-identity-recovery.py using OpenSSL 3.6.3 9 Jun 2026 (Library: OpenSSL 3.6.3 9 Jun 2026) and CPython secp256k1 arithmetic",
+    "first_handshake": "crypto-vectors.json handshake.response_payload",
+    "scope": "Synthetic INIT_SECURE_CHANNEL responses for one connection. Not simulator or physical-card output."
+  },
+  "authentikey_public_key_compressed": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+  "other_authentikey_public_key_compressed": "0277c24fd4f64d322792cb1d485c469b01cdf3227ed3cca9ee9c94f451a28a5393",
+  "handshakes": {
+    "first": {
+      "response_payload": "0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50047304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf0221008b3950e86065ef35e553540f563ef4751a239e887b51517f0c032501e9b536ba00473045022100815db1b771f55d200efaf9675dac3f7457c942ccedccf7c7f88023bd3fd5e1b902201d3fd5adcccd40cd4a9ddc5a70d8dc862285dafbeb7128f0f95db2a5cc8db552",
+      "candidates": [
+        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "0387d1c972afcc36cdf819644d546627c8de9560d46f7d3c5018fba51c7c260bc5"
+      ]
+    },
+    "second_low_s": {
+      "response_payload": "0020959e3fda296aeb3285141af46ac9e9c170920b76560ffe85f4a37da234bd0c760046304402200a635d496e2d466e0830174998e730e4ea45069af82cbe2f151f2e41235ee46e022070885cb12a95693bef08f0ffd1d5d1878ee4fbddb7fb5102d8483034694d6d5800473045022100b7e2b4d2ada89568ead7e9ed52f8db8390c95b2697d30e1616e8242edb1073b202203282fd1ef2dd473afc1dbf3a79ad415b98c21f880acb324300a7534951c1dc5e",
+      "candidates": [
+        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "032c878900601ad27f4e4dceac6c51262a2588fca69e4b357821b85d4588c1f9f8"
+      ]
+    },
+    "second_high_s": {
+      "response_payload": "0020959e3fda296aeb3285141af46ac9e9c170920b76560ffe85f4a37da234bd0c760046304402200a635d496e2d466e0830174998e730e4ea45069af82cbe2f151f2e41235ee46e022070885cb12a95693bef08f0ffd1d5d1878ee4fbddb7fb5102d8483034694d6d5800483046022100b7e2b4d2ada89568ead7e9ed52f8db8390c95b2697d30e1616e8242edb1073b2022100cd7d02e10d22b8c503e240c58652bea321ecbd5ea47d6df8bf2b0b437e7464e3",
+      "candidates": [
+        "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "032c878900601ad27f4e4dceac6c51262a2588fca69e4b357821b85d4588c1f9f8"
+      ]
+    },
+    "other_card": {
+      "response_payload": "00203407033b7ec2c7cc4453db43a8cf291961395edd6ffd31724ab3c6cb1139c7e200473045022100cc596b7e589fba9c82176472c3215114abd5ca157afbb2aa58225107cbc4c24002206bb0ba89a3632fa0f44450d4af2958d71c6cb81cb3b5b50cd59f47f2bcfe676000463044022015ba44f6929e61a110591c40fb511ef80e61efa1b620622e46b948ddc56f97a80220427d28db21f8b09f06c254603cee2144f721e1c1f689dbfae68ed9f26e1d40ff",
+      "candidates": [
+        "0200c94e3afd4c817be931d2bd7493e49c1da7ff0d49f4e9d47f59008120ea6700",
+        "0277c24fd4f64d322792cb1d485c469b01cdf3227ed3cca9ee9c94f451a28a5393"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "unique_low_s",
+      "responses": [
+        "first",
+        "second_low_s"
+      ],
+      "recovered": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    },
+    {
+      "name": "unique_high_s",
+      "responses": [
+        "first",
+        "second_high_s"
+      ],
+      "recovered": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    },
+    {
+      "name": "replayed_handshake_is_ambiguous",
+      "responses": [
+        "first",
+        "first"
+      ],
+      "recovered": null
+    },
+    {
+      "name": "same_signature_with_flipped_s_is_ambiguous",
+      "responses": [
+        "second_low_s",
+        "second_high_s"
+      ],
+      "recovered": null
+    },
+    {
+      "name": "card_changed_between_handshakes",
+      "responses": [
+        "first",
+        "other_card"
+      ],
+      "recovered": null
+    }
+  ]
+}

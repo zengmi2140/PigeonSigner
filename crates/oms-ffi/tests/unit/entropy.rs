@@ -320,9 +320,8 @@ fn ffi_selected_version_mismatch_is_rejected_before_handshake_or_pin() {
         )
     };
     let (tap, commands, closed) = channel();
-    let pin = PendingCardPin::new_for_model(b"1234".to_vec(), CardModel::SatochipV0_12).unwrap();
     assert!(matches!(
-        CardTapAuthorization::first_use_for_model(tap, pin, CardModel::SatochipV0_12),
+        SatochipIdentityProbe::probe_against_registry(tap, Some(CardModel::SatochipV0_12), vec![]),
         Err(SessionError::CardVersionMismatch)
     ));
     assert_eq!(commands.load(Ordering::SeqCst), 1);

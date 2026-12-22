@@ -569,13 +569,9 @@ class SessionController(
     fun returnToAddressList() = returnToAddressListImpl()
     fun showAccountSettings() = showAccountSettingsImpl()
     fun keepAccount() = keepAccountImpl()
-    fun showCardAccountSelection() = showCardAccountSelectionImpl()
     fun applyAccountSelection(account: UInt, type: AccountType) = applyAccountSelectionImpl(account, type)
     fun reselectCardAccount() = reselectCardAccountImpl()
     fun leaveAccountSelection() = leaveAccountSelectionImpl()
-
-    /** Starts a card session; its first tap will lock the card identity for this session. */
-    fun showCardFirstTap() = showCardFirstTapImpl()
 
     /**
      * Cross-family signing entry: no pre-tap family selection. One zero-PIN tap identifies
@@ -649,8 +645,6 @@ class SessionController(
     fun confirmCardIdentity() = confirmProbe(acceptUnknownRisk = false)
 
     fun acceptUnknownCardRisk() = confirmProbe(acceptUnknownRisk = true)
-
-    fun acceptUnregisteredSatochip012Fallback() = acceptUnregisteredSatochip012FallbackImpl()
 
     /** The first-use and locked-identity paths share the PIN buffer, then use separate FFI calls. */
     fun submitCardPin(bytes: ByteArray): Boolean = submitCardPinImpl(bytes)

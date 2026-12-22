@@ -117,8 +117,8 @@ pub enum InitializationIdentityProbe {
     Matched { authentikey: [u8; 33] },
     /// 0.16 recovered a handshake Authentikey that is not yet in the registry.
     UnregisteredV0_16 { authentikey: [u8; 33] },
-    /// 0.12 did not match any registered key and cannot expose its key before PIN.
-    UnregisteredV0_12,
+    /// 0.12 key recovered from two handshakes that is not yet in the registry.
+    UnregisteredV0_12 { authentikey: [u8; 33] },
 }
 
 /// One read-only initialization inspect plus zero-PIN handshake identity probe.
@@ -160,8 +160,8 @@ pub fn inspect_initialization_card_with_identity(
             crate::SatochipProbeOutcome::UnregisteredV0_16 { authentikey } => {
                 InitializationIdentityProbe::UnregisteredV0_16 { authentikey }
             }
-            crate::SatochipProbeOutcome::UnregisteredV0_12 => {
-                InitializationIdentityProbe::UnregisteredV0_12
+            crate::SatochipProbeOutcome::UnregisteredV0_12 { authentikey } => {
+                InitializationIdentityProbe::UnregisteredV0_12 { authentikey }
             }
         };
         Ok((status.profile, state, identity_probe))
@@ -232,14 +232,11 @@ impl InitializationSession {
     /// Creates an initialization session that optionally binds the card's
     /// expected authentikey before any PIN is sent.
     ///
-    /// Protocol constraint by profile for unseeded (`NeedsSeed`) cards:
-    /// - **Satochip 0.16**: supports reading the authentikey unauthenticated
-    ///   before PIN verification; callers with a pre-identified card should
-    ///   pass `Some(authentikey)` so `connect()` rejects a swapped card before
-    ///   sending `INS_VERIFY_PIN`.
-    /// - **Satochip 0.12**: firmware requires `INS_VERIFY_PIN` before the
-    ///   authentikey can be read, so an unrecorded card on its first tap passes
-    ///   `None` here and verifies the identity explicitly after the first tap.
+    /// `inspect_initialization_card_with_identity` identifies both profiles
+    /// without a PIN. Callers with an identified card should pass
+    /// `Some(authentikey)` so `connect()` rejects a swapped card before sending
+    /// `INS_VERIFY_PIN`. `None` sends the PIN first and verifies the identity
+    /// explicitly after the first tap.
     pub fn new_for_profile_with_expected_identity(
         seed: Box<Zeroizing<[u8; 64]>>,
         pin: SecretPin,

@@ -467,9 +467,10 @@ pub fn inspect_satochip_init_with_identity(
                 Some(SatochipIdentityStatus::UnregisteredV0_16),
                 Some(authentikey.to_vec()),
             ),
-            InitializationIdentityProbe::UnregisteredV0_12 => {
-                (Some(SatochipIdentityStatus::UnregisteredV0_12), None)
-            }
+            InitializationIdentityProbe::UnregisteredV0_12 { authentikey } => (
+                Some(SatochipIdentityStatus::UnregisteredV0_12),
+                Some(authentikey.to_vec()),
+            ),
         };
         Ok(SatochipInitInspection {
             model: model_from_profile(profile),

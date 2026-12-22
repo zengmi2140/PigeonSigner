@@ -201,36 +201,6 @@ internal fun CardPinManageScreen(
             }
         }
 
-        CardPinManageStage.FIRST_USE_RISK -> {
-            Page(
-                spacing = 12.dp,
-                foot = {
-                    Primary(CardText.get(R.string.card_manage_continue_change), enabled = enabled) {
-                        flow.confirmFirstUseRisk(true)
-                    }
-                    Quiet(CardText.get(R.string.card_manage_cancel), enabled = !state.busy) {
-                        flow.confirmFirstUseRisk(false)
-                    }
-                },
-            ) {
-                Title(CardText.get(R.string.card_manage_first_use), center = true)
-                Sub(CardText.get(R.string.card_manage_not_saved), center = true)
-                CardIdentityStatusCard(
-                    name = "Satochip 0.12",
-                    subtitle = CardText.get(R.string.card_manage_unsaved),
-                    rows = listOf(
-                        Triple(CardText.get(R.string.card_manage_certificate), CardText.get(R.string.card_manage_no_factory_chain), null),
-                        Triple(CardText.get(R.string.card_manage_identity_read), CardText.get(R.string.card_manage_verify_pin_first), HintKind.WARNING),
-                    ),
-                )
-                Disclosure(
-                    CardText.get(R.string.card_manage_why_pin),
-                    listOf(CardText.get(R.string.card_manage_legacy_pin_warning)),
-                )
-                view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
-            }
-        }
-
         CardPinManageStage.CARD_OVERVIEW -> {
             val currentProbe = probe ?: return
             val label = view.matchedCardLabel

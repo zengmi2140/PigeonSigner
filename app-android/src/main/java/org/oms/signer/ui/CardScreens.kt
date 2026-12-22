@@ -354,10 +354,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     val verifyOnly = state.cardSession.verifyOnly
     val registered = if (keycard) keycardStatus == KeycardIdentityStatus.REGISTERED else satochipStatus == SatochipIdentityStatus.REGISTERED
     val canConfirm = !verifyOnly && registered
-    val satochip012Unregistered = !keycard && !verifyOnly &&
-        satochipStatus == SatochipIdentityStatus.UNREGISTERED_V0_12
-    val unregisteredWalletCard = !verifyOnly &&
-        (state.cardSession.canAcceptRisk || satochip012Unregistered)
+    val unregisteredWalletCard = !verifyOnly && state.cardSession.canAcceptRisk
     val wizard = !verifyOnly
     Page(centerBody = state.cardSession.waitingForTap, head = if (wizard && !state.savedProfile) ({ CardTapStepProgress(1) }) else null, foot = {
         if (verifyOnly && !state.cardSession.waitingForTap) {
@@ -371,11 +368,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 Primary(CardText.get(R.string.card_access_confirm_continue), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                     onClick = session::acceptUnknownCardRisk)
             }
-            if (satochip012Unregistered) {
-                Primary(CardText.get(R.string.card_access_continue_pin), enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
-                    onClick = session::acceptUnregisteredSatochip012Fallback)
-            }
-            Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk || satochip012Unregistered)) CardText.get(R.string.common_cancel) else CardText.get(R.string.common_back),
+            Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk)) CardText.get(R.string.common_cancel) else CardText.get(R.string.common_back),
                 onClick = session::cancelCardIdentityFlow)
         }
     }) {
@@ -435,25 +428,21 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         keycard -> CardText.get(R.string.card_access_unknown_issuer)
                         else -> CardText.get(R.string.card_access_no_chain)
                     }
-                    val tone = if (satochip012Unregistered) HintKind.DANGER else HintKind.WARNING
                     val riskText = when {
-                        satochip012Unregistered ->
-                            CardText.get(R.string.card_access_pin_first)
                         keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE ->
                             CardText.get(R.string.card_access_test_warning)
                         keycard -> CardText.get(R.string.card_access_factory_warning)
                         else -> CardText.get(R.string.card_access_chain_warning, modelLabel)
                     }
-                    HintCard(riskText, kind = tone)
+                    HintCard(riskText, kind = HintKind.WARNING)
                     val techDetails = buildList {
                         add(CardText.get(R.string.card_access_model, org.oms.signer.session.cardProtocolLabel(model) ?: modelLabel))
                         add(CardText.get(R.string.card_access_certificate, certificate))
                         add(CardText.get(R.string.card_access_not_saved))
                         state.cardSession.verifiedKey?.let { key ->
                             add(CardText.get(R.string.card_access_identity_value, key.chunked(22).joinToString("\n")))
-                        } ?: if (satochip012Unregistered) {
-                            add(CardText.get(R.string.card_access_identity_pin))
-                        } else Unit
+                        }
+                        if (model == CardModel.SATOCHIP_V0_12) addAll(cardTrustDisclosure(model))
                     }
                     Disclosure(CardText.get(R.string.card_access_view_identity), techDetails)
                 } else if (canConfirm) {
@@ -533,8 +522,8 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     firstUse: Boolean,
 ) {
     val model = session.selectedCardModel
-    LaunchedEffect(model, state.cardSession.pinAllowed, state.cardSession.satochipFirstUseFallback) {
-        if (firstUse && state.cardSession.pinAllowed && !state.cardSession.satochipFirstUseFallback) {
+    LaunchedEffect(model, state.cardSession.pinAllowed) {
+        if (firstUse && state.cardSession.pinAllowed) {
             while (true) {
                 session.checkCardProbeConfirmation()
                 delay(1000)
@@ -612,14 +601,6 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
                 Context()
                 if (canReselectCardAccount(state, model, firstUse))
                     Quiet(CardText.get(R.string.card_access_reselect), enabled = !state.busy, onClick = session::reselectCardAccount)
-                if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) {
-                    HintCard(
-                        CardText.get(R.string.card_access_private_pin),
-                        details = cardTrustDisclosure(model),
-                        kind = HintKind.DANGER,
-                        detailsLabel = CardText.get(R.string.card_access_why_pin),
-                    )
-                }
             },
             waiting = {
                 TapWaiting(

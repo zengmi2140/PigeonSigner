@@ -1033,14 +1033,13 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             while (exits == 0) delay(1)
         }
         check(backupCleared && displayedWords.all { it == 0.toByte() }) { "initialization words survived teardown: $route" }
-        val channel = FakeChannel()
         try {
             val failure = runCatching {
-                org.oms.signer.bindings.CardTapAuthorization.firstUseForModel(
-                    org.oms.signer.bindings.CardChannelAdapter(channel), pin, CardModel.SATOCHIP_V0_12,
+                org.oms.signer.bindings.CardSetupSession.newForModel(
+                    pin, null, org.oms.signer.bindings.CardInitPinKind.EXISTING, CardModel.SATOCHIP_V0_12,
                 ).close()
             }.exceptionOrNull()
-            check(failure is org.oms.signer.bindings.SessionException.InvalidState && channel.closes > 0) {
+            check(failure is org.oms.signer.bindings.CardInitException.InvalidPin) {
                 "initialization PIN remained consumable after teardown: $route"
             }
         } finally { pin.close() }

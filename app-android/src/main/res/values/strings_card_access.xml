@@ -42,7 +42,7 @@
     <string name="card_access_first_012">This Satochip 0.12 has not been saved on this phone. Confirm that you own this wallet card or prepared it yourself.</string>
     <string name="card_access_expected_mismatch">Card identity does not match the saved or expected record. No PIN was sent.</string>
     <string name="card_access_satochip_keys">An initialized Satochip holds the private keys. The phone parses and reviews transactions before asking the card to sign.</string>
-    <string name="card_access_trust_012">Card responses have no MAC. This protocol provides no assurance of mutual authentication or response integrity. The app does not check factory hardware certificates. Card identity is unauthenticated at the first tap of each session. The session then accepts only that card. The phone independently verifies every signature.</string>
+    <string name="card_access_trust_012">Card responses have no MAC. This protocol provides no assurance of mutual authentication or response integrity. The first tap sends no PIN and derives the card’s identity key from two consecutive handshakes. That key does not prove a factory origin. Check it against your own record before entering the PIN. The PIN is sent only if the next tap matches this identity. The phone independently verifies every signature.</string>
     <string name="card_access_trust_016">Card responses have no MAC. This protocol provides no assurance of mutual authentication or response integrity. The app does not check factory CA certificates. Check the card against the saved record or wallet fingerprint. The phone independently verifies every signature.</string>
     <string name="card_access_trust_keycard">Card identity is checked before sending the PIN. The phone reviews the transaction and independently verifies each signature.</string>
     <string name="card_access_protocol_012">Satochip protocol 0.12 / Applet 0.5</string>
@@ -114,7 +114,6 @@
     <string name="card_access_no_supported">No supported Satochip or Keycard applet detected. Hold the card steady and try again.</string>
     <string name="card_access_manual_hint">If identification still fails, select the card model manually.</string>
     <string name="card_access_confirm_continue">Confirm and continue</string>
-    <string name="card_access_continue_pin">Continue to PIN entry</string>
     <string name="card_access_hold_no_pin">Hold the card against the NFC area on the back of the phone until finished. No PIN is required for this step.</string>
     <string name="card_access_identify_satochip">Tap to identify Satochip</string>
     <string name="card_access_identify_keycard">Tap to identify Keycard</string>
@@ -137,12 +136,10 @@
     <string name="card_access_confirm_prepared">Confirm that you prepared this %1$s yourself.</string>
     <string name="card_access_unknown_issuer">Unknown issuer</string>
     <string name="card_access_no_chain">No factory hardware certificate chain</string>
-    <string name="card_access_pin_first">Satochip 0.12 requires PIN verification before card identity can be read. The first PIN is sent before identity verification. Make sure your surroundings are secure.</string>
     <string name="card_access_test_warning">This card uses a test certificate and is not saved in My cards. Never enter a PIN for a card of unknown origin.</string>
     <string name="card_access_factory_warning">This app does not verify factory certificates. This card is not saved in My cards. Never enter a PIN for a card of unknown origin.</string>
     <string name="card_access_chain_warning">%1$s has no factory certificate chain and is not saved in My cards. Never enter a PIN for a card of unknown origin.</string>
     <string name="card_access_not_saved">My cards: not saved</string>
-    <string name="card_access_identity_pin">Card identity: Satochip 0.12 requires PIN verification before reading</string>
     <string name="card_access_source_label">Saved from</string>
     <string name="card_access_identity_label">Card identity</string>
     <string name="card_access_local_record">Local record</string>
@@ -168,8 +165,6 @@
     <string name="card_access_tap_continue">Tap to continue</string>
     <string name="card_access_tap_sign">Tap to sign</string>
     <string name="card_access_reselect">Select another account</string>
-    <string name="card_access_private_pin">Satochip 0.12 requires PIN verification before checking card identity. Use your own card in private.</string>
-    <string name="card_access_why_pin">Why verify the PIN first?</string>
     <string name="card_access_hold_named">Hold “%1$s” against the back of the phone</string>
     <string name="card_access_keep_hold">Hold against the NFC area on the back of the phone until finished.</string>
     <string name="card_access_enter_temporary">Open temporary wallet</string>

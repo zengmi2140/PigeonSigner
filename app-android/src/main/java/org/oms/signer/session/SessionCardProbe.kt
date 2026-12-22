@@ -11,7 +11,6 @@ import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardReadiness
-import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.CrossFamilyCardProbe
 import org.oms.signer.bindings.KeycardIdentityProbe
 import org.oms.signer.bindings.KeycardIdentityStatus
@@ -19,35 +18,6 @@ import org.oms.signer.bindings.SatochipIdentityProbe
 import org.oms.signer.bindings.SatochipIdentityStatus
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.cardModelInfo
-
-internal fun SessionController.showCardFirstTapImpl() {
-    checkOwner()
-    if (selectedProfile != null) return
-    val current = state.value
-    val selectingCard = current.page == HostPage.ACCOUNT &&
-        current.accountSelection?.returnPage == HostPage.CARD_ACTIONS
-    if (!available() || (current.page !in SessionController.cardEntryPages && !selectingCard) ||
-        state.value.wallet != null || !state.value.connectivity.offline || !supportsPinFirstTap(cardModel)) return
-    if (!freezeNetwork()) return
-    clearCardIdentityFlow()
-    nativeSessionStarted = true
-    val token = cardAttemptGate.begin()
-    update {
-        it.copy(
-            page = HostPage.CARD_FIRST_TAP,
-            accountSelection = null,
-            cardSession = it.cardSession.copy(
-                identityKey = null,
-                fingerprintPreview = null,
-                targetAccount = null,
-                message = null,
-                waitingForTap = false,
-                attemptToken = token,
-                pinRevision = it.cardSession.pinRevision + 1,
-            ),
-        )
-    }
-}
 
 internal fun SessionController.beginCardSignImpl(explicitModel: CardModel? = null) {
     checkOwner()
@@ -288,7 +258,6 @@ private fun SessionController.startCrossFamilyTap(
                 attemptToken = token,
                 keycardIdentityStatus = null,
                 satochipIdentityStatus = null,
-                satochipFirstUseFallback = false,
                 canRegisterOnFingerprint = false,
                 registeredNotice = false,
                 pinAllowed = false,
@@ -327,7 +296,6 @@ internal fun SessionController.startKeycardTap(
                 attemptToken = token,
                 keycardIdentityStatus = null,
                 satochipIdentityStatus = null,
-                satochipFirstUseFallback = false,
                 canRegisterOnFingerprint = false,
                 registeredNotice = false,
                 pinAllowed = false,
@@ -368,7 +336,6 @@ internal fun SessionController.startSatochipTap(
                 attemptToken = token,
                 keycardIdentityStatus = null,
                 satochipIdentityStatus = null,
-                satochipFirstUseFallback = false,
                 canRegisterOnFingerprint = false,
                 registeredNotice = false,
                 pinAllowed = false,
@@ -381,22 +348,6 @@ internal fun SessionController.startSatochipTap(
             error = null,
         )
     }
-}
-
-internal fun SessionController.acceptUnregisteredSatochip012FallbackImpl() {
-    checkOwner()
-    if (selectedProfile != null) return
-    val current = state.value
-    val cs = current.cardSession
-    if (!available() || current.page != HostPage.CARD_FIRST_TAP || cs.pinAllowed ||
-        cs.waitingForTap || keycardVerifyOnly ||
-        cardModel != CardModel.SATOCHIP_V0_12 ||
-        cs.satochipIdentityStatus != SatochipIdentityStatus.UNREGISTERED_V0_12 ||
-        !cardAttemptGate.accepts(cs.attemptToken)) return
-    clearKeycardProbe()
-    keycardUnknownMode = true
-    updateCardSession { it.copy(satochipFirstUseFallback = true, pinAllowed = false, canAcceptRisk = false) }
-    showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
 }
 
 internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRead: Boolean = false) {
@@ -439,7 +390,7 @@ internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRea
     try {
         if (acceptUnknownRisk) probe.confirmUnknownRisk() else probe.confirm()
         keycardUnknownMode = acceptUnknownRisk
-        updateCardSession { it.copy(pinAllowed = false, canAcceptRisk = false, satochipFirstUseFallback = false) }
+        updateCardSession { it.copy(pinAllowed = false, canAcceptRisk = false) }
         if (selectedProfile != null) selectSavedCardAccount() else showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
     } catch (_: SessionException) {
         clearKeycardProbe()
@@ -643,42 +594,6 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
         return
     }
 
-    if (cs.satochipFirstUseFallback) {
-        if (cardIdentity != null) {
-            closeChannel()
-            return
-        }
-        val network = requireSessionNetwork() ?: run { closeChannel(); return }
-        val pin = takePendingCardPin()
-        if (pin == null) {
-            closeChannel()
-            cancelCardTapAttempt()
-            return
-        }
-        val account = cardSetupAccount
-        val type = cardSetupType
-        submitCardFlow(token, cleanup = { pin.cancel(); closeChannel() }, discard = { it.close() }, work = {
-            val authorization = CardTapAuthorization.firstUseForModel(CardChannelAdapter(channel), pin, cardModel)
-            val identity = authorization.identity()
-            try {
-                readCardTap(authorization, identity, network, account, type, unknownKeycard = true)
-            } catch (failure: Exception) {
-                identity.close()
-                throw failure
-            }
-        }) { result ->
-            updateCardSession {
-                it.copy(
-                    pinAllowed = false,
-                    satochipIdentityStatus = null,
-                    satochipFirstUseFallback = false,
-                )
-            }
-            applyCardTapResult(result)
-        }
-        return
-    }
-
     val probe = satochipProbe
     val network = requireSessionNetwork()
     val pin = takePendingCardPin()
@@ -723,7 +638,6 @@ internal fun SessionController.checkCardProbeConfirmationImpl() {
     checkOwner()
     val cs = state.value.cardSession
     if (state.value.page == HostPage.CARD_FIRST_TAP && cs.pinAllowed &&
-        !cs.satochipFirstUseFallback &&
         !cs.waitingForTap && !state.value.busy) {
         val valid = if (cardModel == CardModel.KEYCARD4) keycardProbe?.isConfirmed() == true
             else satochipProbe?.isConfirmed() == true
@@ -742,7 +656,6 @@ internal fun SessionController.expireCardConfirmation() {
                 pinAllowed = false,
                 keycardIdentityStatus = null,
                 satochipIdentityStatus = null,
-                satochipFirstUseFallback = false,
                 verifiedKey = null,
                 matchedRecord = null,
                 canAcceptRisk = false,

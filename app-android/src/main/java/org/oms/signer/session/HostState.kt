@@ -8,7 +8,6 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.CardModelInfo
 import org.oms.signer.bindings.KeycardCardState
 import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.MultisigPreview
@@ -17,15 +16,11 @@ import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.bindings.SatochipIdentityStatus
 import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.WalletSnapshot
-import org.oms.signer.bindings.cardModelInfo
 
 /** Only list models with a wired reset flow. A new model must make an explicit choice. */
 internal fun supportsCardFactoryReset(model: CardModel?): Boolean = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16, CardModel.KEYCARD4, null -> true
 }
-
-/** This is the existing PIN-first screen, not a general card authentication flow. */
-internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
 
 /** Entry actions that need the Satochip protocol version before a session starts. */
 enum class CardEntryAction { SIGN, INIT, RESET }
@@ -160,7 +155,6 @@ data class CardSessionUiState(
     val attemptToken: Long = 0,
     val keycardIdentityStatus: KeycardIdentityStatus? = null,
     val satochipIdentityStatus: SatochipIdentityStatus? = null,
-    val satochipFirstUseFallback: Boolean = false,
     val canRegisterOnFingerprint: Boolean = false,
     val registeredNotice: Boolean = false,
     val verifiedKey: String? = null,

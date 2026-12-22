@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use oms_signer_api::{CardChannel, ChannelError};
+use oms_signer_api::CardChannel;
 use serde_json::Value;
 
 use crate::{
@@ -8,9 +8,8 @@ use crate::{
     SatochipProbeOutcome, SecretPin,
     apdu::CommandApdu,
     pin_change::{
-        PinChangeError, change_pin_first_use_v012_with_random, change_pin_locked_with_random,
-        check_pin_status_with_random, encode_change_pin_data, probe_pin_status_open_with_random,
-        verify_pin_once_with_random,
+        PinChangeError, change_pin_locked_with_random, check_pin_status_with_random,
+        encode_change_pin_data, probe_pin_status_open_with_random, verify_pin_once_with_random,
     },
     tests::{FakeChannel, FixedRandom, hex_bytes, with_status},
 };
@@ -22,6 +21,8 @@ const V012_CRYPTO_VECTORS: &str =
     include_str!("../../../test-vectors/satochip/crypto-vectors.json");
 const V012_SIGNER_VECTORS: &str =
     include_str!("../../../test-vectors/satochip/signer-vectors.json");
+const V012_RECOVERY_VECTORS: &str =
+    include_str!("../../../test-vectors/satochip/v012-identity-recovery.json");
 const V016_VECTORS: &str = include_str!("../../../test-vectors/satochip/v0.16/signer-vectors.json");
 
 fn change_pin_vectors() -> Value {
@@ -116,25 +117,6 @@ fn decrypt_secure_command(command: &[u8], enc_key: &[u8], mac_key: &[u8]) -> Vec
     let mut buf = data[18..18 + length].to_vec();
     let dec = cbc::Decryptor::<aes::Aes128>::new_from_slices(enc_key, &data[..16]).unwrap();
     dec.decrypt_padded::<Pkcs7>(&mut buf).unwrap().to_vec()
-}
-
-fn encrypt_secure_response(plaintext: &[u8], counter: u32, enc_key: &[u8]) -> Vec<u8> {
-    use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
-    let mut iv = [0u8; 16];
-    iv[12..16].copy_from_slice(&counter.to_be_bytes());
-    let mut out = plaintext.to_vec();
-    let padded_len = (out.len() / 16 + 1) * 16;
-    out.resize(padded_len, 0);
-    let cipher = cbc::Encryptor::<aes::Aes128>::new_from_slices(enc_key, &iv).unwrap();
-    let encrypted = cipher
-        .encrypt_padded::<Pkcs7>(&mut out, plaintext.len())
-        .unwrap();
-    let mut envelope = Vec::with_capacity(16 + 2 + encrypted.len() + 2);
-    envelope.extend_from_slice(&iv);
-    envelope.extend_from_slice(&(encrypted.len() as u16).to_be_bytes());
-    envelope.extend_from_slice(encrypted);
-    envelope.extend_from_slice(&[0x90, 0x00]);
-    envelope
 }
 
 #[test]
@@ -390,104 +372,71 @@ fn locked_change_pin_rejects_mismatched_identity_before_sending_pin_bytes() {
 }
 
 #[test]
-fn first_use_v012_requires_risk_confirmation_then_verifies_binds_0xad_and_changes_pin() {
-    let channel_unconfirmed = FakeChannel::new(vec![]);
-    let err_unconfirmed = change_pin_first_use_v012_with_random(
-        &channel_unconfirmed,
-        SecretPin::new(b"123456".to_vec()).unwrap(),
-        SecretPin::new(b"654321".to_vec()).unwrap(),
-        false,
-        &mut v012_random(0),
-        |_| panic!("risk confirmation is required before the write"),
-    )
-    .unwrap_err();
-    assert_eq!(
-        err_unconfirmed.error,
-        PinChangeError::FirstUseRiskNotConfirmed
+fn unregistered_v012_recovers_identity_before_pin_then_changes_pin_on_the_locked_card() {
+    let recovery: Value = serde_json::from_str(V012_RECOVERY_VECTORS).unwrap();
+    let first = v012_crypto(&["handshake", "response_payload"]);
+    let second = json_bytes(
+        &recovery,
+        &["handshakes", "second_low_s", "response_payload"],
     );
-    assert!(channel_unconfirmed.commands().is_empty());
+    let status = v012_signer(&["status", "response_data_supported_profile"]);
+    let expected: [u8; 33] = v012_signer(&["identity", "authentikey_public_key_compressed"])
+        .try_into()
+        .unwrap();
 
-    let enc_key = v012_crypto(&["key_agreement_and_kdf", "session_key"]);
-    let authentikey_response = v012_signer(&["identity", "authentikey_response_plaintext"]);
-    let encrypted_authentikey = encrypt_secure_response(&authentikey_response, 4, &enc_key);
+    let probe = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(status.clone(), 0x9000)),
+        Ok(with_status(first.clone(), 0x9000)),
+        Ok(with_status(second, 0x9000)),
+    ]);
+    let probed = probe_pin_status_open_with_random(
+        &probe,
+        &[],
+        &mut FixedRandom::new(vec![vec![1; 32], vec![2; 32]]),
+    )
+    .expect("zero-PIN probe");
+    assert_eq!(
+        probed.identity,
+        Some(SatochipProbeOutcome::UnregisteredV0_12 {
+            authentikey: expected
+        })
+    );
+    assert!(
+        probe
+            .commands()
+            .iter()
+            .all(|command| command[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL)
+    );
 
     let channel = FakeChannel::new(vec![
         Ok(with_status(Vec::new(), 0x9000)),
-        Ok(with_status(
-            v012_signer(&["status", "response_data_supported_profile"]),
-            0x9000,
-        )),
-        Ok(with_status(
-            v012_crypto(&["handshake", "response_payload"]),
-            0x9000,
-        )),
+        Ok(with_status(status, 0x9000)),
+        Ok(with_status(first, 0x9000)),
         Ok(vec![0x90, 0x00]),
-        Ok(encrypted_authentikey),
         Ok(vec![0x90, 0x00]),
     ]);
-    let returned_key = change_pin_first_use_v012_with_random(
+    let identity =
+        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&expected, CardProfile::V0_12)
+            .unwrap();
+    change_pin_locked_with_random(
         &channel,
+        &identity,
         SecretPin::new(b"123456".to_vec()).unwrap(),
         SecretPin::new(b"654321".to_vec()).unwrap(),
-        true,
-        &mut v012_random(3),
-        |key| key.to_vec() == v012_signer(&["identity", "authentikey_public_key_compressed"]),
+        &mut v012_random(2),
+        |key| key == expected,
     )
-    .expect("first-use v0.12 PIN change succeeds");
-    assert_eq!(
-        returned_key.to_vec(),
-        v012_signer(&["identity", "authentikey_public_key_compressed"])
-    );
+    .expect("locked PIN change");
     let commands = channel.commands();
-    assert_eq!(commands.len(), 6);
+    assert_eq!(commands.len(), 5);
     assert_eq!(
         to_hex(&decrypt_v012_pin_tap(&commands[3])),
         "b042000006313233343536"
     );
-    assert_eq!(to_hex(&decrypt_v012_pin_tap(&commands[4])), "b0ad0000");
     assert_eq!(
-        to_hex(&decrypt_v012_pin_tap(&commands[5])),
+        to_hex(&decrypt_v012_pin_tap(&commands[4])),
         "b04400000e0631323334353606363534333231"
-    );
-}
-
-#[test]
-fn first_use_v012_timeout_during_change_pin_marks_uncertain_with_bound_authentikey() {
-    let enc_key = v012_crypto(&["key_agreement_and_kdf", "session_key"]);
-    let authentikey_response = v012_signer(&["identity", "authentikey_response_plaintext"]);
-    let encrypted_authentikey = encrypt_secure_response(&authentikey_response, 4, &enc_key);
-
-    let channel = FakeChannel::new(vec![
-        Ok(with_status(Vec::new(), 0x9000)),
-        Ok(with_status(
-            v012_signer(&["status", "response_data_supported_profile"]),
-            0x9000,
-        )),
-        Ok(with_status(
-            v012_crypto(&["handshake", "response_payload"]),
-            0x9000,
-        )),
-        Ok(vec![0x90, 0x00]),
-        Ok(encrypted_authentikey),
-        Err(ChannelError::Timeout),
-    ]);
-    let err = change_pin_first_use_v012_with_random(
-        &channel,
-        SecretPin::new(b"123456".to_vec()).unwrap(),
-        SecretPin::new(b"654321".to_vec()).unwrap(),
-        true,
-        &mut v012_random(3),
-        |_| true,
-    )
-    .unwrap_err();
-    assert!(err.uncertain_outcome);
-    assert_eq!(
-        err.error,
-        PinChangeError::Satochip(SatochipError::Channel(ChannelError::Timeout))
-    );
-    assert_eq!(
-        err.verified_authentikey.unwrap().to_vec(),
-        v012_signer(&["identity", "authentikey_public_key_compressed"])
     );
 }
 

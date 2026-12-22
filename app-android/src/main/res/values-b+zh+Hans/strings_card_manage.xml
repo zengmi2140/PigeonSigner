@@ -37,7 +37,6 @@
     <string name="card_manage_reset_interrupted">上次重置卡片中途中断，请先贴回同一张卡只读核查状态。</string>
     <string name="card_manage_pin_mismatch">两次 PIN 不一致，请重新输入。</string>
     <string name="card_manage_new_pin_mismatch">两次输入的新 PIN 不一致，已清零重填；请重新输入新 PIN。</string>
-    <string name="card_manage_why_pin">为什么需先验证 PIN</string>
     <string name="card_manage_setup_keycard">为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。</string>
     <string name="card_manage_setup_blank">为这张空白 Keycard 写入不可更改的身份信息，请在无人旁观的私密离线环境贴卡完成。</string>
     <string name="card_manage_mainnet">主网</string>
@@ -129,7 +128,6 @@
     <string name="card_manage_cancel_change">取消修改</string>
     <string name="card_manage_cancel_remove">取消移除</string>
     <string name="card_manage_cancel_rebuild">取消重建</string>
-    <string name="card_manage_legacy_pin_warning">受 0.12 协议限制，首次贴卡须先验证当前 PIN 后才能读取卡片身份。请在私密安全的环境操作，防范附近假卡或中继设备套取 PIN。</string>
     <string name="card_manage_check_status">只读检查卡片状态</string>
     <string name="card_manage_read_only_pin">只读检查完成：当前 PIN %1$s%2$s。此检查无法确认新 PIN 是否生效。</string>
     <string name="card_manage_single_card">只贴一张卡。这一步仅读取状态。</string>
@@ -140,11 +138,9 @@
     <string name="card_manage_done">完成</string>
     <string name="card_manage_hold_still">完成前请勿移开。</string>
     <string name="card_manage_card_placeholder">将卡片</string>
-    <string name="card_manage_unsaved">尚未保存到我的卡片</string>
     <string name="card_manage_written">已写入</string>
     <string name="card_manage_matched">已匹配本机记录</string>
     <string name="card_manage_connecting">已发现卡片，正在连接。</string>
-    <string name="card_manage_unsaved_cancelled">已取消未登记卡的首次 PIN 修改，未发送任何凭据。</string>
     <string name="card_manage_progress">已完成 %1$s / %2$s 次</string>
     <string name="card_manage_round_complete">已完成第 %1$s 次。该型号须通过「拿开再贴回」完成 %2$s 次独立确认以防误触；请先让卡片离开背面感应区。</string>
     <string name="card_manage_expanded">已展开</string>
@@ -184,7 +180,6 @@
     <string name="card_manage_new_pin_optional">新 PIN 可能已生效。请先贴回同一张卡只读检查状态。</string>
     <string name="card_manage_pin_changed">新 PIN 已写入并通过验证，卡内私钥、地址与原备份均保持不变。</string>
     <string name="card_manage_invalid_new_pin">新 PIN 长度不符合卡片规则，请重新输入。</string>
-    <string name="card_manage_no_factory_chain">无出厂硬件证书链</string>
     <string name="card_manage_pending_save_failed">无法保存待核查记录，或已有记录尚未核查。本次没有发送重置命令。</string>
     <string name="card_manage_preparation_failed">无法准备身份或保存待核查记录，本次没有发送写入命令。</string>
     <string name="card_manage_unavailable">无法在这张卡上完成验证。本次不会再次验证。</string>
@@ -215,7 +210,6 @@
     <string name="card_manage_local_write">本机写入</string>
     <string name="card_manage_local_setup">本机初始化</string>
     <string name="card_manage_local_record">本机记录</string>
-    <string name="card_manage_not_saved">本机还没有记住这张 Satochip 0.12 卡片。</string>
     <string name="card_manage_stopped">本次操作已停止</string>
     <string name="card_manage_operation_failed">本次操作未成功，已停止。请检查卡片状态或退出。</string>
     <string name="card_manage_pin_not_submitted">本次未提交 PIN 变更。已清除本次输入。</string>
@@ -269,7 +263,6 @@
     <string name="card_manage_result_pending">结果待确认</string>
     <string name="card_manage_result_unknown">结果未知</string>
     <string name="card_manage_continue_action">继续</string>
-    <string name="card_manage_continue_change">继续修改 PIN</string>
     <string name="card_manage_continue_keys">继续写入密钥</string>
     <string name="card_manage_next_round">继续第 %1$s 次</string>
     <string name="card_manage_continue_pin">继续设置 PIN / PUK</string>
@@ -281,7 +274,6 @@
     <string name="card_manage_set_card_pin">设置卡片 PIN / PUK</string>
     <string name="card_manage_set_new_pin">设置新 PIN</string>
     <string name="card_manage_set_new_card_pin">设置新的卡片 PIN</string>
-    <string name="card_manage_certificate">证书状态</string>
     <string name="card_manage_certificate_value">证书状态：%1$s</string>
     <string name="card_manage_identify">识别卡片</string>
     <string name="card_manage_removed">该卡片已从本机「我的卡片」移除，请返回确认后再操作。</string>
@@ -330,7 +322,6 @@
     <string name="card_manage_identity_verified">身份已写入并通过握手验证，确认后保存到「我的卡片」。</string>
     <string name="card_manage_identity_check">身份核验：%1$s</string>
     <string name="card_manage_identity_risk">身份私钥在首次写入时经 NFC 明文发送，请确认卡片物理来源与操作环境可信。</string>
-    <string name="card_manage_identity_read">身份读取</string>
     <string name="card_manage_enter_puk">输入 12 位 PUK</string>
     <string name="card_manage_enter_new_pin">输入刚设置的新 PIN</string>
     <string name="card_manage_enter_old_pin">输入当前卡片 PIN</string>
@@ -361,8 +352,6 @@
     <string name="card_manage_reset_backup">重置结果未知，请保留助记词备份。</string>
     <string name="card_manage_retry_read">重试读取</string>
     <string name="card_manage_wallet">钱包</string>
-    <string name="card_manage_verify_pin_first">需先验证 PIN</string>
-    <string name="card_manage_first_use">首次使用此卡片</string>
     <string name="card_manage_verified_source">首次核对保存</string>
     <string name="card_manage_verify_pin_once">验证 PIN（消耗 1 次机会）</string>
     <string name="card_manage_verification_cancelled">验证已取消，PIN 可能已经发送过一次，不再重试。</string>

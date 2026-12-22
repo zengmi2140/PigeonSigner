@@ -37,7 +37,6 @@
     <string name="card_manage_reset_interrupted">The last card reset was interrupted. Tap the same card again for a read-only status check.</string>
     <string name="card_manage_pin_mismatch">The two PIN entries differ. Enter them again.</string>
     <string name="card_manage_new_pin_mismatch">The new PIN entries differ. Input was cleared; enter the new PIN again.</string>
-    <string name="card_manage_why_pin">Why verify the PIN first</string>
     <string name="card_manage_setup_keycard">Choose a 6-digit PIN to unlock your Keycard. Next you’ll see a 12-digit PUK. It’s shown only once and won’t be saved on this phone.</string>
     <string name="card_manage_setup_blank">You’re about to assign a permanent identity to this blank Keycard. Stay offline and tap the card in private.</string>
     <string name="card_manage_mainnet">Mainnet</string>
@@ -129,7 +128,6 @@
     <string name="card_manage_cancel_change">Cancel change</string>
     <string name="card_manage_cancel_remove">Cancel removal</string>
     <string name="card_manage_cancel_rebuild">Cancel rebuild</string>
-    <string name="card_manage_legacy_pin_warning">Satochip 0.12 must verify your PIN before it can read the card’s identity. On the first tap, a nearby counterfeit card or relay device could intercept your PIN. Make sure you’re in a secure, private place.</string>
     <string name="card_manage_check_status">Read-only card status check</string>
     <string name="card_manage_read_only_pin">Read-only check complete. PIN status: %1$s%2$s. This check can’t tell you whether the new PIN took effect.</string>
     <string name="card_manage_single_card">Tap only one card. This step reads status only.</string>
@@ -140,11 +138,9 @@
     <string name="card_manage_done">Done</string>
     <string name="card_manage_hold_still">Keep the card in place until done.</string>
     <string name="card_manage_card_placeholder">the card</string>
-    <string name="card_manage_unsaved">Not saved in My cards yet</string>
     <string name="card_manage_written">Written</string>
     <string name="card_manage_matched">Matched local record</string>
     <string name="card_manage_connecting">Card detected. Connecting…</string>
-    <string name="card_manage_unsaved_cancelled">First PIN change for the unregistered card was canceled. No credentials were sent.</string>
     <string name="card_manage_progress">Completed %1$s / %2$s</string>
     <string name="card_manage_round_complete">Tap %1$s complete. This card requires %2$s separate taps to prevent accidental resets. Move the card away from the phone before tapping again.</string>
     <string name="card_manage_expanded">Expanded</string>
@@ -184,7 +180,6 @@
     <string name="card_manage_new_pin_optional">The new PIN may have taken effect. Tap the same card for a read-only status check first.</string>
     <string name="card_manage_pin_changed">The new PIN was written and verified. Card private keys, addresses and the original backup remain unchanged.</string>
     <string name="card_manage_invalid_new_pin">New PIN length does not meet this card’s rules. Enter it again.</string>
-    <string name="card_manage_no_factory_chain">No factory hardware certificate chain</string>
     <string name="card_manage_pending_save_failed">The pending verification record could not be saved, or an existing record remains unverified. No reset command was sent.</string>
     <string name="card_manage_preparation_failed">Could not prepare identity or save the pending record. No write command was sent.</string>
     <string name="card_manage_unavailable">Verification could not be completed on this card. It will not be repeated.</string>
@@ -215,7 +210,6 @@
     <string name="card_manage_local_write">On-device write</string>
     <string name="card_manage_local_setup">On-device initialization</string>
     <string name="card_manage_local_record">Local record</string>
-    <string name="card_manage_not_saved">This Satochip 0.12 card is not yet saved on this device.</string>
     <string name="card_manage_stopped">Operation stopped</string>
     <string name="card_manage_operation_failed">The app couldn’t finish this step and has stopped. Check the card’s status or exit.</string>
     <string name="card_manage_pin_not_submitted">No PIN change was submitted. Input was cleared.</string>
@@ -271,7 +265,6 @@
     <string name="card_manage_result_pending">Result awaiting confirmation</string>
     <string name="card_manage_result_unknown">Result unknown</string>
     <string name="card_manage_continue_action">Continue</string>
-    <string name="card_manage_continue_change">Continue changing PIN</string>
     <string name="card_manage_continue_keys">Continue writing keys</string>
     <string name="card_manage_next_round">Continue to tap %1$s</string>
     <string name="card_manage_continue_pin">Continue setting up PIN / PUK</string>
@@ -283,7 +276,6 @@
     <string name="card_manage_set_card_pin">Set card PIN / PUK</string>
     <string name="card_manage_set_new_pin">Set new PIN</string>
     <string name="card_manage_set_new_card_pin">Set a new card PIN</string>
-    <string name="card_manage_certificate">Certificate status</string>
     <string name="card_manage_certificate_value">Certificate status: %1$s</string>
     <string name="card_manage_identify">Identify card</string>
     <string name="card_manage_removed">This card was removed from My cards on this device. Go back and confirm before continuing.</string>
@@ -332,7 +324,6 @@
     <string name="card_manage_identity_verified">Identity written and verified by handshake. Confirm to save it in My cards.</string>
     <string name="card_manage_identity_check">Identity verification: %1$s</string>
     <string name="card_manage_identity_risk">The first time you write the card’s identity, its identity private key is sent over NFC without encryption. Only proceed if you trust the card’s source and your surroundings are secure.</string>
-    <string name="card_manage_identity_read">Reading identity</string>
     <string name="card_manage_enter_puk">Enter 12-digit PUK</string>
     <string name="card_manage_enter_new_pin">Enter the new PIN you just set</string>
     <string name="card_manage_enter_old_pin">Enter current card PIN</string>
@@ -363,8 +354,6 @@
     <string name="card_manage_reset_backup">The reset result is unknown. Keep your recovery phrase backup.</string>
     <string name="card_manage_retry_read">Retry reading</string>
     <string name="card_manage_wallet">Wallet</string>
-    <string name="card_manage_verify_pin_first">Verify PIN first</string>
-    <string name="card_manage_first_use">First use of this card</string>
     <string name="card_manage_verified_source">Verify and save on first use</string>
     <string name="card_manage_verify_pin_once">Verify PIN (uses one attempt)</string>
     <string name="card_manage_verification_cancelled">Verification canceled. The PIN may already have been sent once. No further attempt will be made.</string>

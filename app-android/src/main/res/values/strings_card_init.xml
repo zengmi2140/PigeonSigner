@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="card_init_first_use_risk">This app does not verify factory certificates for card hardware. If you flash your own cards, verify that the flashing environment and card source are trustworthy. When a card’s identity has not been saved, a nearby device impersonating the card could intercept the first PIN submission. Work in a private, secure environment.</string>
+    <string name="card_init_first_use_risk">This app does not verify factory certificates for card hardware. If you flash your own cards, verify that the flashing environment and card source are trustworthy. The app cannot tell whether an unsaved card is genuine. Use only a card you prepared yourself. Work in a private, secure environment.</string>
     <string name="card_init_write_phrase">Write recovery phrase</string>
     <string name="card_init_prepare_keys">Prepare keys</string>
     <string name="card_init_fingerprint">Wallet fingerprint</string>

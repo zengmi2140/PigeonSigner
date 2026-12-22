@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 aes.workspace = true
-bitcoin.workspace = true
+bitcoin = { workspace = true, features = ["secp-recovery"] }
 cbc.workspace = true
 getrandom.workspace = true
 hmac = { workspace = true, features = ["zeroize"] }

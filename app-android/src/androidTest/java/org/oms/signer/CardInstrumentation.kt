@@ -2,7 +2,6 @@ package org.oms.signer
 
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
-import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitPinKind
@@ -84,51 +83,31 @@ fun checkCardDeviceFfi() {
 
     val channel = AppletRejectingChannel()
     val adapter = CardChannelAdapter(channel)
-    val pin = PendingCardPin.newForModel(validPinBytes, CardModel.SATOCHIP_V0_12)
     try {
-        CardTapAuthorization.firstUseForModel(adapter, pin, CardModel.SATOCHIP_V0_12)
-        error("applet rejection was accepted as a first-use authorization")
+        SatochipIdentityProbe.probeAgainstRegistry(adapter, CardModel.SATOCHIP_V0_12, java.util.Collections.emptyList())
+        error("applet rejection was accepted as a card identity")
     } catch (_: SessionException.CardAppletUnavailable) {
         check(channel.commands.size == 1) { "first use sent more than SELECT before rejecting the applet" }
         val select = channel.commands[0]
         check(select.size >= 5 && select[0] == 0.toByte() && select[1] == 0xa4.toByte())
         check(channel.closes == 1) { "failed first use did not close the card callback exactly once" }
     } finally {
-        java.util.Arrays.fill(validPinBytes, 0.toByte())
-        pin.close()
         adapter.close()
     }
 
-    val consumedChannel = AppletRejectingChannel()
-    val consumedAdapter = CardChannelAdapter(consumedChannel)
-    val consumedPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    val consumedPin = PendingCardPin.newForModel(consumedPinBytes, CardModel.SATOCHIP_V0_12)
-    try {
-        consumedPin.cancel()
-        CardTapAuthorization.firstUseForModel(consumedAdapter, consumedPin, CardModel.SATOCHIP_V0_12)
-        error("a cancelled PIN handle authorized a card")
-    } catch (_: SessionException.InvalidState) {
-        check(consumedChannel.commands.isEmpty()) { "a cancelled PIN reached the card" }
-        check(consumedChannel.closes == 1) { "a cancelled PIN did not close its card callback" }
+    val cancelledPin = try {
+        PendingCardPin.newForModel(validPinBytes, CardModel.SATOCHIP_V0_12)
     } finally {
-        java.util.Arrays.fill(consumedPinBytes, 0.toByte())
-        consumedPin.close()
-        consumedAdapter.close()
+        java.util.Arrays.fill(validPinBytes, 0.toByte())
     }
-
-    val pinFirstBlocked = LegacyStatusChannel()
-    val pinFirstBlockedAdapter = CardChannelAdapter(pinFirstBlocked)
-    val pinFirstBlockedPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    val pinFirstBlockedPin = PendingCardPin.newForModel(pinFirstBlockedPinBytes, CardModel.SATOCHIP_V0_12)
     try {
-        CardTapAuthorization.firstUseForModel(pinFirstBlockedAdapter, pinFirstBlockedPin, CardModel.SATOCHIP_V0_16)
-        error("0.16 accepted PIN-first firstUseForModel")
-    } catch (_: SessionException.InvalidState) {
-        check(pinFirstBlocked.instructions.isEmpty() && pinFirstBlocked.closed)
+        cancelledPin.cancel()
+        CardSetupSession.newForModel(cancelledPin, null, CardInitPinKind.EXISTING, CardModel.SATOCHIP_V0_12)
+        error("a cancelled PIN handle started a card session")
+    } catch (_: CardInitException.InvalidPin) {
+        // The cancelled handle holds no PIN that a later card callback could send.
     } finally {
-        java.util.Arrays.fill(pinFirstBlockedPinBytes, 0.toByte())
-        pinFirstBlockedPin.close()
-        pinFirstBlockedAdapter.close()
+        cancelledPin.close()
     }
 
     val legacy = LegacyStatusChannel()
@@ -159,5 +138,5 @@ fun checkCardDeviceFfi() {
         setup.close()
         setupPin.close()
     }
-    println("PASS: card FFI error mapping, PIN bounds, first-use SELECT-only rejection, cancelled PIN closure")
+    println("PASS: card FFI error mapping, PIN bounds, first-use SELECT-only rejection, cancelled PIN rejection")
 }

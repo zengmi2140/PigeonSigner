@@ -33,10 +33,6 @@ pub enum PinChangeError {
     PinBlocked,
     #[error("card is not initialized with a PIN yet")]
     Uninitialized,
-    #[error("first-use PIN-change risk must be confirmed before sending the old PIN")]
-    FirstUseRiskNotConfirmed,
-    #[error("Satochip v0.12 requires verified identity; confirm first-use risk to continue")]
-    IdentityVerificationRequired,
     #[error("card error: {0}")]
     Satochip(#[from] SatochipError),
 }
@@ -185,7 +181,7 @@ pub(crate) fn check_pin_status_with_random(
 }
 
 /// Changes PIN once inside a pre-verified secure channel for an identity-bound card
-/// (registered v0.12/v0.16, or unregistered v0.16 anchored to the tap-1 handshake key).
+/// (registered, or unregistered and anchored to the key recovered on the first tap).
 /// Always closes `channel` and never retries on uncertainty or rejection.
 pub fn change_pin_locked(
     channel: &dyn CardChannel,
@@ -308,163 +304,6 @@ pub(crate) fn change_pin_locked_with_random(
     );
     secure_channel.close(channel);
     result
-}
-
-/// First-use v0.12 PIN change for an unregistered card after explicit user risk
-/// confirmation: sends `VERIFY_PIN(old_pin)` first, exports Authentikey via 0xAD and
-/// binds the channel handshake, then sends `CHANGE_PIN` exactly once.
-pub fn change_pin_first_use_v012(
-    channel: &dyn CardChannel,
-    old_pin: SecretPin,
-    new_pin: SecretPin,
-    confirmed_first_use_risk: bool,
-    before_send: impl FnOnce([u8; 33]) -> bool,
-) -> Result<[u8; 33], PinChangeAttemptError> {
-    let mut random = SystemRandom;
-    change_pin_first_use_v012_with_random(
-        channel,
-        old_pin,
-        new_pin,
-        confirmed_first_use_risk,
-        &mut random,
-        before_send,
-    )
-}
-
-pub(crate) fn change_pin_first_use_v012_with_random(
-    channel: &dyn CardChannel,
-    old_pin: SecretPin,
-    new_pin: SecretPin,
-    confirmed_first_use_risk: bool,
-    random: &mut dyn RandomSource,
-    before_send: impl FnOnce([u8; 33]) -> bool,
-) -> Result<[u8; 33], PinChangeAttemptError> {
-    if !confirmed_first_use_risk {
-        drop(old_pin);
-        drop(new_pin);
-        channel.close();
-        return Err(PinChangeAttemptError::definite(
-            PinChangeError::FirstUseRiskNotConfirmed,
-            None,
-        ));
-    }
-    if old_pin.matches_bytes(new_pin.as_slice()) {
-        drop(old_pin);
-        drop(new_pin);
-        channel.close();
-        return Err(PinChangeAttemptError::definite(
-            PinChangeError::SamePin,
-            None,
-        ));
-    }
-
-    let status = match select_for_pin_manage(channel, CardProfile::V0_12) {
-        Ok(status) => status,
-        Err(error) => {
-            drop(old_pin);
-            drop(new_pin);
-            channel.close();
-            return Err(PinChangeAttemptError::definite(error, None));
-        }
-    };
-    if status.tries[0] == 0 {
-        drop(old_pin);
-        drop(new_pin);
-        channel.close();
-        return Err(PinChangeAttemptError::definite(
-            PinChangeError::PinBlocked,
-            None,
-        ));
-    }
-
-    let (mut secure_channel, handshake) =
-        match SecureChannel::open_pin_change_first_use(channel, random, CardProfile::V0_12) {
-            Ok(pair) => pair,
-            Err(error) => {
-                drop(old_pin);
-                drop(new_pin);
-                return Err(PinChangeAttemptError::definite(
-                    map_pin_protocol_error(error),
-                    None,
-                ));
-            }
-        };
-    if handshake.authentikey_signature_verified() {
-        secure_channel.close(channel);
-        drop(old_pin);
-        drop(new_pin);
-        return Err(PinChangeAttemptError::definite(
-            PinChangeError::Satochip(SatochipError::InvalidAuthentikey),
-            None,
-        ));
-    }
-
-    // Step 1: verify old PIN before exporting or trusting the card's Authentikey, and
-    // before constructing the `CHANGE_PIN` APDU that carries the new PIN.
-    if let Err(error) = verify_pin_in_channel(channel, &mut secure_channel, random, &old_pin) {
-        secure_channel.close(channel);
-        return Err(PinChangeAttemptError::definite(error, None));
-    }
-
-    // Step 2: export Authentikey via INS 0xAD (works on both seeded and unseeded v0.12)
-    // and bind the channel handshake to it.
-    let export_cmd = CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_AUTHENTIKEY, 0, 0, &[]);
-    let response = match secure_channel.transact_with_random(channel, random, &export_cmd) {
-        Ok(response) => response,
-        Err(error) => {
-            drop(old_pin);
-            drop(new_pin);
-            return Err(PinChangeAttemptError::definite(
-                map_pin_protocol_error(error),
-                None,
-            ));
-        }
-    };
-    let authentikey = match crate::signer::parse_authentikey_response(response.as_slice()) {
-        Ok(key) => key,
-        Err(error) => {
-            secure_channel.close(channel);
-            drop(old_pin);
-            drop(new_pin);
-            return Err(PinChangeAttemptError::definite(error.into(), None));
-        }
-    };
-    if let Err(error) = secure_channel.bind_identity(channel, &authentikey) {
-        drop(old_pin);
-        drop(new_pin);
-        return Err(PinChangeAttemptError::definite(
-            map_pin_protocol_error(error),
-            None,
-        ));
-    }
-    let authentikey_bytes = authentikey.serialize();
-
-    // Step 3: identity is now bound; transmit `CHANGE_PIN` once.
-    let payload = match encode_change_pin_data(&old_pin, &new_pin) {
-        Ok(payload) => payload,
-        Err(error) => {
-            secure_channel.close(channel);
-            drop(old_pin);
-            drop(new_pin);
-            return Err(PinChangeAttemptError::definite(
-                error,
-                Some(authentikey_bytes),
-            ));
-        }
-    };
-    drop(old_pin);
-    drop(new_pin);
-
-    let result = send_change_pin_once(
-        channel,
-        &mut secure_channel,
-        random,
-        payload,
-        authentikey_bytes,
-        before_send,
-    );
-    secure_channel.close(channel);
-    result.map(|()| authentikey_bytes)
 }
 
 /// Verifies `pin` once on an identity-bound channel and immediately closes `channel`.

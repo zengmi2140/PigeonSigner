@@ -33,7 +33,6 @@ enum class HostError {
     CARD_SAME_PIN,
     CARD_PIN_MATCHES_DURESS_DEFAULT,
     CARD_INVALID_PUK,
-    CARD_FIRST_USE_RISK_REQUIRED,
     CARD_PIN_CHANGE_OUTCOME_UNKNOWN,
     CARD_REAUTHORIZATION_REQUIRED,
     CARD_CHANNEL_FAILED,
@@ -69,7 +68,6 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
     is SessionException.CardSamePin -> HostError.CARD_SAME_PIN
     is SessionException.CardPinMatchesDuressDefault -> HostError.CARD_PIN_MATCHES_DURESS_DEFAULT
     is SessionException.CardInvalidPuk -> HostError.CARD_INVALID_PUK
-    is SessionException.CardFirstUseRiskNotConfirmed -> HostError.CARD_FIRST_USE_RISK_REQUIRED
     is SessionException.CardPinChangeOutcomeUnknown -> HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN
     is SessionException.CardAuthorizationRequired -> HostError.CARD_REAUTHORIZATION_REQUIRED
     is SessionException.CardChannelFailed -> HostError.CARD_CHANNEL_FAILED
@@ -142,7 +140,6 @@ internal fun hostErrorTitle(error: HostError): String = when (error) {
     HostError.CARD_SAME_PIN -> CardText.get(R.string.card_error_title_same_pin)
     HostError.CARD_PIN_MATCHES_DURESS_DEFAULT -> CardText.get(R.string.card_error_title_pin_conflict)
     HostError.CARD_INVALID_PUK -> CardText.get(R.string.card_error_title_puk_format)
-    HostError.CARD_FIRST_USE_RISK_REQUIRED -> CardText.get(R.string.card_error_title_first_use)
     HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN -> CardText.get(R.string.card_error_title_unknown_write)
     HostError.CARD_REAUTHORIZATION_REQUIRED -> CardText.get(R.string.card_error_title_reauthorization)
     HostError.CARD_CHANNEL_FAILED -> CardText.get(R.string.card_error_title_connection)
@@ -188,7 +185,6 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.CARD_SAME_PIN -> CardText.get(R.string.card_error_message_same_pin)
     HostError.CARD_PIN_MATCHES_DURESS_DEFAULT -> CardText.get(R.string.card_error_message_pin_conflict)
     HostError.CARD_INVALID_PUK -> CardText.get(R.string.card_error_message_puk_format)
-    HostError.CARD_FIRST_USE_RISK_REQUIRED -> CardText.get(R.string.card_error_message_first_use)
     HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN -> CardText.get(R.string.card_error_message_unknown_write)
     HostError.CARD_REAUTHORIZATION_REQUIRED -> CardText.get(R.string.card_error_message_reauthorization)
     HostError.CARD_CHANNEL_FAILED -> CardText.get(R.string.card_error_message_connection)

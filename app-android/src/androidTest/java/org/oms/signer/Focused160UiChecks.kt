@@ -65,7 +65,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
                 model = org.oms.signer.bindings.CardModel.KEYCARD4, initialized = true, seeded = true,
                 pinBlocked = false, pinTriesRemaining = 3u, pukTriesRemaining = 5u, registered = true,
                 identityPublicKey = null, identityFingerprint = null, issuer = null,
-                supportsPukUnblock = true, requiresFirstUseRiskConfirmation = false,
+                supportsPukUnblock = true,
                 pinRules = org.oms.signer.bindings.CardPinRules(6u, 6u, true, 12u),
             )
             for ((stage, name) in listOf(

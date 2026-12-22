@@ -628,14 +628,6 @@ internal fun SessionController.keepAccountImpl() {
     }
 }
 
-internal fun SessionController.showCardAccountSelectionImpl() {
-    checkOwner()
-    if (!available() || state.value.page !in SessionController.cardEntryPages ||
-        !state.value.connectivity.offline || state.value.wallet != null || !supportsPinFirstTap(cardModel)) return
-    // Pre-tap upper bound from Rust; the tapped card's capabilities still decide the account read.
-    showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
-}
-
 internal fun SessionController.showAccountSelection(returnPage: HostPage, types: List<AccountType>) {
     val fixed = enrollmentPolicy?.accountNumber
     update {
@@ -654,8 +646,8 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
     if (type !in selection.types || account >= 0x80000000u ||
         (selection.fixedAccount != null && account != selection.fixedAccount)) return
     val activeProbe = when {
-        selection.returnPage != HostPage.CARD_FIRST_TAP -> true
-        state.value.cardSession.satochipFirstUseFallback -> true
+        selection.returnPage == HostPage.CARD_REAUTHORIZE -> true
+        selection.returnPage != HostPage.CARD_FIRST_TAP -> false
         cardModel == CardModel.KEYCARD4 -> keycardProbe?.isConfirmed() == true
         else -> satochipProbe?.isConfirmed() == true
     }
@@ -685,7 +677,7 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
                 )
             }
         }
-        else -> showCardFirstTap()
+        else -> return
     }
 }
 
@@ -697,7 +689,6 @@ internal fun SessionController.reselectCardAccountImpl() {
         showAccountSelection(HostPage.CARD_REAUTHORIZE, cardModelInfo(cardModel).accountTypes)
     } else {
         cancelCardIdentityFlow()
-        showCardAccountSelection()
     }
 }
 

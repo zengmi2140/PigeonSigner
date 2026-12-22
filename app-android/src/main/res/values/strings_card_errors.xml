@@ -36,7 +36,6 @@
   <string name="card_error_title_same_pin">New and current PIN must differ</string>
   <string name="card_error_title_pin_conflict">New PIN unavailable</string>
   <string name="card_error_title_puk_format">Invalid PUK format</string>
-  <string name="card_error_title_first_use">Confirm the safety notice first</string>
   <string name="card_error_title_unknown_write">Write result unconfirmed</string>
   <string name="card_error_title_reauthorization">Card verification required</string>
   <string name="card_error_title_connection">Card connection interrupted</string>
@@ -72,7 +71,6 @@
   <string name="card_error_message_same_pin">The new PIN matches the current PIN.\nCard settings were not modified.\nChoose a different PIN.</string>
   <string name="card_error_message_pin_conflict">This new 6-digit PIN conflicts with the default segment derived from the card PUK.\nCard settings were not modified.\nChoose another 6-digit PIN.</string>
   <string name="card_error_message_puk_format">The PUK length is invalid.\nNo card attempts will be used.\nEnter the complete 12-digit PUK.</string>
-  <string name="card_error_message_first_use">Confirm the safety notice before using this model for the first time.\nNo PIN was sent and the card is unaffected.\nGo back to confirm the notice, then tap the card again.</string>
   <string name="card_error_message_unknown_write">The connection was lost while changing the PIN. The card state is unknown.\nYour recovery phrase and funds are unaffected. The app won’t send the change again automatically.\nStart with a read-only check or perform one verification with the new PIN.</string>
   <string name="card_error_message_reauthorization">Verify the card again to continue.\nYour verified signing progress is unchanged.\nTap the card again and enter your PIN.</string>
   <string name="card_error_message_connection">The connection was lost. Hold the card steady against the phone and try again.</string>

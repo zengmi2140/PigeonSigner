@@ -135,16 +135,10 @@ fn simulator_v012_change_pin_and_sign_lifecycle() {
     assert!(probe1.initialized);
     assert!(probe1.seeded);
     assert!(!probe1.registered);
-    assert!(probe1.requires_first_use_risk_confirmation);
-    assert_eq!(
-        first_use.step(),
-        oms_ffi::CardCredentialStep::ConfirmFirstUseRisk
-    );
-    assert_eq!(
-        first_use.stage_old_pin(b"123456".to_vec()),
-        Err(oms_ffi::SessionError::CardFirstUseRiskNotConfirmed)
-    );
-    first_use.confirm_first_use_risk(true).unwrap();
+    let recovered = probe1
+        .identity_public_key
+        .expect("v0.12 Authentikey recovered without PIN");
+    assert_eq!(first_use.step(), oms_ffi::CardCredentialStep::CardReady);
 
     // Wrong old PIN fails once cleanly with remaining tries and does not change PIN.
     first_use.stage_old_pin(b"000000".to_vec()).unwrap();
@@ -166,6 +160,7 @@ fn simulator_v012_change_pin_and_sign_lifecycle() {
         .expect("bound key")
         .try_into()
         .unwrap();
+    assert_eq!(authentikey.as_slice(), recovered);
 
     // Stage 2: registered 0.12 locked-identity change PIN ("654321" -> "246810")
     let registered_session = oms_ffi::CardCredentialSession::new(
@@ -181,7 +176,6 @@ fn simulator_v012_change_pin_and_sign_lifecycle() {
         .probe_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .unwrap();
     assert!(probe2.registered);
-    assert!(!probe2.requires_first_use_risk_confirmation);
     registered_session
         .stage_old_pin(b"654321".to_vec())
         .unwrap();
@@ -221,7 +215,6 @@ fn simulator_v016_change_pin_and_sign_lifecycle() {
     assert!(probe1.initialized);
     assert!(probe1.seeded);
     assert!(!probe1.registered);
-    assert!(!probe1.requires_first_use_risk_confirmation);
     let authentikey: [u8; 33] = probe1
         .identity_public_key
         .expect("v0.16 Authentikey recovered without PIN")

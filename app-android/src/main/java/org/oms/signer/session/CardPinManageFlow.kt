@@ -21,7 +21,6 @@ internal interface CardPinManagePort : AutoCloseable {
     fun progress(): CardCredentialProgress
     fun hasStagedCredentials(): Boolean
     fun probeCard(channel: CardChannel, model: CardModel?): CardCredentialProbe
-    fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep
     fun stageOldPin(oldPin: ByteArray)
     fun stagePuk(puk: ByteArray)
     fun stageNewPin(newPin: ByteArray)
@@ -49,9 +48,6 @@ internal class FfiCardPinManagePort(
         CardChannelAdapter(channel).use { adapter ->
             if (model == null) session.probeCard(adapter) else session.probeCardForModel(adapter, model)
         }
-
-    override fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep =
-        session.confirmFirstUseRisk(accepted)
 
     override fun stageOldPin(oldPin: ByteArray) = session.stageOldPin(oldPin)
     override fun stagePuk(puk: ByteArray) = session.stagePuk(puk)
@@ -102,7 +98,6 @@ internal data class CardPinRegistrySnapshot(
 enum class CardPinManageStage {
     TAP_IDENTIFY,
     CARD_OVERVIEW,
-    FIRST_USE_RISK,
     ENTER_OLD_PIN,
     ENTER_PUK,
     ENTER_NEW_PIN,
@@ -158,7 +153,6 @@ class CardPinManageFlow internal constructor(
     private var registry: CardPinRegistrySnapshot? = null
     private var activeChannel: CardChannel? = null
     private var pendingUnknownTapMode: PendingUnknownTapMode? = null
-    private var firstUseRiskAccepted = false
     private var epoch = 0L
     private var taps = 0L
     private var inFlight = false
@@ -205,7 +199,6 @@ class CardPinManageFlow internal constructor(
         registry = effectiveSnapshot
         port = create(effectiveSnapshot.satochipRegistrations(), effectiveSnapshot.keycardKeys())
         closed = false
-        firstUseRiskAccepted = false
         epoch++
         taps++
         publish(
@@ -229,62 +222,16 @@ class CardPinManageFlow internal constructor(
         if (!ready() || view.stage != CardPinManageStage.CARD_OVERVIEW) return
         val probe = view.probe ?: return
         if (!probe.initialized || probe.pinBlocked) return
-        if (probe.requiresFirstUseRiskConfirmation && !firstUseRiskAccepted) {
-            publish(
-                view.copy(
-                    stage = CardPinManageStage.FIRST_USE_RISK,
-                    selectedAction = CardCredentialAction.CHANGE_PIN,
-                    waitingForTap = false,
-                    notice = null,
-                ),
-            )
-        } else {
-            port?.clearPendingCredentials()
-            publish(
-                view.copy(
-                    stage = CardPinManageStage.ENTER_OLD_PIN,
-                    selectedAction = CardCredentialAction.CHANGE_PIN,
-                    waitingForTap = false,
-                    pinRevision = view.pinRevision + 1,
-                    notice = null,
-                ),
-            )
-        }
-    }
-
-    fun confirmFirstUseRisk(accepted: Boolean) {
-        if (!ready() || view.stage != CardPinManageStage.FIRST_USE_RISK) return
-        val current = port ?: return
-        try {
-            val nextStep = current.confirmFirstUseRisk(accepted)
-            if (accepted && nextStep == CardCredentialStep.CARD_READY) {
-                firstUseRiskAccepted = true
-                publish(
-                    view.copy(
-                        stage = CardPinManageStage.ENTER_OLD_PIN,
-                        selectedAction = CardCredentialAction.CHANGE_PIN,
-                        pinRevision = view.pinRevision + 1,
-                        notice = null,
-                    ),
-                )
-            } else {
-                publish(
-                    view.copy(
-                        stage = CardPinManageStage.STOPPED,
-                        waitingForTap = false,
-                        notice = CardText.get(R.string.card_manage_unsaved_cancelled),
-                    ),
-                )
-            }
-        } catch (failure: Exception) {
-            publish(
-                view.copy(
-                    stage = CardPinManageStage.STOPPED,
-                    waitingForTap = false,
-                    notice = pinManageError(failure, view.probe?.model),
-                ),
-            )
-        }
+        port?.clearPendingCredentials()
+        publish(
+            view.copy(
+                stage = CardPinManageStage.ENTER_OLD_PIN,
+                selectedAction = CardCredentialAction.CHANGE_PIN,
+                waitingForTap = false,
+                pinRevision = view.pinRevision + 1,
+                notice = null,
+            ),
+        )
     }
 
     fun startUnblockPin() {
@@ -617,18 +564,9 @@ class CardPinManageFlow internal constructor(
                     }
                     val label = registry?.findLabel(value.probe.model, value.probe.identityPublicKey)
                         ?: expected?.displayName
-                    val nextStage = if (
-                        value.probe.initialized &&
-                        !value.probe.pinBlocked &&
-                        value.probe.requiresFirstUseRiskConfirmation
-                    ) {
-                        CardPinManageStage.FIRST_USE_RISK
-                    } else {
-                        CardPinManageStage.CARD_OVERVIEW
-                    }
                     publish(
                         view.copy(
-                            stage = nextStage,
+                            stage = CardPinManageStage.CARD_OVERVIEW,
                             waitingForTap = false,
                             probe = value.probe,
                             matchedCardLabel = label,
@@ -738,7 +676,6 @@ class CardPinManageFlow internal constructor(
         port?.clearPendingCredentials()
         pendingUnknownTapMode = null
         return when (view.stage) {
-            CardPinManageStage.FIRST_USE_RISK,
             CardPinManageStage.ENTER_OLD_PIN,
             CardPinManageStage.ENTER_PUK,
             CardPinManageStage.ENTER_NEW_PIN,

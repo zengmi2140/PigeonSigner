@@ -250,7 +250,7 @@ adb shell am instrument -w -e suite walletdetailui -e language "$LANG_TAG" "$RUN
 adb shell am instrument -w -e suite cardlanguage -e language "$LANG_TAG" "$RUNNER"
 ```
 
-按上面的双语、窄屏和放大字体组合运行，核对 Satochip 0.12 信任说明、恢复时的合成指纹核对、新 PIN 写入中断和 Keycard 重置确认：警告可滚动读完、指纹完整、操作可达；勾选备份确认前及取消勾选后，重置按钮均禁用。
+按上面的双语、窄屏和放大字体组合运行，在确认页展开「查看卡片身份信息」核对 Satochip 0.12 身份公钥与信任说明、恢复时的合成指纹核对、新 PIN 写入中断和 Keycard 重置确认：警告可滚动读完、指纹完整、操作可达；勾选备份确认前及取消勾选后，重置按钮均禁用。
 
 扫码与交易（截图仅用于公开夹具）：
 

@@ -5,7 +5,10 @@
 
 use aes::Aes128;
 use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
-use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, SecretKey, ecdh, ecdsa::Signature};
+use bitcoin::secp256k1::{
+    Message, PublicKey, Secp256k1, SecretKey, ecdh,
+    ecdsa::{RecoverableSignature, RecoveryId, Signature},
+};
 use hmac::{Hmac, KeyInit, Mac};
 use oms_signer_api::CardChannel;
 use sha1::Sha1;
@@ -55,7 +58,6 @@ pub(crate) struct SecureChannel {
     pending_binding: Option<HandshakeProof>,
     active: bool,
     initialization: bool,
-    pin_change_first_use: bool,
     profile: CardProfile,
 }
 
@@ -67,7 +69,6 @@ enum IdentityState {
     NeedFirstInitializationIdentity,
     NeedSecondInitializationIdentity,
     NeedAuthentikey,
-    NeedExportAuthentikey,
     NeedBinding,
     Closed,
 }
@@ -139,20 +140,6 @@ impl SecureChannel {
         Ok(secure)
     }
 
-    /// Separate bootstrap policy for unregistered v0.12 PIN changes after explicit
-    /// first-use risk confirmation: verifies the PIN first, then exports the
-    /// Authentikey via 0xAD (available even when unseeded) before binding the
-    /// handshake and permitting `CHANGE_PIN`.
-    pub(crate) fn open_pin_change_first_use(
-        channel: &dyn CardChannel,
-        random: &mut dyn RandomSource,
-        profile: CardProfile,
-    ) -> Result<(Self, Handshake), ProtocolError> {
-        let (mut secure, handshake) = Self::open_for_profile(channel, random, None, profile)?;
-        secure.pin_change_first_use = true;
-        Ok((secure, handshake))
-    }
-
     #[cfg(test)]
     pub(crate) fn open_with_random(
         channel: &dyn CardChannel,
@@ -175,8 +162,10 @@ impl SecureChannel {
         result
     }
 
-    /// Opens a handshake without PIN to verify whether the card matches one of
-    /// `candidates` (0.12 and 0.16) or to recover its self-reported key (0.16).
+    /// Matches the card against `candidates` or recovers its self-reported key
+    /// without a PIN. Protocol 0.16 reports its key in the handshake. Protocol
+    /// 0.12 does not, so an unregistered 0.12 card is asked for a second
+    /// handshake and its key is recovered from the two signatures.
     /// No session keys are retained and no encrypted commands are sent.
     pub(crate) fn probe_handshake(
         channel: &dyn CardChannel,
@@ -204,7 +193,7 @@ impl SecureChannel {
 pub(crate) enum HandshakeProbeResult {
     Matched(PublicKey),
     UnregisteredV0_16(PublicKey),
-    UnregisteredV0_12,
+    UnregisteredV0_12(PublicKey),
 }
 
 fn exchange_handshake(
@@ -269,9 +258,44 @@ fn probe_handshake_inner(
                     return Ok(HandshakeProbeResult::Matched(*candidate));
                 }
             }
-            Ok(HandshakeProbeResult::UnregisteredV0_12)
+            let (second, secret_key) = exchange_handshake(channel, random, None, profile)?;
+            drop(secret_key);
+            let second = second.proof.ok_or(ProtocolError::UnverifiedIdentity)?;
+            unique_common_signer(&proof, &second)
+                .map(HandshakeProbeResult::UnregisteredV0_12)
+                .ok_or(ProtocolError::UnverifiedIdentity)
         }
     }
+}
+
+/// One ECDSA signature fits several public keys, so a single 0.12 handshake
+/// cannot name its signer. Only a key that fits both handshakes is accepted,
+/// and only when no other key does.
+fn unique_common_signer(first: &HandshakeProof, second: &HandshakeProof) -> Option<PublicKey> {
+    let mut common = possible_signers(first).filter(|key| {
+        verify_signature(&second.signed_message, &second.authentikey_signature, key).is_ok()
+    });
+    let key = common.next()?;
+    common.all(|other| other == key).then_some(key)
+}
+
+fn possible_signers(proof: &HandshakeProof) -> impl Iterator<Item = PublicKey> + '_ {
+    let compact = parse_der_signature(&proof.authentikey_signature)
+        .ok()
+        .map(|mut signature| {
+            signature.normalize_s();
+            signature.serialize_compact()
+        });
+    let message = digest_message(&proof.signed_message);
+    let secp = Secp256k1::verification_only();
+    (0..4).filter_map(move |id| {
+        let recovery_id = RecoveryId::from_i32(id).ok()?;
+        let signature = RecoverableSignature::from_compact(&compact?, recovery_id).ok()?;
+        let key = secp.recover_ecdsa(&message, &signature).ok()?;
+        verify_signature(&proof.signed_message, &proof.authentikey_signature, &key)
+            .is_ok()
+            .then_some(key)
+    })
 }
 
 fn establish_inner(
@@ -299,7 +323,6 @@ fn establish_inner(
             pending_binding,
             active: true,
             initialization: false,
-            pin_change_first_use: false,
             profile,
         },
         handshake,
@@ -420,13 +443,6 @@ impl SecureChannel {
                     && command.p2 == 0
                     && command.data.is_empty()
             }
-            IdentityState::NeedExportAuthentikey => {
-                command.cla == apdu::CLA_SATOCHIP
-                    && command.ins == apdu::INS_GET_AUTHENTIKEY
-                    && command.p1 == 0
-                    && command.p2 == 0
-                    && command.data.is_empty()
-            }
             IdentityState::NeedBinding | IdentityState::Closed => false,
         };
         if !allowed {
@@ -476,8 +492,6 @@ impl SecureChannel {
             IdentityState::NeedPin => {
                 self.identity_state = if self.initialization {
                     IdentityState::NeedFirstInitializationIdentity
-                } else if self.pin_change_first_use {
-                    IdentityState::NeedExportAuthentikey
                 } else {
                     IdentityState::NeedAuthentikey
                 }
@@ -488,9 +502,7 @@ impl SecureChannel {
             IdentityState::NeedSecondInitializationIdentity => {
                 self.identity_state = IdentityState::NeedBinding
             }
-            IdentityState::NeedAuthentikey | IdentityState::NeedExportAuthentikey => {
-                self.identity_state = IdentityState::NeedBinding
-            }
+            IdentityState::NeedAuthentikey => self.identity_state = IdentityState::NeedBinding,
             IdentityState::Verified | IdentityState::NeedBinding | IdentityState::Closed => {}
         }
         Ok(plaintext)

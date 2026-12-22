@@ -177,6 +177,30 @@ fn satochip_012_handshake_response() -> Vec<u8> {
     unhex(values["handshake"]["response_payload"].as_str().unwrap())
 }
 
+fn satochip_012_second_handshake_response(name: &str) -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v012-identity-recovery.json"
+    ))
+    .unwrap();
+    unhex(
+        values["handshakes"][name]["response_payload"]
+            .as_str()
+            .unwrap(),
+    )
+}
+
+fn satochip_012_authentikey() -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v012-identity-recovery.json"
+    ))
+    .unwrap();
+    unhex(
+        values["authentikey_public_key_compressed"]
+            .as_str()
+            .unwrap(),
+    )
+}
+
 fn satochip_016_seeded_status() -> Vec<u8> {
     let values: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../test-vectors/satochip/v0.16/signer-vectors.json"
@@ -389,33 +413,32 @@ fn constructor_rejects_malformed_registry_keys_fail_closed() {
 }
 
 #[test]
-fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_key() {
-    // 1. Unregistered Satochip 0.12 enters ConfirmFirstUseRisk and blocks prepare before confirmation.
+fn satochip_unregistered_012_and_016_lock_the_handshake_key_before_any_credential() {
+    // 1. Unregistered Satochip 0.12 gets its Authentikey from two handshakes.
     let session_012 = CardCredentialSession::new(vec![], vec![], false).unwrap();
     let (card_012, _) = channel(vec![
         with_sw(Vec::new(), 0x9000),
         with_sw(satochip_012_seeded_status(), 0x9000),
         with_sw(satochip_012_handshake_response(), 0x9000),
+        with_sw(
+            satochip_012_second_handshake_response("second_low_s"),
+            0x9000,
+        ),
     ]);
     let probe_012 = session_012.probe_card(card_012).unwrap();
     assert_eq!(probe_012.model, CardModel::SatochipV0_12);
     assert!(probe_012.initialized);
     assert!(probe_012.seeded);
     assert!(!probe_012.registered);
-    assert!(probe_012.requires_first_use_risk_confirmation);
+    assert_eq!(
+        probe_012.identity_public_key,
+        Some(satochip_012_authentikey())
+    );
+    assert!(probe_012.identity_fingerprint.is_some());
     assert_eq!(probe_012.pin_rules.min_len, 4);
     assert_eq!(probe_012.pin_rules.max_len, 16);
     assert!(!probe_012.pin_rules.digits_only);
-    assert_eq!(session_012.step(), CardCredentialStep::ConfirmFirstUseRisk);
-
-    assert_eq!(
-        session_012.stage_old_pin(b"123456".to_vec()),
-        Err(SessionError::CardFirstUseRiskNotConfirmed)
-    );
-    assert_eq!(
-        session_012.confirm_first_use_risk(true),
-        Ok(CardCredentialStep::CardReady)
-    );
+    assert_eq!(session_012.step(), CardCredentialStep::CardReady);
 
     // Too-short PIN, same PIN, and confirmation mismatch are rejected locally via staged entry.
     assert_eq!(
@@ -453,7 +476,7 @@ fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_
         Err(SessionError::SessionEnded)
     );
 
-    // 2. Unregistered Satochip 0.16 gets its Authentikey from the first handshake and skips v0.12 risk gate.
+    // 2. Unregistered Satochip 0.16 gets its Authentikey from the first handshake.
     let (hs_016, key_016) = satochip_016_handshake();
     let session_016 = CardCredentialSession::new(vec![], vec![], false).unwrap();
     let (card_016, _) = channel(vec![
@@ -463,10 +486,63 @@ fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_
     let probe_016 = session_016.probe_card(card_016).unwrap();
     assert_eq!(probe_016.model, CardModel::SatochipV0_16);
     assert!(!probe_016.registered);
-    assert!(!probe_016.requires_first_use_risk_confirmation);
     assert_eq!(probe_016.identity_public_key, Some(key_016));
     assert!(probe_016.identity_fingerprint.is_some());
     assert_eq!(session_016.step(), CardCredentialStep::CardReady);
+}
+
+#[test]
+fn unregistered_012_without_one_recovered_identity_never_reaches_credential_entry() {
+    for second in ["first", "other_card"] {
+        let session = CardCredentialSession::new(vec![], vec![], false).unwrap();
+        let (card, traffic) = channel(vec![
+            with_sw(Vec::new(), 0x9000),
+            with_sw(satochip_012_seeded_status(), 0x9000),
+            with_sw(satochip_012_handshake_response(), 0x9000),
+            with_sw(satochip_012_second_handshake_response(second), 0x9000),
+        ]);
+        assert_eq!(
+            session.probe_card(card),
+            Err(SessionError::InvalidCardIdentity),
+            "{second}"
+        );
+        assert_eq!(session.step(), CardCredentialStep::WaitingForCard);
+        assert_eq!(
+            session.stage_old_pin(b"123456".to_vec()),
+            Err(SessionError::InvalidState),
+            "{second}"
+        );
+        assert_eq!(traffic.lock().unwrap().commands.len(), 4, "{second}");
+    }
+}
+
+#[test]
+fn unregistered_012_change_pin_refuses_another_card_before_any_credential() {
+    let session = CardCredentialSession::new(vec![], vec![], false).unwrap();
+    let (card, _) = channel(vec![
+        with_sw(Vec::new(), 0x9000),
+        with_sw(satochip_012_seeded_status(), 0x9000),
+        with_sw(satochip_012_handshake_response(), 0x9000),
+        with_sw(
+            satochip_012_second_handshake_response("second_low_s"),
+            0x9000,
+        ),
+    ]);
+    session.probe_card(card).unwrap();
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
+    session.confirm_new_pin(b"654321".to_vec()).unwrap();
+
+    let (other, traffic) = channel(vec![
+        with_sw(Vec::new(), 0x9000),
+        with_sw(satochip_012_seeded_status(), 0x9000),
+        with_sw(satochip_012_second_handshake_response("other_card"), 0x9000),
+    ]);
+    assert_eq!(
+        session.submit_on_card(other).err(),
+        Some(SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(traffic.lock().unwrap().commands.len(), 3);
 }
 
 #[test]

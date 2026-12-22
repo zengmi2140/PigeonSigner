@@ -1,10 +1,9 @@
 //! Cross-family card PIN change & Keycard PUK unblock orchestration.
 //!
 //! Enforces zero-PIN first-tap probing across Satochip (`0.12` / `0.16`) and
-//! Keycard (`4.0`), card-identity locking before credential bytes when the
-//! protocol supports it, explicit first-use disclosure on unregistered Satochip
-//! `0.12`, strict single-send semantics without retries on uncertain outcomes,
-//! and Tier B pending-credential erasure without ending `:session`.
+//! Keycard (`4.0`), card-identity locking before credential bytes, strict
+//! single-send semantics without retries on uncertain outcomes, and Tier B
+//! pending-credential erasure without ending `:session`.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
@@ -18,7 +17,7 @@ use oms_signer_keycard::{
 use oms_signer_satochip::{
     CardProfile, ConfirmedCardIdentity, InitializationCardState, PinCardStatus,
     PinChangeAttemptError, PinChangeError, SatochipError, SatochipProbeOutcome, SecretPin,
-    change_pin_first_use_v012, change_pin_locked, check_pin_status, probe_pin_status_open,
+    change_pin_locked, check_pin_status, probe_pin_status_open,
     verify_pin_once as verify_satochip_pin_once,
 };
 use zeroize::Zeroizing;
@@ -37,7 +36,6 @@ pub enum CardCredentialAction {
 pub enum CardCredentialStep {
     WaitingForCard,
     CardReady,
-    ConfirmFirstUseRisk,
     ReadyToSubmit,
     UnknownOutcome,
     Completed,
@@ -72,7 +70,6 @@ pub struct CardCredentialProbe {
     pub identity_fingerprint: Option<String>,
     pub issuer: Option<KeycardIssuer>,
     pub supports_puk_unblock: bool,
-    pub requires_first_use_risk_confirmation: bool,
     pub pin_rules: CardPinRules,
 }
 
@@ -107,7 +104,6 @@ struct SessionInner {
     step: CardCredentialStep,
     probe: Option<CardCredentialProbe>,
     locked_identity: Option<[u8; 33]>,
-    first_use_risk_confirmed: bool,
     action: Option<CardCredentialAction>,
     secrets: CardCredentialSecrets,
     in_flight: Option<Arc<CardChannelAdapter>>,
@@ -148,7 +144,6 @@ impl CardCredentialSession {
                 step: CardCredentialStep::WaitingForCard,
                 probe: None,
                 locked_identity: None,
-                first_use_risk_confirmed: false,
                 action: None,
                 secrets: CardCredentialSecrets::default(),
                 in_flight: None,
@@ -211,42 +206,13 @@ impl CardCredentialSession {
         let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         let (probe, locked_identity) = result?;
-        let next_step = if probe.initialized
-            && !probe.pin_blocked
-            && probe.requires_first_use_risk_confirmation
-        {
-            CardCredentialStep::ConfirmFirstUseRisk
-        } else {
-            CardCredentialStep::CardReady
-        };
         inner.probe = Some(probe.clone());
         inner.locked_identity = locked_identity;
-        inner.first_use_risk_confirmed = false;
         inner.action = None;
         inner.mutation_action = None;
         inner.unknown_verify_used = false;
-        inner.step = next_step;
+        inner.step = CardCredentialStep::CardReady;
         Ok(probe)
-    }
-
-    /// Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
-    pub fn confirm_first_use_risk(
-        &self,
-        accepted: bool,
-    ) -> Result<CardCredentialStep, SessionError> {
-        let mut inner = self.lock_inner();
-        if inner.step != CardCredentialStep::ConfirmFirstUseRisk {
-            return Err(SessionError::InvalidState);
-        }
-        if accepted {
-            inner.first_use_risk_confirmed = true;
-            inner.step = CardCredentialStep::CardReady;
-        } else {
-            inner.secrets.clear();
-            inner.action = None;
-            inner.step = CardCredentialStep::Ended;
-        }
-        Ok(inner.step)
     }
 
     pub fn has_staged_credentials(&self) -> bool {
@@ -265,9 +231,6 @@ impl CardCredentialSession {
             return Err(SessionError::InvalidState);
         };
         match inner.step {
-            CardCredentialStep::ConfirmFirstUseRisk => {
-                return Err(SessionError::CardFirstUseRiskNotConfirmed);
-            }
             CardCredentialStep::CardReady => {}
             CardCredentialStep::Ended => return Err(SessionError::SessionEnded),
             _ => return Err(SessionError::InvalidState),
@@ -277,9 +240,6 @@ impl CardCredentialSession {
         }
         if probe.pin_blocked {
             return Err(SessionError::CardPinBlocked);
-        }
-        if probe.requires_first_use_risk_confirmation && !inner.first_use_risk_confirmed {
-            return Err(SessionError::CardFirstUseRiskNotConfirmed);
         }
         validate_pin_format(probe.model, old_pin.as_slice())?;
         inner.secrets.clear();
@@ -413,16 +373,7 @@ impl CardCredentialSession {
         &self,
         channel: Arc<CardChannelAdapter>,
     ) -> Result<CardCredentialResult, SessionError> {
-        let (
-            op_seq,
-            model,
-            action,
-            locked_identity,
-            first_use_risk_confirmed,
-            mut old_pin,
-            mut puk,
-            mut new_pin,
-        ) = {
+        let (op_seq, model, action, locked_identity, mut old_pin, mut puk, mut new_pin) = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::ReadyToSubmit || inner.in_flight.is_some() {
                 return Err(reject_with_channel(
@@ -456,7 +407,6 @@ impl CardCredentialSession {
                 model,
                 action,
                 inner.locked_identity,
-                inner.first_use_risk_confirmed,
                 old_pin,
                 puk,
                 new_pin,
@@ -469,7 +419,6 @@ impl CardCredentialSession {
             model,
             action,
             locked_identity,
-            first_use_risk_confirmed,
             old_pin.take(),
             puk.take(),
             new_pin.take(),
@@ -805,7 +754,6 @@ impl CardCredentialSession {
                     identity_fingerprint: None,
                     issuer: None,
                     supports_puk_unblock: false,
-                    requires_first_use_risk_confirmation: false,
                     pin_rules: keycard_pin_rules(),
                 },
                 None,
@@ -854,7 +802,6 @@ impl CardCredentialSession {
                         identity_fingerprint: Some(format_identity_fingerprint(&identity_pk)),
                         issuer,
                         supports_puk_unblock: initialized && pin_blocked,
-                        requires_first_use_risk_confirmation: false,
                         pin_rules: keycard_pin_rules(),
                     },
                     Some(identity_pk),
@@ -871,7 +818,6 @@ impl CardCredentialSession {
         model: CardModel,
         action: CardCredentialAction,
         locked_identity: Option<[u8; 33]>,
-        first_use_risk_confirmed: bool,
         old_pin: Option<Zeroizing<Vec<u8>>>,
         puk: Option<Zeroizing<Vec<u8>>>,
         new_pin: Option<Zeroizing<Vec<u8>>>,
@@ -891,29 +837,18 @@ impl CardCredentialSession {
                     .map_err(|_| SubmitFailure::Definite(SessionError::InvalidPin))?;
                 let new_secret = SecretPin::new(new_pin.to_vec())
                     .map_err(|_| SubmitFailure::Definite(SessionError::InvalidPin))?;
-                if let Some(key) = locked_identity {
-                    let profile = satochip::backend_profile(model)
+                let Some(key) = locked_identity else {
+                    return Err(SubmitFailure::Definite(SessionError::InvalidCardIdentity));
+                };
+                let profile = satochip::backend_profile(model)
+                    .map_err(|e| SubmitFailure::Definite(satochip::map_card_error(e)))?;
+                let identity =
+                    ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&key, profile)
                         .map_err(|e| SubmitFailure::Definite(satochip::map_card_error(e)))?;
-                    let identity =
-                        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&key, profile)
-                            .map_err(|e| SubmitFailure::Definite(satochip::map_card_error(e)))?;
-                    change_pin_locked(channel.as_ref(), &identity, old_secret, new_secret, |key| {
-                        self.mark_mutation(op_seq, channel, action, key)
-                    })
-                    .map_err(map_satochip_attempt_error)
-                } else if model == CardModel::SatochipV0_12 {
-                    change_pin_first_use_v012(
-                        channel.as_ref(),
-                        old_secret,
-                        new_secret,
-                        first_use_risk_confirmed,
-                        |key| self.mark_mutation(op_seq, channel, action, key),
-                    )
-                    .map(|_| ())
-                    .map_err(map_satochip_attempt_error)
-                } else {
-                    Err(SubmitFailure::Definite(SessionError::InvalidCardIdentity))
-                }
+                change_pin_locked(channel.as_ref(), &identity, old_secret, new_secret, |key| {
+                    self.mark_mutation(op_seq, channel, action, key)
+                })
+                .map_err(map_satochip_attempt_error)
             }
             (CardModel::Keycard4, CardCredentialAction::ChangePin) => {
                 let Some(old_pin) = old_pin else {
@@ -1093,13 +1028,13 @@ fn probe_from_satochip(status: PinCardStatus) -> (CardCredentialProbe, Option<[u
     let model = satochip::model_from_profile(status.profile);
     let initialized = status.initialization_state != InitializationCardState::NeedsSetup;
     let seeded = status.initialization_state == InitializationCardState::Seeded;
-    let (registered, key, requires_risk) = match status.identity {
-        Some(SatochipProbeOutcome::Matched { authentikey, .. }) => (true, Some(authentikey), false),
-        Some(SatochipProbeOutcome::UnregisteredV0_16 { authentikey }) => {
-            (false, Some(authentikey), false)
-        }
-        Some(SatochipProbeOutcome::UnregisteredV0_12) => (false, None, true),
-        None => (false, None, false),
+    let (registered, key) = match status.identity {
+        Some(SatochipProbeOutcome::Matched { authentikey, .. }) => (true, Some(authentikey)),
+        Some(
+            SatochipProbeOutcome::UnregisteredV0_16 { authentikey }
+            | SatochipProbeOutcome::UnregisteredV0_12 { authentikey },
+        ) => (false, Some(authentikey)),
+        None => (false, None),
     };
     (
         CardCredentialProbe {
@@ -1114,7 +1049,6 @@ fn probe_from_satochip(status: PinCardStatus) -> (CardCredentialProbe, Option<[u
             identity_fingerprint: key.map(|k| format_identity_fingerprint(&k)),
             issuer: None,
             supports_puk_unblock: false,
-            requires_first_use_risk_confirmation: requires_risk,
             pin_rules: satochip_pin_rules(),
         },
         key,
@@ -1215,9 +1149,6 @@ fn map_satochip_pin_error(error: PinChangeError) -> SessionError {
         PinChangeError::WrongPin { remaining: None } => SessionError::CardPinRejected,
         PinChangeError::PinBlocked => SessionError::CardPinBlocked,
         PinChangeError::Uninitialized => SessionError::CardUninitialized,
-        PinChangeError::FirstUseRiskNotConfirmed | PinChangeError::IdentityVerificationRequired => {
-            SessionError::CardFirstUseRiskNotConfirmed
-        }
         PinChangeError::Satochip(SatochipError::InvalidPinLength) => SessionError::InvalidPin,
         PinChangeError::Satochip(inner) => satochip::map_card_error(inner),
     }

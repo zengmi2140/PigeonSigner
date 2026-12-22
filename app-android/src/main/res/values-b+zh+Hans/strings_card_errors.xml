@@ -36,7 +36,6 @@
   <string name="card_error_title_same_pin">新旧 PIN 不能相同</string>
   <string name="card_error_title_pin_conflict">新 PIN 不可用</string>
   <string name="card_error_title_puk_format">PUK 格式不正确</string>
-  <string name="card_error_title_first_use">请先确认安全提示</string>
   <string name="card_error_title_unknown_write">写入结果尚未确认</string>
   <string name="card_error_title_reauthorization">需要重新贴卡验证</string>
   <string name="card_error_title_connection">卡片连接已中断</string>
@@ -72,7 +71,6 @@
   <string name="card_error_message_same_pin">新 PIN 与当前正在使用的 PIN 相同。\n卡片设置没有被修改。\n请换一组不同的数字作为新 PIN。</string>
   <string name="card_error_message_pin_conflict">该 6 位新 PIN 与此卡片 PUK 的默认派生片段冲突。\n卡片设置没有被修改。\n请更换其他 6 位数字。</string>
   <string name="card_error_message_puk_format">输入的 PUK 位数不正确。\n不会消耗卡片尝试次数。\n请输入完整的 12 位数字 PUK。</string>
-  <string name="card_error_message_first_use">该型号首次使用前需要先确认安全提示。\n未发送 PIN，卡片不受影响。\n请返回确认提示后再贴卡继续。</string>
   <string name="card_error_message_unknown_write">写入新 PIN 期间连接中断，卡片状态尚不明确。\n你的助记词和资金没有受到影响，系统已禁止自动重发。\n请先只读检查卡片状态，或用新 PIN 执行一次单次验证。</string>
   <string name="card_error_message_reauthorization">当前操作需要重新验证卡片身份。\n已核对的交易进度不受影响。\n请再次贴卡并输入 PIN。</string>
   <string name="card_error_message_connection">卡片可能移开了或没有贴稳，请放稳后重试。</string>

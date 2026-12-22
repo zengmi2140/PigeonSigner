@@ -46,14 +46,15 @@
 | 项目 | 0.12 / Applet 0.5 | 0.16 / Applet 0.1 |
 | --- | --- | --- |
 | `INIT_SECURE_CHANNEL` 响应 | `[x \| 自签名 \| authentikey 签名]` | 末尾追加 `[coordx_size(2) \| authentikey_coordx(32)]`，须正好到达响应末尾；用坐标与签名无歧义恢复 `Authentikey` 并验签 |
-| 身份读取命令（`0x73`/`0xAD`/`0x98`） | 需要先过 PIN；未登记 0.12 首次读取账户时的兜底路径在 `VERIFY_PIN` 后调一次 `0x73` 补验握手签名 | 不需要 PIN（未写种子时 `0x73` 返回 `0x9C14`）；初始化、重置等流程用 `0xAD` 交叉核对身份 |
+| 身份读取命令（`0x73`/`0xAD`/`0x98`） | 需要先过 PIN；未登记卡的首贴身份不用这些命令，改由两次握手签名恢复 | 不需要 PIN（未写种子时 `0x73` 返回 `0x9C14`）；初始化、重置等流程用 `0xAD` 交叉核对身份 |
 | 新建安全通道对 PIN 的影响 | PIN 状态保留到 deselect | 注销 PIN 并关闭旧通道（需 PIN 的操作在新通道内重新验证） |
 | 客户端请求 | 随机 IV、长度、AES-CBC 密文与 HMAC-SHA1 | 相同 |
 | 卡片响应 | 只有随机 IV、密文长度与 AES-CBC 密文，**无响应 MAC** | **仍无响应 MAC** |
 | 无数据响应（`VERIFY_PIN`、`SETUP`、`0xFD`） | 仅外层 `0x9000`，无加密信封 | 相同 |
 
 - **`BIP32_GET_AUTHENTIKEY`（`0x73`）响应**：仅含 `x_coordinate_length(2)=32 || x_coordinate(32) || signature_length(2) || self_signature(DER)`，须验证签名并从 32 字节 X 坐标恢复压缩公钥，不得按 64 字节未压缩点解析。
-- **添加钱包时的身份探测与账户读取**：首贴（`SatochipIdentityProbe`）在同一连接内完成识别与零 PIN `INIT_SECURE_CHANNEL`，用本机登记库同卡型全部候选 `Authentikey` 验签握手。命中已登记卡直接锁定公钥，二贴走 `authorize_locked`（先验新握手再发 PIN）；未命中且为 `0.16` 时在零 PIN 下恢复自报 `Authentikey`，确认后同样走 `authorize_locked`；仅登记库未命中且为 `0.12` 时，经用户明确确认首次风险后允许一次先发 PIN 的兜底通道（PIN 前仅允 `VERIFY_PIN`，之后仅允一次 `0x73` 并补验握手签名）。同一会话后续全部通道必须先验锁定 `Authentikey` 再发 PIN。卡片 `Authentikey` 与 BIP32 主密钥指纹互不替代。
+- **添加钱包时的身份探测与账户读取**：首贴（`SatochipIdentityProbe`）在同一连接内完成识别与零 PIN `INIT_SECURE_CHANNEL`，用本机登记库同卡型全部候选 `Authentikey` 验签握手。命中已登记卡直接锁定公钥，二贴走 `authorize_locked`（先验新握手再发 PIN）；未命中时在零 PIN 下恢复自报 `Authentikey`，用户确认后同样走 `authorize_locked`。同一会话后续全部通道必须先验锁定 `Authentikey` 再发 PIN。卡片 `Authentikey` 与 BIP32 主密钥指纹互不替代。
+- **`0.12` 首贴恢复身份**：握手响应不带 `Authentikey` 坐标，单个 ECDSA 签名会恢复出多个候选公钥。未命中登记库时，在同一连接内用新的临时公钥再发一次 `INIT_SECURE_CHANNEL`，对每次响应的 `Authentikey` 签名分别恢复候选并逐个验签，取两组交集。恰有一个公钥时采用；为空（两次身份不同）或多于一个（如同一响应重放）时返回协议错误并关闭通道，不自动重试，也不改为先发 PIN。命中登记卡只需一次握手。首贴只读，不发送 PIN。`0.12` Applet 不限制连续握手，后一次握手替换前一次会话；依据为固定源码，实体卡验收状态见 [06](../06-当前状态与待办.md)。
 - **无响应 MAC 补偿与失败关闭**：每次重新贴卡须重建安全通道，会话密钥与 IV 不跨贴复用。不得把无 MAC 响应称为已认证；须验证所有内嵌签名（握手、`Authentikey`、派生子公钥自签名、`0x9A` 挑战签名）及精确长度、填充、数据结构与外层 `SW == 0x9000`：
   - `0x73`/`0xAD`/`0x6C`、`0x6D`（链码与公钥）、`0x7C`（Schnorr tweak）、`0x7A`/`0x7B`（ECDSA / Schnorr 签名）与 `0x98`（与 `0xAD`/`0x73` 交叉核对）：即便翻转 `IV[0..12]` 通过 CBC 解密与 PKCS#7 填充检查，仍由内嵌签名、预期身份／xpub 比对与 `oms-core` 独立验签拦截。
   - `SELECT`/`GET_STATUS`、恢复出厂、`VERIFY_PIN`/`SETUP` 的 `SW` 无响应认证，仅作失败关闭与禁止静默降级。
@@ -127,8 +128,7 @@
 
 - APDU 为 `CLA=0xB0, INS=0x44, P1=0x00, P2=0x00`（经 `PROCESS_SECURE_CHANNEL` 加密发送），载荷 `[old_len(1) || old_pin || new_len(1) || new_pin]`，长度规则与用户 PIN 一致为 4–16 字节。
 - 成功响应为空数据 `0x9000`（**无响应 MAC**）；错误状态字包括 `0x63C0 | remaining`、`0x9C02`（PIN 错误且无细化剩余次数时按卡状态收口）及 `0x6983`（PIN 已锁定）。Satochip 在 PIN 锁定后不支持应用内 PUK 解锁。
-- **已登记与 `0.16` 卡片**：首贴零 PIN 验证或抽取 `Authentikey`；二贴输入旧 PIN 与新 PIN 后先以同一 `Authentikey` 验证新握手，通过后顺序发送 `VERIFY_PIN` 与一次 `INS 0x44`。
-- **底层兼容路径（UI 不开放未登记卡）**：未登记 `0.12` Applet 不允许无 PIN 读取 `Authentikey`，须显式确认首次风险（`confirm_first_use_risk(true)`）后才放行输入；二贴在单次安全通道内顺序执行 `VERIFY_PIN(old_pin)` → `EXPORT_AUTHENTIKEY`（`INS 0xAD` Case-1 `B0 AD 00 00`，不论卡上是否已写种子均可读回 `x(32) || sig`）→ 补验本次握手签名 → 发送一次 `INS 0x44`；全程不在手机或 Rust 跨贴留存 PIN。
+- **两版卡片**：首贴零 PIN 验证或抽取 `Authentikey`；二贴输入旧 PIN 与新 PIN 后先以同一 `Authentikey` 验证新握手，通过后顺序发送 `VERIFY_PIN` 与一次 `INS 0x44`。
 
 ## 8. 恢复出厂
 

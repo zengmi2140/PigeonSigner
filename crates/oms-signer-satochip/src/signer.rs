@@ -35,9 +35,9 @@ pub enum SatochipProbeOutcome {
     /// Protocol 0.16 recovered a valid Authentikey that signed the handshake,
     /// but it was not in the registered candidate list.
     UnregisteredV0_16 { authentikey: [u8; 33] },
-    /// Protocol 0.12 did not match any registered candidate key and cannot
-    /// expose its Authentikey before PIN verification.
-    UnregisteredV0_12,
+    /// Protocol 0.12 signed two handshakes with the same Authentikey, recovered
+    /// without a PIN, but it was not in the registered candidate list.
+    UnregisteredV0_12 { authentikey: [u8; 33] },
 }
 
 /// Result of a zero-PIN Satochip probe on a channel left open for cross-family
@@ -176,8 +176,10 @@ pub(crate) fn probe_identity_for_status_open(
                 authentikey: key.serialize(),
             }
         }
-        crate::secure_channel::HandshakeProbeResult::UnregisteredV0_12 => {
-            SatochipProbeOutcome::UnregisteredV0_12
+        crate::secure_channel::HandshakeProbeResult::UnregisteredV0_12(key) => {
+            SatochipProbeOutcome::UnregisteredV0_12 {
+                authentikey: key.serialize(),
+            }
         }
     })
 }
@@ -378,6 +380,9 @@ pub struct SatochipSigner {
 impl SatochipSigner {
     /// Runs the restricted first-use flow: SELECT, status rejection checks,
     /// one PIN verification, one Authentikey read, then channel close.
+    /// The PIN is sent before the card identity is known, so this is for
+    /// desktop tools with dedicated test cards. Products probe the identity
+    /// first and use [`Self::authorize`].
     pub fn bootstrap_identity(
         channel: &dyn oms_signer_api::CardChannel,
         pin: SecretPin,
@@ -389,7 +394,8 @@ impl SatochipSigner {
     /// Session first-use authorization on one tap with one PIN: SELECT, status
     /// rejection checks, one PIN verification, one Authentikey read, then the
     /// Authentikey must have signed this channel's handshake. The returned
-    /// identity is trusted only for the current session.
+    /// identity is trusted only for the current session. Desktop tools only,
+    /// for the reason given on [`Self::bootstrap_identity`].
     pub fn authorize_first_use(
         channel: Arc<dyn oms_signer_api::CardChannel>,
         pin: SecretPin,

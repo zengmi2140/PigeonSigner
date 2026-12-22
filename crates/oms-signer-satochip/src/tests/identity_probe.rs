@@ -155,34 +155,8 @@ fn satochip_first_pin_active_mitm_and_zero_pin_probe_behavior() {
         "probe must send zero PIN / encrypted APDUs"
     );
 
-    // 2. Active MITM presenting a different 0.12 card fails to match the registered key
-    // and is refused before any PIN is sent when authorize() is attempted with the locked key.
-    let mitm_probe = FakeChannel::new(vec![
-        Ok(with_status(Vec::new(), 0x9000)),
-        Ok(with_status(
-            signer_vector_bytes(&["status", "response_data_supported_profile"]),
-            0x9000,
-        )),
-        Ok(with_status(
-            vector_bytes(&["handshake", "response_payload"]),
-            0x9000,
-        )),
-    ]);
-    assert_eq!(
-        crate::probe_signing_identity(
-            &mitm_probe,
-            Some(crate::CardProfile::V0_12),
-            &[(crate::CardProfile::V0_12, other_key)],
-        ),
-        Ok(crate::SatochipProbeOutcome::UnregisteredV0_12)
-    );
-    assert!(
-        mitm_probe
-            .commands()
-            .iter()
-            .all(|cmd| cmd[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL)
-    );
-
+    // 2. A 0.12 card presented under another card's registered key is refused
+    // before any PIN when authorize() runs with the locked key.
     let mitm_auth = Arc::new(FakeChannel::new(vec![
         Ok(with_status(Vec::new(), 0x9000)),
         Ok(with_status(
@@ -265,6 +239,136 @@ fn satochip_first_pin_active_mitm_and_zero_pin_probe_behavior() {
             authentikey: v016_key,
         })
     );
+}
+
+fn v012_recovery_vectors() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v012-identity-recovery.json"
+    ))
+    .expect("identity recovery vectors")
+}
+
+fn v012_recovery_handshake(vectors: &Value, name: &str) -> Vec<u8> {
+    hex_bytes(
+        vectors["handshakes"][name]["response_payload"]
+            .as_str()
+            .expect("handshake payload"),
+    )
+}
+
+fn v012_probe_channel(handshakes: Vec<Result<Vec<u8>, ChannelError>>) -> FakeChannel {
+    let mut responses = vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+    ];
+    responses.extend(handshakes);
+    FakeChannel::new(responses)
+}
+
+fn assert_only_handshakes_after_status(card: &FakeChannel, handshakes: usize) {
+    let commands = card.commands();
+    assert_eq!(commands.len(), 2 + handshakes);
+    assert!(
+        commands[2..]
+            .iter()
+            .all(|command| command[1] == apdu::INS_INIT_SECURE_CHANNEL),
+        "only unencrypted handshakes may follow the status read"
+    );
+}
+
+#[test]
+fn unregistered_v012_identity_is_recovered_only_when_two_handshakes_name_one_key() {
+    let vectors = v012_recovery_vectors();
+    let other_key: [u8; 33] = hex_bytes(
+        vectors["other_authentikey_public_key_compressed"]
+            .as_str()
+            .unwrap(),
+    )
+    .try_into()
+    .unwrap();
+    let cases = vectors["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let responses: Vec<_> = case["responses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|response| {
+                Ok(with_status(
+                    v012_recovery_handshake(&vectors, response.as_str().unwrap()),
+                    0x9000,
+                ))
+            })
+            .collect();
+        let expected = match case["recovered"].as_str() {
+            Some(key) => Ok(crate::SatochipProbeOutcome::UnregisteredV0_12 {
+                authentikey: hex_bytes(key).try_into().unwrap(),
+            }),
+            None => Err(crate::SatochipError::InvalidAuthentikey),
+        };
+        // A registered key that signed neither handshake must not change the result.
+        let registered: &[_] = if name == "card_changed_between_handshakes" {
+            &[]
+        } else {
+            &[(crate::CardProfile::V0_12, other_key)]
+        };
+        let card = v012_probe_channel(responses);
+        assert_eq!(
+            crate::probe_signing_identity(&card, None, registered),
+            expected,
+            "{name}"
+        );
+        assert!(!card.is_connected(), "{name}");
+        assert_only_handshakes_after_status(&card, 2);
+    }
+}
+
+#[test]
+fn unregistered_v012_probe_fails_closed_when_the_second_handshake_is_unusable() {
+    let vectors = v012_recovery_vectors();
+    let first = v012_recovery_handshake(&vectors, "first");
+    let second = v012_recovery_handshake(&vectors, "second_low_s");
+    let mut bad_self_signature = second.clone();
+    bad_self_signature[60] ^= 1;
+    let mut bad_authentikey_der = second.clone();
+    let authentikey_der = 34 + 2 + usize::from(second[35]) + 2;
+    bad_authentikey_der[authentikey_der] ^= 1;
+    let truncated = second[..second.len() - 1].to_vec();
+
+    for (second, expected) in [
+        (
+            Err(ChannelError::Disconnected),
+            crate::SatochipError::Channel(ChannelError::Disconnected),
+        ),
+        (
+            Ok(vec![0x6f, 0x00]),
+            crate::SatochipError::CardRejected(0x6f00),
+        ),
+        (
+            Ok(with_status(bad_self_signature, 0x9000)),
+            crate::SatochipError::InvalidSignature,
+        ),
+        (
+            Ok(with_status(bad_authentikey_der, 0x9000)),
+            crate::SatochipError::InvalidSignature,
+        ),
+        (
+            Ok(with_status(truncated, 0x9000)),
+            crate::SatochipError::InvalidResponse,
+        ),
+    ] {
+        let card = v012_probe_channel(vec![Ok(with_status(first.clone(), 0x9000)), second]);
+        assert_eq!(
+            crate::probe_signing_identity(&card, None, &[]),
+            Err(expected)
+        );
+        assert!(!card.is_connected());
+        assert_only_handshakes_after_status(&card, 2);
+    }
 }
 
 #[test]

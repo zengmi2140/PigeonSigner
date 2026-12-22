@@ -335,7 +335,6 @@ pub(super) fn model_info() -> CardModelInfo {
         pin_min_length: CARD_PIN_LEN as u8,
         pin_max_length: CARD_PIN_LEN as u8,
         account_types,
-        pin_before_identity: false,
     }
 }
 

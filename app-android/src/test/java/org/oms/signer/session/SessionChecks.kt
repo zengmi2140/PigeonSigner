@@ -248,7 +248,7 @@ fun main() = runBlocking {
     val gated = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
     gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false, deviceSecure = true))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
-    gated.showCardFirstTap(); delay(10)
+    gated.beginCardSign(CardModel.SATOCHIP_V0_12); delay(10)
     check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) { "online entry must be refused" }
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
     check(gated.state.value.page == HostPage.HOME && gated.state.value.connectivity.offline && exits == 2) {

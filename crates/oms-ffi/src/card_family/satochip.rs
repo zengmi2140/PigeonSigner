@@ -71,7 +71,7 @@ pub struct SatochipIdentityProbe {
 impl SatochipIdentityProbe {
     /// First tap for Satochip signing: identifies protocol version and runs
     /// `INIT_SECURE_CHANNEL` without sending a PIN. Matches registered cards
-    /// (both 0.12 and 0.16) or extracts self-reported key on 0.16.
+    /// or recovers the self-reported key of an unregistered one.
     #[uniffi::constructor]
     pub fn probe_against_registry(
         channel: Arc<CardChannelAdapter>,
@@ -143,13 +143,13 @@ impl SatochipIdentityProbe {
     }
 
     pub fn can_confirm_unknown_risk(&self) -> bool {
-        self.status == SatochipIdentityStatus::UnregisteredV0_16
+        self.is_unregistered()
             && Instant::now() < self.deadline
             && matches!(*self.lock(), ProbeState::Unconfirmed(_))
     }
 
     pub fn confirm_unknown_risk(&self) -> Result<(), SessionError> {
-        self.confirm_status(self.status == SatochipIdentityStatus::UnregisteredV0_16)
+        self.confirm_status(self.is_unregistered())
     }
 
     pub fn authorize(
@@ -242,14 +242,25 @@ impl SatochipIdentityProbe {
                     ProbeState::Done
                 }),
             },
-            SatochipProbeOutcome::UnregisteredV0_12 => Self {
+            SatochipProbeOutcome::UnregisteredV0_12 { authentikey } => Self {
                 model: CardModel::SatochipV0_12,
                 status: SatochipIdentityStatus::UnregisteredV0_12,
-                identity_key: None,
+                identity_key: Some(authentikey),
                 deadline: Instant::now() + PROBE_LIFETIME,
-                state: Mutex::new(ProbeState::Done),
+                state: Mutex::new(if authorizable {
+                    ProbeState::Unconfirmed(authentikey)
+                } else {
+                    ProbeState::Done
+                }),
             },
         }
+    }
+
+    fn is_unregistered(&self) -> bool {
+        matches!(
+            self.status,
+            SatochipIdentityStatus::UnregisteredV0_16 | SatochipIdentityStatus::UnregisteredV0_12
+        )
     }
 
     fn confirm_status(&self, allowed: bool) -> Result<(), SessionError> {
@@ -288,31 +299,6 @@ pub(crate) fn model_from_profile(profile: oms_signer_satochip::CardProfile) -> C
         oms_signer_satochip::CardProfile::V0_12 => CardModel::SatochipV0_12,
         oms_signer_satochip::CardProfile::V0_16 => CardModel::SatochipV0_16,
     }
-}
-
-/// Session first use: the PIN is sent before the card identity is trusted
-/// (session-scoped trust on first use, docs/02 section 5).
-pub(crate) fn authorize_first_use(
-    model: CardModel,
-    channel: Arc<CardChannelAdapter>,
-    pin: &SessionPin,
-) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
-    let secret = match secret_pin(pin) {
-        Ok(secret) => secret,
-        Err(error) => {
-            channel.close();
-            return Err(error);
-        }
-    };
-    let (authorization, authentikey) = authorize_card_first_use(channel, secret, model)?;
-    Ok((
-        authorization,
-        CardIdentity::Satochip {
-            model,
-            authentikey,
-            unknown: true,
-        },
-    ))
 }
 
 /// Later taps: Step ① verifies the card profile and handshake against the locked
@@ -377,10 +363,8 @@ pub(crate) fn check_pin(pin: &[u8]) -> Result<(), SessionError> {
     }
 }
 
-/// Rules the shell needs before the first tap: the PIN bounds, the account
-/// types to offer, and whether an unregistered card must send the first PIN
-/// before its identity can be confirmed (only 0.12; 0.16 recovers its
-/// Authentikey from the handshake before any PIN is sent).
+/// Rules the shell needs before the first tap: the PIN bounds and the account
+/// types to offer.
 pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
     let mut account_types = vec![
         AccountType::P2pkh,
@@ -395,7 +379,6 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
         pin_min_length: PIN_MIN_LENGTH,
         pin_max_length: PIN_MAX_LENGTH,
         account_types,
-        pin_before_identity: model == CardModel::SatochipV0_12,
     }
 }
 
@@ -404,31 +387,6 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
 pub(crate) fn secret_pin(pin: &SessionPin) -> Result<SecretPin, SessionError> {
     let mut copy = pin.one_use_copy();
     SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| SessionError::InvalidPin)
-}
-
-fn authorize_card_first_use(
-    channel: Arc<CardChannelAdapter>,
-    pin: SecretPin,
-    model: CardModel,
-) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
-    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let (signer, identity) = match backend_profile(model).and_then(|profile| {
-        SatochipSigner::authorize_first_use_for_profile(signer_channel, pin, profile)
-    }) {
-        Ok((signer, identity)) => (Arc::new(signer), identity),
-        Err(error) => {
-            channel.close();
-            return Err(map_card_error(error));
-        }
-    };
-    let signer_for_close = Arc::clone(&signer);
-    let signer: Arc<dyn Signer> = signer;
-    Ok((
-        CardAuthorization::new(signer, channel, move || {
-            signer_for_close.end_session();
-        }),
-        identity.authentikey(),
-    ))
 }
 
 /// Before the PIN, a locked authorization checks only the handshake signature

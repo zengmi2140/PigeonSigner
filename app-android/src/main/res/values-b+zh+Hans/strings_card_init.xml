@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="card_init_first_use_risk">本应用当前不验证卡片硬件出厂证书（自刷卡适用，请确认刷机环境与卡片来源可信）；未保存卡片身份信息时首次发送 PIN，附近冒充设备可能截获 PIN。请在私密安全环境中操作。</string>
+    <string name="card_init_first_use_risk">本应用当前不验证卡片硬件出厂证书（自刷卡适用，请确认刷机环境与卡片来源可信）；尚未保存的卡片，应用无法判断真伪，请只使用自己准备的卡片，并在私密安全环境中操作。</string>
     <string name="card_init_write_phrase">写入助记词</string>
     <string name="card_init_prepare_keys">准备密钥</string>
     <string name="card_init_fingerprint">钱包指纹</string>

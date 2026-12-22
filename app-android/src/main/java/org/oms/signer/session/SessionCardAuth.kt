@@ -48,7 +48,7 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
     try {
         checkOwner()
         val cs = state.value.cardSession
-        val probeFirstUse = state.value.page == HostPage.CARD_FIRST_TAP && !cs.satochipFirstUseFallback
+        val probeFirstUse = state.value.page == HostPage.CARD_FIRST_TAP
         if (probeFirstUse && cs.pinAllowed) {
             val confirmed = if (cardModel == CardModel.KEYCARD4) keycardProbe?.isConfirmed() == true
                 else satochipProbe?.isConfirmed() == true
@@ -59,7 +59,6 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
         }
         val identityReady = when (state.value.page) {
             HostPage.CARD_FIRST_TAP -> wallet == null && state.value.wallet == null && when {
-                cs.satochipFirstUseFallback -> cs.pinAllowed && supportsPinFirstTap(cardModel)
                 cardModel == CardModel.KEYCARD4 -> cs.pinAllowed && keycardProbe != null &&
                     !cs.waitingForTap && cardAttemptGate.accepts(cs.attemptToken)
                 else -> cs.pinAllowed && satochipProbe != null &&
@@ -489,6 +488,7 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
         update {
             it.copy(
                 page = cancelPage,
+                accountSelection = null,
                 cardSession = CardSessionUiState(
                     attemptToken = cardAttemptGate.invalidate(),
                     pinRevision = it.cardSession.pinRevision + 1,
@@ -694,7 +694,7 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
     if (state.value.page == HostPage.KEYCARD_CREDENTIALS) activeKeycardCredentials?.onTapCancelled()
     if (state.value.page == HostPage.CARD_PIN_MANAGE) activeCardPinManage?.onTapCancelled()
     val cs = state.value.cardSession
-    if (state.value.page == HostPage.CARD_FIRST_TAP && cs.waitingForTap && !cs.satochipFirstUseFallback) {
+    if (state.value.page == HostPage.CARD_FIRST_TAP && cs.waitingForTap) {
         val autoDetect = cs.autoDetect
         clearKeycardProbe()
         cancelCardTapAttempt()

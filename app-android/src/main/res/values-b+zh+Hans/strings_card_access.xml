@@ -41,7 +41,7 @@
     <string name="card_access_first_012">这台手机还没有保存过这张 Satochip 0.12 卡片。请确认它是你本人持有或亲手准备的钱包卡片。</string>
     <string name="card_access_expected_mismatch">卡片身份信息与本机保存或预期记录不符，未发送 PIN。</string>
     <string name="card_access_satochip_keys">已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。</string>
-    <string name="card_access_trust_012">技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片身份信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。</string>
+    <string name="card_access_trust_012">技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护）。第一次贴卡不发送 PIN，由连续两次握手得出卡片身份公钥；它不能证明卡片的出厂来源，请先与自己的记录核对，再输入 PIN。再次贴卡时身份一致才会发送 PIN；每次签名均由手机独立验签把关。</string>
     <string name="card_access_trust_016">技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），当前也不验证出厂 CA 证书；请结合本机保存记录或钱包指纹核对卡片，每次签名均由手机独立验签把关。</string>
     <string name="card_access_trust_keycard">先核验卡片身份信息，再发送 PIN；手机仍负责审核交易并独立验签。</string>
     <string name="card_access_protocol_012">Satochip 协议 0.12 / Applet 0.5</string>
@@ -113,7 +113,6 @@
     <string name="card_access_no_supported">未检测到受支持的 Satochip 或 Keycard 应用，请将卡片贴稳后重试。</string>
     <string name="card_access_manual_hint">仍无法识别时，可手动选择卡片型号。</string>
     <string name="card_access_confirm_continue">确认继续</string>
-    <string name="card_access_continue_pin">继续输入 PIN</string>
     <string name="card_access_hold_no_pin">把卡片贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。</string>
     <string name="card_access_identify_satochip">贴卡识别 Satochip</string>
     <string name="card_access_identify_keycard">贴卡识别 Keycard</string>
@@ -136,12 +135,10 @@
     <string name="card_access_confirm_prepared">请确认这张 %1$s 是你本人准备的卡片。</string>
     <string name="card_access_unknown_issuer">未知签发者</string>
     <string name="card_access_no_chain">无出厂硬件证书链</string>
-    <string name="card_access_pin_first">Satochip 0.12 需先验证 PIN 才能读取卡片身份。首次 PIN 会在核验身份前发出，请确认环境安全。</string>
     <string name="card_access_test_warning">此卡使用测试证书，且尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。</string>
     <string name="card_access_factory_warning">本应用不验证出厂证书，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。</string>
     <string name="card_access_chain_warning">%1$s 无出厂证书链，且此卡尚未保存到「我的卡片」。请勿对来路不明的卡片输入 PIN。</string>
     <string name="card_access_not_saved">我的卡片：未保存</string>
-    <string name="card_access_identity_pin">卡片身份信息：Satochip 0.12 需验证 PIN 后才可读取</string>
     <string name="card_access_source_label">保存来源</string>
     <string name="card_access_identity_label">卡片身份</string>
     <string name="card_access_local_record">本机记录</string>
@@ -166,8 +163,6 @@
     <string name="card_access_tap_continue">贴卡继续</string>
     <string name="card_access_tap_sign">贴卡签名</string>
     <string name="card_access_reselect">重新选择账户</string>
-    <string name="card_access_private_pin">Satochip 0.12 要先验证 PIN，才能核对卡片身份。请在私密环境使用自己的卡。</string>
-    <string name="card_access_why_pin">为什么要先验证 PIN</string>
     <string name="card_access_hold_named">请将「%1$s」贴在手机背面</string>
     <string name="card_access_keep_hold">贴在手机背面感应区，完成前请勿移开。</string>
     <string name="card_access_enter_temporary">进入临时钱包</string>

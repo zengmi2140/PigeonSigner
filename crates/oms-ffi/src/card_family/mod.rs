@@ -12,7 +12,6 @@ mod keycard_tests;
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardModel, CardModelInfo, SessionError};
-use oms_signer_api::CardChannel as _;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -70,24 +69,6 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => satochip::model_info(model),
         CardModel::Keycard4 => keycard::model_info(),
-    }
-}
-
-/// PIN-first entry only (`pin_before_identity == true`). Every other model
-/// must verify or extract the card identity in a probe before accepting a PIN.
-pub(crate) fn authorize_first_use(
-    model: CardModel,
-    channel: Arc<CardChannelAdapter>,
-    pin: &SessionPin,
-) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
-    match model {
-        CardModel::SatochipV0_12 if model_info(model).pin_before_identity => {
-            satochip::authorize_first_use(model, channel, pin)
-        }
-        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 | CardModel::Keycard4 => {
-            channel.close();
-            Err(SessionError::InvalidState)
-        }
     }
 }
 

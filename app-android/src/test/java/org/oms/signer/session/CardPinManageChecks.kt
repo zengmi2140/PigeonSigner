@@ -65,17 +65,8 @@ private class ScriptPinManagePort(
         probedModel = model
         val probe = onProbe()
         currentProbe = probe
-        currentStep = if (probe.initialized && !probe.pinBlocked && probe.requiresFirstUseRiskConfirmation) {
-            CardCredentialStep.CONFIRM_FIRST_USE_RISK
-        } else {
-            CardCredentialStep.CARD_READY
-        }
+        currentStep = CardCredentialStep.CARD_READY
         return probe
-    }
-
-    override fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep {
-        currentStep = if (accepted) CardCredentialStep.CARD_READY else CardCredentialStep.ENDED
-        return currentStep
     }
 
     override fun stageOldPin(oldPin: ByteArray) {
@@ -231,7 +222,7 @@ fun main() {
         flow.close()
     }
 
-    // 3. Unregistered Satochip 0.12 requires risk gate -> rejects same PIN -> clears arrays on prepare.
+    // 3. Unregistered Satochip 0.12 shows its zero-PIN identity -> rejects same PIN -> clears arrays on prepare.
     run {
         val port = ScriptPinManagePort(
             onProbe = {
@@ -243,11 +234,10 @@ fun main() {
                     pinTriesRemaining = 5u,
                     pukTriesRemaining = null,
                     registered = false,
-                    identityPublicKey = null,
-                    identityFingerprint = null,
+                    identityPublicKey = ByteArray(33) { 3 },
+                    identityFingerprint = "03030303…03030303",
                     issuer = null,
                     supportsPukUnblock = false,
-                    requiresFirstUseRiskConfirmation = true,
                     pinRules = satochipRules(),
                 )
             },
@@ -263,8 +253,8 @@ fun main() {
         flow.start()
         check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && flow.view.waitingForTap)
         flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
-        check(flow.view.stage == CardPinManageStage.FIRST_USE_RISK)
-        flow.confirmFirstUseRisk(true)
+        check(flow.view.stage == CardPinManageStage.CARD_OVERVIEW)
+        flow.startChangePin()
         check(flow.view.stage == CardPinManageStage.ENTER_OLD_PIN)
 
         val oldArr = "123456".toByteArray()
@@ -324,7 +314,6 @@ fun main() {
                     identityFingerprint = "02020202…02020202",
                     issuer = KeycardIssuer.PRODUCTION,
                     supportsPukUnblock = true,
-                    requiresFirstUseRiskConfirmation = false,
                     pinRules = keycardRules(),
                 )
             },
@@ -407,7 +396,6 @@ fun main() {
                     identityFingerprint = "04040404…04040404",
                     issuer = null,
                     supportsPukUnblock = false,
-                    requiresFirstUseRiskConfirmation = false,
                     pinRules = satochipRules(),
                 )
             },
@@ -487,7 +475,6 @@ fun main() {
         HostError.CARD_SAME_PIN,
         HostError.CARD_PIN_MATCHES_DURESS_DEFAULT,
         HostError.CARD_INVALID_PUK,
-        HostError.CARD_FIRST_USE_RISK_REQUIRED,
         HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN,
     )
     for (err in newErrors) {
@@ -531,7 +518,6 @@ fun main() {
                             identityFingerprint = cardIdentityFingerprintHex(probeKey),
                             issuer = KeycardIssuer.PRODUCTION,
                             supportsPukUnblock = true,
-                            requiresFirstUseRiskConfirmation = false,
                             pinRules = keycardRules(),
                         )
                     },
@@ -597,7 +583,6 @@ fun main() {
                 identityFingerprint = cardIdentityFingerprintHex(targetAKey),
                 issuer = null,
                 supportsPukUnblock = false,
-                requiresFirstUseRiskConfirmation = false,
                 pinRules = satochipRules(),
             )
             // Replace port with scripted probe returning blocked Satochip 0.16 card A.

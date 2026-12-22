@@ -2,11 +2,10 @@ package org.oms.signer.session
 
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SatochipIdentityStatus
-import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.card.NfcAvailability
 
 /**
- * Copy baseline for Satochip v0.16 zero-PIN probe vs v0.12 fallback.
+ * Copy baseline for the Satochip v0.12 and v0.16 identity-first flows.
  */
 
 private const val SESSION_LABEL_012 = "Satochip 0.12"
@@ -31,14 +30,7 @@ fun main() {
         check(listOf("胁迫", "隐藏钱包", "真钱包", "链码异常").none(copy::contains))
     }
     for (model in models) {
-        val info = cardModelInfo(model)
         check(supportsCardFactoryReset(model)) { "$model has a reset flow" }
-        check(supportsPinFirstTap(model, info) == (model == CardModel.SATOCHIP_V0_12)) {
-            "$model pinBeforeIdentity expectation"
-        }
-        check(!supportsPinFirstTap(model, info.copy(pinBeforeIdentity = false))) {
-            "Identity-first rules must not enter the PIN-first flow"
-        }
         check(cardSessionLabel(model) == if (model == CardModel.SATOCHIP_V0_12) SESSION_LABEL_012 else SESSION_LABEL_016) {
             "$model session label"
         }

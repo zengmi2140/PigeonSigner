@@ -794,8 +794,6 @@ external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_check_unknown_
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk(
-): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_new_pin(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_has_staged_credentials(
@@ -1170,8 +1168,6 @@ external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycar
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_model(
-): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardcredentialsetup_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardidentitysetup_new(
@@ -1262,8 +1258,6 @@ external fun uniffi_oms_ffi_fn_method_cardcredentialsession_cancel(`ptr`: Long,u
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_check_unknown_outcome_status(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_new_pin(`ptr`: Long,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1409,8 +1403,6 @@ external fun uniffi_oms_ffi_fn_clone_cardtapauthorization(`handle`: Long,uniffi_
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardtapauthorization(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_model(`channel`: Long,`pin`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Long
 external fun uniffi_oms_ffi_fn_method_cardtapauthorization_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_clone_keycardcredentialsetup(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1980,9 +1972,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials() != 33784) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk() != 35099) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_new_pin() != 19723) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2529,7 +2518,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_other_card() != 5407) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry() != 38793) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry() != 49303) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_other_card() != 52556) {
@@ -2542,9 +2531,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model() != 9116) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_model() != 22941) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_keycardcredentialsetup_new() != 35305) {
@@ -3348,11 +3334,6 @@ public interface CardCredentialSessionInterface {
     fun `clearPendingCredentials`(): CardCredentialProgress
 
     /**
-     * Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
-     */
-    fun `confirmFirstUseRisk`(`accepted`: kotlin.Boolean): CardCredentialStep
-
-    /**
      * Compares `confirm_new_pin` against the staged `new_pin` in constant time and transitions to
      * `ReadyToSubmit`. On mismatch, wipes only the staged `new_pin` while preserving `old_pin`/`puk`.
      */
@@ -3563,23 +3544,6 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
     UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(
         it,
         _status)
-}
-    }
-    )
-    }
-
-
-
-    /**
-     * Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
-     */
-    @Throws(SessionException::class)override fun `confirmFirstUseRisk`(`accepted`: kotlin.Boolean): CardCredentialStep {
-            return FfiConverterTypeCardCredentialStep.lift(
-    callWithHandle {
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(
-        it,
-        FfiConverterBoolean.lower(`accepted`),_status)
 }
     }
     )
@@ -6242,9 +6206,8 @@ public object FfiConverterTypeCardResetSession: FfiConverter<CardResetSession, L
 
 
 /**
- * The Authentikey bound on this session's first-use tap. Platform code cannot
- * construct it from bytes; it only comes from `CardTapAuthorization::first_use_for_model`
- * and lives for the current session.
+ * The card identity this session verified before sending a PIN. Platform code
+ * cannot construct it from bytes, and it lives for the current session.
  */
 public interface CardSessionIdentityInterface {
 
@@ -6269,9 +6232,8 @@ public interface CardSessionIdentityInterface {
 }
 
 /**
- * The Authentikey bound on this session's first-use tap. Platform code cannot
- * construct it from bytes; it only comes from `CardTapAuthorization::first_use_for_model`
- * and lives for the current session.
+ * The card identity this session verified before sending a PIN. Platform code
+ * cannot construct it from bytes, and it lives for the current session.
  */
 open class CardSessionIdentity: Disposable, AutoCloseable, CardSessionIdentityInterface
 {
@@ -7248,26 +7210,11 @@ open class CardTapAuthorization: Disposable, AutoCloseable, CardTapAuthorization
 
 
 
-    companion object {
 
     /**
-     * Session first use: one tap, one PIN. The Authentikey read after the PIN
-     * must have signed this channel's handshake and is then locked for the
-     * session. This cannot detect a relay that is present on the first tap.
+     * @suppress
      */
-    @Throws(SessionException::class) fun `firstUseForModel`(`channel`: CardChannelAdapter, `pin`: PendingCardPin, `model`: CardModel): CardTapAuthorization {
-            return FfiConverterTypeCardTapAuthorization.lift(
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_model(
-
-        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeCardModel.lower(`model`),_status)
-}
-    )
-    }
-
-
-
-    }
+    companion object
 
 }
 
@@ -10931,7 +10878,7 @@ open class SatochipIdentityProbe: Disposable, AutoCloseable, SatochipIdentityPro
     /**
      * First tap for Satochip signing: identifies protocol version and runs
      * `INIT_SECURE_CHANNEL` without sending a PIN. Matches registered cards
-     * (both 0.12 and 0.16) or extracts self-reported key on 0.16.
+     * or recovers the self-reported key of an unregistered one.
      */
     @Throws(SessionException::class) fun `probeAgainstRegistry`(`channel`: CardChannelAdapter, `expectedModel`: CardModel?, `registered`: List<SatochipRegistration>): SatochipIdentityProbe {
             return FfiConverterTypeSatochipIdentityProbe.lift(
@@ -12233,8 +12180,6 @@ data class CardCredentialProbe (
     ,
     var `supportsPukUnblock`: kotlin.Boolean
     ,
-    var `requiresFirstUseRiskConfirmation`: kotlin.Boolean
-    ,
     var `pinRules`: CardPinRules
 
 ){
@@ -12263,7 +12208,6 @@ public object FfiConverterTypeCardCredentialProbe: FfiConverterRustBuffer<CardCr
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeKeycardIssuer.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
             FfiConverterTypeCardPinRules.read(buf),
         )
     }
@@ -12280,7 +12224,6 @@ public object FfiConverterTypeCardCredentialProbe: FfiConverterRustBuffer<CardCr
             FfiConverterOptionalString.allocationSize(value.`identityFingerprint`) +
             FfiConverterOptionalTypeKeycardIssuer.allocationSize(value.`issuer`) +
             FfiConverterBoolean.allocationSize(value.`supportsPukUnblock`) +
-            FfiConverterBoolean.allocationSize(value.`requiresFirstUseRiskConfirmation`) +
             FfiConverterTypeCardPinRules.allocationSize(value.`pinRules`)
     )
 
@@ -12296,7 +12239,6 @@ public object FfiConverterTypeCardCredentialProbe: FfiConverterRustBuffer<CardCr
             FfiConverterOptionalString.write(value.`identityFingerprint`, buf)
             FfiConverterOptionalTypeKeycardIssuer.write(value.`issuer`, buf)
             FfiConverterBoolean.write(value.`supportsPukUnblock`, buf)
-            FfiConverterBoolean.write(value.`requiresFirstUseRiskConfirmation`, buf)
             FfiConverterTypeCardPinRules.write(value.`pinRules`, buf)
     }
 }
@@ -12583,12 +12525,6 @@ data class CardModelInfo (
      * of what the card reports once it is authorized.
      */
     var `accountTypes`: List<AccountType>
-    ,
-    /**
-     * True when the first tap must send the PIN before a card identity can be
-     * locked, so the first-PIN risk notice has to precede it.
-     */
-    var `pinBeforeIdentity`: kotlin.Boolean
 
 ){
 
@@ -12608,22 +12544,19 @@ public object FfiConverterTypeCardModelInfo: FfiConverterRustBuffer<CardModelInf
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterSequenceTypeAccountType.read(buf),
-            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: CardModelInfo) = (
             FfiConverterUByte.allocationSize(value.`pinMinLength`) +
             FfiConverterUByte.allocationSize(value.`pinMaxLength`) +
-            FfiConverterSequenceTypeAccountType.allocationSize(value.`accountTypes`) +
-            FfiConverterBoolean.allocationSize(value.`pinBeforeIdentity`)
+            FfiConverterSequenceTypeAccountType.allocationSize(value.`accountTypes`)
     )
 
     override fun write(value: CardModelInfo, buf: ByteBuffer) {
             FfiConverterUByte.write(value.`pinMinLength`, buf)
             FfiConverterUByte.write(value.`pinMaxLength`, buf)
             FfiConverterSequenceTypeAccountType.write(value.`accountTypes`, buf)
-            FfiConverterBoolean.write(value.`pinBeforeIdentity`, buf)
     }
 }
 
@@ -14034,7 +13967,6 @@ enum class CardCredentialStep {
 
     WAITING_FOR_CARD,
     CARD_READY,
-    CONFIRM_FIRST_USE_RISK,
     READY_TO_SUBMIT,
     UNKNOWN_OUTCOME,
     COMPLETED,
@@ -16201,12 +16133,6 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
-    class CardFirstUseRiskNotConfirmed(
-        ) : SessionException() {
-        override val message
-            get() = ""
-    }
-
     class CardPinChangeOutcomeUnknown(
         ) : SessionException() {
         override val message
@@ -16293,11 +16219,10 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             34 -> SessionException.CardSamePin()
             35 -> SessionException.CardPinMatchesDuressDefault()
             36 -> SessionException.CardInvalidPuk()
-            37 -> SessionException.CardFirstUseRiskNotConfirmed()
-            38 -> SessionException.CardPinChangeOutcomeUnknown()
-            39 -> SessionException.CardChannelFailed()
-            40 -> SessionException.CardSecurityFailure()
-            41 -> SessionException.CardWalletMismatch()
+            37 -> SessionException.CardPinChangeOutcomeUnknown()
+            38 -> SessionException.CardChannelFailed()
+            39 -> SessionException.CardSecurityFailure()
+            40 -> SessionException.CardWalletMismatch()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -16449,10 +16374,6 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 4UL
             )
             is SessionException.CardInvalidPuk -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-            )
-            is SessionException.CardFirstUseRiskNotConfirmed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -16625,24 +16546,20 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(36)
                 Unit
             }
-            is SessionException.CardFirstUseRiskNotConfirmed -> {
+            is SessionException.CardPinChangeOutcomeUnknown -> {
                 buf.putInt(37)
                 Unit
             }
-            is SessionException.CardPinChangeOutcomeUnknown -> {
+            is SessionException.CardChannelFailed -> {
                 buf.putInt(38)
                 Unit
             }
-            is SessionException.CardChannelFailed -> {
+            is SessionException.CardSecurityFailure -> {
                 buf.putInt(39)
                 Unit
             }
-            is SessionException.CardSecurityFailure -> {
-                buf.putInt(40)
-                Unit
-            }
             is SessionException.CardWalletMismatch -> {
-                buf.putInt(41)
+                buf.putInt(40)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

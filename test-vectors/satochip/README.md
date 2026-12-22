@@ -8,7 +8,7 @@
 
 上述已提交向量中的 OpenSSL `3.6.3` 是生成时记录的历史来源事实。重新运行两个生成器时会读取并记录实际 `openssl version`，但本批没有把 OpenSSL 精确版本设为拒绝门；批准响应再加密和既有独立验签仍是生成前的护栏。
 
-安全边界：匹配卡片版本仅对客户端到卡片的安全通道请求验证 HMAC-SHA1；卡片返回的加密响应没有 MAC。不得将它描述为双向认证或响应完整性保护。首次没有可信 Authentikey 时，Applet 要求先验证 PIN 才能读取 Authentikey，因此首个 PIN 请求的对端身份未认证，主动中间人可能读取或篡改 PIN；实现与 UI 必须如实披露此风险。手机产品采用会话内首次信任（`docs/02-威胁模型与安全边界.md` 第 5 节）：首个通道在 PIN 后只允许一次 Authentikey 读取，再用该 Authentikey 补验本通道握手签名，通过后才允许派生或签名；同一会话的后续通道先按锁定的 Authentikey 验证握手再发送 PIN。补验只证明通道与卡片自报身份一致，不证明卡片真伪。桌面 CLI 与硬件测试仍可使用“引导后关闭、按独立参考重新握手”的路径。BIP32 钱包主指纹另由 core 核对，不能代替卡身份（见 [Satochip 协议](../../docs/protocols/Satochip.md)）。握手与派生字段中的签名按固定源码格式验证；无效、截断、长度矛盾、异常填充和非成功 SW 必须失败关闭。GET STATUS 与外层 SW 未经认证，只能作为拒绝/提示信号。每条交易签名仍由 `oms-core` 用预期公钥独立验签。
+安全边界：匹配卡片版本仅对客户端到卡片的安全通道请求验证 HMAC-SHA1；卡片返回的加密响应没有 MAC。不得将它描述为双向认证或响应完整性保护。0.12 Applet 要求先验证 PIN 才能直接读取 Authentikey，手机产品不走这条路径（`docs/02-威胁模型与安全边界.md` 第 5 节）：首贴不发送 PIN，由同一连接内连续两次握手的签名恢复唯一的 Authentikey，用户确认并锁定后，二贴先按锁定的 Authentikey 验证新握手，再发送 PIN。恢复只证明对端持有该身份私钥，不证明卡片真伪或来源。桌面 CLI 与硬件测试仍可先验 PIN 再读取 Authentikey 并补验握手，此时首个 PIN 请求的对端身份未认证，主动中间人可能读取或篡改 PIN。BIP32 钱包主指纹另由 core 核对，不能代替卡身份（见 [Satochip 协议](../../docs/protocols/Satochip.md)）。握手与派生字段中的签名按固定源码格式验证；无效、截断、长度矛盾、异常填充和非成功 SW 必须失败关闭。GET STATUS 与外层 SW 未经认证，只能作为拒绝/提示信号。每条交易签名仍由 `oms-core` 用预期公钥独立验签。
 
 字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须同步更新来源清单，并按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批。
 
@@ -20,9 +20,15 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 
 `m7-two-stage.json` 按负责人确认的统一会话流程固定正反向行为合同（保留历史文件名），供 Rust 单元测试读取。该合同来自项目要求，不是独立协议或真卡裁判；命令字节仍使用 `m7-init-vectors.json`，修改须按 05 第 2.1 节审批。
 
-这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；补验路径的源码分析与未测范围见 [Satochip 协议](../../docs/protocols/Satochip.md)与 `docs/06-当前状态与待办.md` 第 3 节。
+这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；两次握手恢复身份的源码依据与未测范围见 [Satochip 协议](../../docs/protocols/Satochip.md)与 `docs/06-当前状态与待办.md` 第 3 节。
 
 已提交的 `first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用当时的 OpenSSL 3.6.3 生成。当前重新运行会记录实际工具版本：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
+
+`v012-identity-recovery.json` 固定 0.12 首贴身份恢复的正反例：同一张合成卡的首次握手、低 S 与高 S 的第二次握手，以及另一张卡的握手；两组用例应得出唯一 Authentikey，三组用例（重放同一响应、换卡等）必须没有结果。`generate-v012-identity-recovery.py` 用 OpenSSL 确定性 ECDSA 和 Python 标准库独立计算，不运行项目 Rust 代码，两次运行逐字节一致。Rust 与 Android JVM 测试读取同一文件。它不是模拟卡或真卡结果。复现：
+
+```bash
+python3 test-vectors/satochip/generate-v012-identity-recovery.py
+```
 
 `m7-readback.json` 固定公开备份对应的账户、父路径与 `/0/0` 派生响应，以及 IMPORT 返回的合成身份响应。`generate-m7-readback.py` 使用固定摘要 Ian Coleman 0.5.6 的内嵌 bitcoinjs 和 Python 标准库 PBKDF2 生成，签名者为测试专用 Authentikey（与既有握手一致）；账户与子公钥须匹配 `m7-init-vectors.json` 与 `m7-two-stage.json` 的合同。生成器不运行项目 Rust 代码。它验证测试替身的读回合同，不代表真实 Applet 或卡片执行。复现时设置 `OMS_DEV_TOOLS` 指向已有开发工具目录，执行：
 

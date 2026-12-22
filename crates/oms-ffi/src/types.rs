@@ -53,9 +53,6 @@ pub struct CardModelInfo {
     /// Account types offered before the tap, in display order; the upper bound
     /// of what the card reports once it is authorized.
     pub account_types: Vec<AccountType>,
-    /// True when the first tap must send the PIN before a card identity can be
-    /// locked, so the first-PIN risk notice has to precede it.
-    pub pin_before_identity: bool,
 }
 
 #[uniffi::export]
@@ -228,7 +225,6 @@ pub enum SessionError {
     CardSamePin,
     CardPinMatchesDuressDefault,
     CardInvalidPuk,
-    CardFirstUseRiskNotConfirmed,
     CardPinChangeOutcomeUnknown,
     CardChannelFailed,
     CardSecurityFailure,
