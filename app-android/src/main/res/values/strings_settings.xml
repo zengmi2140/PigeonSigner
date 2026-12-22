@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_page_usage">Usage guide</string>
+    <string name="settings_page_usage">User Guide</string>
     <string name="settings_page_safety">Safety information</string>
     <string name="settings_page_about">About Pigeon Signer</string>
     <string name="settings_page_licenses">Open-source licenses</string>
@@ -14,7 +14,7 @@
     <string name="settings_network_signet">Signet</string>
     <string name="settings_system_auth_unavailable">System authentication is unavailable. Please try again.</string>
     <string name="settings_group_help_about">Help and about</string>
-    <string name="settings_usage_summary">Four steps for offline setup, QR review, and signing</string>
+    <string name="settings_usage_summary">From setting up your card to signing and broadcasting a transaction</string>
     <string name="settings_safety_summary">Device requirements, backup storage, and risks</string>
     <string name="settings_about_version_summary">Version %1$s · installer certificate fingerprint check</string>
     <string name="settings_about_tagline">Use with a watch-only wallet to transfer accounts and transactions offline by QR code.</string>

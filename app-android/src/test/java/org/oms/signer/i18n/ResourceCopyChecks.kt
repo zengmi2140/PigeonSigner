@@ -32,10 +32,10 @@ fun checkPublicCopy() {
         check(chineseString(id) == zh && englishString(id) == en) { names.getValue(id) }
     }
     expect(R.string.help_startup_title, "用前须知", "Before you begin")
-    expect(R.string.settings_page_usage, "使用指南", "Usage guide")
+    expect(R.string.settings_page_usage, "使用指南", "User Guide")
     expect(R.string.wallet_home_empty_guide_prefix, "还没有钱包，", "No wallets yet — ")
     expect(R.string.wallet_home_signet_empty_guide_prefix, "当前测试网暂无钱包，", "No Signet wallets yet — ")
-    expect(R.string.wallet_home_learn_how, "先了解怎么用", "Learn how to use")
+    expect(R.string.wallet_home_learn_how, "先了解怎么用", "Read the User Guide")
     expect(R.string.wallet_home_empty_supported_cards, "支持 Satochip 0.12 / 0.16 · Keycard 4.0", "Supports Satochip 0.12 / 0.16 · Keycard 4.0")
     expect(R.string.wallet_home_empty_signet_badge, "Signet 测试网", "Signet")
     expect(R.string.card_manage_empty_pending_badge, "待记录", "Not saved")

@@ -63,14 +63,10 @@ import org.oms.signer.session.WalletProfileStartupState
 internal enum class SettingsPage(val titleRes: Int) {
     ROOT(R.string.common_settings),
     USAGE(R.string.settings_page_usage),
+    BACKUP(R.string.help_usage_backup),
     SAFETY(R.string.settings_page_safety),
     ABOUT(R.string.settings_page_about),
-    LICENSES(R.string.settings_page_licenses);
-    fun parent(): SettingsPage? = when (this) {
-        ROOT -> null
-        LICENSES -> ABOUT
-        else -> ROOT
-    }
+    LICENSES(R.string.settings_page_licenses),
 }
 
 /** Local preferences and help, without network access. */
@@ -87,8 +83,11 @@ internal enum class SettingsPage(val titleRes: Int) {
     passwordToggleBusy: Boolean = false,
     passwordToggleError: String? = null,
     onTogglePasswordProtection: (Boolean) -> Unit = {},
+    onDone: () -> Unit,
     open: (SettingsPage) -> Unit,
 ) {
+    // Retain the step while reading a linked help page, reset on a new visit.
+    var guideStep by remember(page == SettingsPage.ROOT) { mutableStateOf(GuideStep.PREPARE) }
     Page(spacing = 12.dp) {
         when (page) {
             SettingsPage.ROOT -> {
@@ -172,35 +171,16 @@ internal enum class SettingsPage(val titleRes: Int) {
                     )
                 }
             }
-            SettingsPage.USAGE -> {
-                val steps = listOf(
-                    Triple("1", stringResource(R.string.help_usage_step1_title), stringResource(R.string.help_usage_step1_body)),
-                    Triple("2", stringResource(R.string.help_usage_step2_title), stringResource(R.string.help_usage_step2_body)),
-                    Triple("3", stringResource(R.string.help_usage_step3_title), stringResource(R.string.help_usage_step3_body)),
-                    Triple("4", stringResource(R.string.help_usage_step4_title), stringResource(R.string.help_usage_step4_body)),
-                )
-                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                    steps.forEachIndexed { index, (number, title, body) ->
-                        if (index > 0) Hairline(34.dp)
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 13.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                "$number.",
-                                Modifier.width(22.dp).padding(top = 1.dp),
-                                fontFamily = FontFamily.Monospace,
-                                style = AppText.Body.copy(fontWeight = FontWeight.Bold),
-                                color = DeepInk,
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(title, style = AppText.BodyStrong, color = DeepInk)
-                                Text(body, style = AppText.Secondary, color = TextSecondary)
-                            }
-                        }
-                    }
-                }
+            SettingsPage.USAGE -> UserGuide(
+                step = guideStep,
+                onStep = { guideStep = it },
+                onBackup = { open(SettingsPage.BACKUP) },
+                onSafety = { open(SettingsPage.SAFETY) },
+                onDone = onDone,
+            )
+            SettingsPage.BACKUP -> SubtleCard {
+                GuideBackup()
+                Quiet(stringResource(R.string.settings_page_safety)) { open(SettingsPage.SAFETY) }
             }
             SettingsPage.SAFETY -> {
                 Sub(stringResource(R.string.help_safety_intro))

@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -188,24 +189,14 @@ internal fun SignerApp(
     @Suppress("DEPRECATION")
     val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
-    var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
-    var settingsDirectReturnHome by remember { mutableStateOf(false) }
+    val settingsStack = remember { mutableStateListOf<SettingsPage>() }
+    val settingsPage = settingsStack.lastOrNull()
     BackHandler(enabled = state.cardInitFinished) { session.dismissCardInitFinished() }
-    val returnFromSettings = {
-        if (settingsDirectReturnHome && settingsPage == SettingsPage.USAGE) {
-            settingsDirectReturnHome = false
-            settingsPage = null
-        } else {
-            settingsPage = settingsPage?.parent()
-        }
-    }
-    BackHandler(enabled = settingsPage != null) { returnFromSettings() }
+    val returnFromSettings: () -> Unit = { settingsStack.removeLastOrNull() }
+    BackHandler(enabled = settingsPage != null, onBack = returnFromSettings)
     LaunchedEffect(settingsPage) { pageScroll.scrollTo(0) }
     LaunchedEffect(state.page) {
-        if (state.page != HostPage.HOME) {
-            settingsPage = null
-            settingsDirectReturnHome = false
-        }
+        if (state.page != HostPage.HOME) settingsStack.clear()
     }
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
@@ -405,10 +396,7 @@ internal fun SignerApp(
                                     else -> back()
                                 }
                             },
-                            onInfo = {
-                                settingsDirectReturnHome = false
-                                settingsPage = SettingsPage.ROOT
-                            },
+                            onInfo = { settingsStack.add(SettingsPage.ROOT) },
                         )
                     }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
@@ -450,17 +438,14 @@ internal fun SignerApp(
                                 showPasswordProtectionPrompt = showPasswordProtectionPrompt,
                                 onOpenPasswordProtection = onOpenPasswordProtectionSheet,
                                 onDismissPasswordProtectionPrompt = { onDismissPasswordPrompt(false) },
-                                onOpenUsageGuide = {
-                                    settingsDirectReturnHome = true
-                                    settingsPage = SettingsPage.USAGE
-                                },
+                                onOpenUsageGuide = { settingsStack.add(SettingsPage.USAGE) },
                                 nfcAvailability = nfcState.availability,
                                 onOpenNfcSettings = openNfcSettings,
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)
                             settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(
-                                requireNotNull(settingsPage),
+                                settingsPage,
                                 appVersion,
                                 state.strictFeeVerification,
                                 !state.busy && !sessionWaiting,
@@ -472,7 +457,8 @@ internal fun SignerApp(
                                 passwordToggleBusy,
                                 passwordToggleError,
                                 onTogglePasswordProtection,
-                            ) { settingsPage = it }
+                                onDone = returnFromSettings,
+                            ) { settingsStack.add(it) }
                             else -> when (state.page) {
                                 HostPage.HOME -> Page { }
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability)

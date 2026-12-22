@@ -84,6 +84,10 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
     ui.seek(R.string.wallet_home_empty_supported_cards)
+    ui.clickTag("wallet_home_learn_how", R.string.wallet_home_learn_how)
+    ui.seek(R.string.help_usage_step1_title)
+    ui.clickTag("guide_step_6", R.string.help_usage_return)
+    ui.click(R.string.help_usage_finish)
     ui.seek(R.string.wallet_home_learn_how)
     ui.click(tools)
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }

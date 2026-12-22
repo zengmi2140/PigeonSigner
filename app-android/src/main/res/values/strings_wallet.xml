@@ -9,7 +9,7 @@
     <string name="wallet_home_empty_signet_badge">Signet</string>
     <string name="wallet_home_empty_guide_prefix">No wallets yet — </string>
     <string name="wallet_home_signet_empty_guide_prefix">No Signet wallets yet — </string>
-    <string name="wallet_home_learn_how">Learn how to use</string>
+    <string name="wallet_home_learn_how">Read the User Guide</string>
     <string name="wallet_card_tools_detail">Manage saved cards, initialize a new card, or reset a card</string>
     <string name="wallet_card_tools_accessibility">%1$s. %2$s</string>
     <string name="wallet_password_prompt_title">Protect your wallets with a password</string>

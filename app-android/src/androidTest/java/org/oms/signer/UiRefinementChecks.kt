@@ -41,11 +41,12 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ui.seek(activity.getString(R.string.help_safety_topic8_title))
         ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
         ui.clickTag("settings_usage", activity.getString(R.string.settings_page_usage))
-        ui.seek(activity.getString(R.string.help_usage_step1_title))
-        ui.seek(activity.getString(R.string.help_usage_step4_body))
-        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        checkUserGuide(test, ui)
+        ui.seek(R.string.settings_group_help_about)
         ui.clickTag("settings_about", activity.getString(R.string.settings_page_about))
         ui.seek(activity.getString(R.string.settings_certificate_fingerprint_title))
+        // The same title also appears in a non-clickable row above the actual link.
+        ui.seek(R.string.settings_license_summary)
         ui.clickTag("settings_licenses", activity.getString(R.string.settings_page_licenses))
         ui.seek(activity.getString(R.string.settings_mpl_source))
         return "PASS: localized settings, help, safety and licenses"
@@ -257,4 +258,45 @@ private fun clickableLanguageOption(ui: UiActions, menu: AccessibilityNodeInfo, 
     var node = ui.find(menu, label)
     while (node != null && !node.isClickable) node = node.parent
     return checkNotNull(node) { "language option is not clickable: $label" }
+}
+
+private fun checkUserGuide(test: Instrumentation, ui: UiActions) {
+    // Wait for the guide to reset its scroll before seeking the end of a long page.
+    fun awaitStep(title: Int) {
+        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, title) != null }
+        ui.centeredTitle(R.string.settings_page_usage)
+    }
+    val pages = listOf(
+        R.string.help_usage_step1_title to R.string.help_usage_step1_card,
+        R.string.help_usage_step2_title to R.string.help_usage_step2_save,
+        R.string.help_usage_step3_title to R.string.help_usage_step3_import,
+        R.string.help_usage_step4_title to R.string.help_usage_step4_warning,
+        R.string.help_usage_step5_title to R.string.help_usage_step5_sign,
+        R.string.help_usage_step6_title to R.string.help_usage_backup_body,
+    )
+    for ((index, page) in pages.withIndex()) {
+        if (index > 0) ui.click(R.string.help_usage_next)
+        awaitStep(page.first)
+        UiSnapshots.capture(test, "guide-${index + 1}")
+        ui.seek(page.second)
+    }
+    ui.click(R.string.help_usage_previous)
+    awaitStep(R.string.help_usage_step5_title)
+    ui.click(R.string.help_usage_backup)
+    ui.seek(R.string.help_usage_backup_body)
+    ui.click(R.string.settings_page_safety)
+    ui.seek(R.string.help_safety_topic1_title)
+    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    ui.seek(R.string.help_usage_backup_title)
+    ui.click(R.string.common_back)
+    awaitStep(R.string.help_usage_step5_title)
+    ui.clickTag("guide_step_2", R.string.help_usage_add)
+    awaitStep(R.string.help_usage_step2_title)
+    ui.click(R.string.settings_page_safety)
+    ui.seek(R.string.help_safety_topic1_title)
+    ui.click(R.string.common_back)
+    awaitStep(R.string.help_usage_step2_title)
+    ui.clickTag("guide_step_6", R.string.help_usage_return)
+    awaitStep(R.string.help_usage_step6_title)
+    ui.click(R.string.help_usage_finish)
 }

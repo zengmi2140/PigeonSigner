@@ -13,7 +13,7 @@
     <string name="settings_network_signet">Signet</string>
     <string name="settings_system_auth_unavailable">系统认证暂不可用，请重试。</string>
     <string name="settings_group_help_about">帮助与关于</string>
-    <string name="settings_usage_summary">四步完成离线准备、扫码核对与签名</string>
+    <string name="settings_usage_summary">从准备设备到签署和回传交易</string>
     <string name="settings_safety_summary">设备要求、备份保管与风险责任</string>
     <string name="settings_about_version_summary">版本 %1$s · 安装包签名指纹自检</string>
     <string name="settings_about_tagline">与观察钱包配合使用，通过二维码离线传递账户与交易。</string>
