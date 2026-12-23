@@ -111,6 +111,14 @@
     <string name="card_init_no_readback">Recovery phrase cannot be read back</string>
     <string name="card_init_encrypted_write_warning">Once the phrase has been written through the encrypted channel to the card’s security chip, its plaintext cannot be exported from the card. Keep your paper backup safe.</string>
     <string name="card_init_confirm_setup">Confirm PIN setup</string>
+    <string name="card_init_confirm_verification">Confirm PIN verification</string>
+    <string name="card_init_existing_pin_hint">This card already has a PIN. Tap the card to verify it.</string>
+    <string name="card_init_verify_only">This step only verifies the PIN. It won’t change the PIN or write a wallet to the card.</string>
+    <string name="card_init_wrong_pin_warning">Each incorrect PIN uses one of your remaining attempts.</string>
+    <string name="card_init_why_verify">Why verify the PIN?</string>
+    <string name="card_init_verify_reason">This card has no wallet yet. Verify the existing PIN before choosing whether to create or import a recovery phrase.</string>
+    <string name="card_init_tap_verify">Tap card to verify</string>
+    <string name="card_init_verifying_pin">Verifying PIN</string>
     <string name="card_init_unregistered_warning">Set the everyday PIN on a card whose identity is not saved. Work in a private, secure environment.</string>
     <string name="card_init_setup_only">Only the PIN will be set. No wallet will be written.</string>
     <string name="card_init_pin_loss">A forgotten or locked PIN cannot be unlocked. Keep your backup safe.</string>

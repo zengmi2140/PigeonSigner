@@ -198,6 +198,14 @@ internal val SATOCHIP_V012_HANDSHAKE = decodeTestHex("0020c6047f9441ed7d6d304540
     "00473045022100815db1b771f55d200efaf9675dac3f7457c942ccedccf7c7f88023bd3fd5e1b9" +
     "02201d3fd5adcccd40cd4a9ddc5a70d8dc862285dafbeb7128f0f95db2a5cc8db5529000")
 
+// test-vectors/satochip/v012-identity-recovery.json, second_low_s, with success status.
+private val SATOCHIP_V012_SECOND_HANDSHAKE = decodeTestHex(
+    "0020959e3fda296aeb3285141af46ac9e9c170920b76560ffe85f4a37da234bd0c760046304402200a635d496e2d466e" +
+    "0830174998e730e4ea45069af82cbe2f151f2e41235ee46e022070885cb12a95693bef08f0ffd1d5d1878ee4fbddb7fb" +
+    "5102d8483034694d6d5800473045022100b7e2b4d2ada89568ead7e9ed52f8db8390c95b2697d30e1616e8242edb1073" +
+    "b202203282fd1ef2dd473afc1dbf3a79ad415b98c21f880acb324300a7534951c1dc5e9000",
+)
+
 /** Answers SELECT, GET_STATUS and zero-PIN INIT_SECURE_CHANNEL only; every other instruction is refused and recorded. */
 private class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
     val instructions = java.util.ArrayList<Int>()
@@ -207,7 +215,11 @@ private class StatusOnlyChannel(private val seeded: Int, private val setup: Int)
         instructions.add(ins)
         if (ins == 0xa4) return byteArrayOf(0x90.toByte(), 0x00)
         if (ins == 0x3c) return byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, seeded.toByte(), setup.toByte(), 1, 0x90.toByte(), 0x00)
-        if (ins == 0x81) return SATOCHIP_V012_HANDSHAKE.copyOf()
+        if (ins == 0x81) return when (instructions.count { it == 0x81 }) {
+            1 -> SATOCHIP_V012_HANDSHAKE.copyOf()
+            2 -> SATOCHIP_V012_SECOND_HANDSHAKE.copyOf()
+            else -> error("unexpected extra handshake")
+        }
         return byteArrayOf(0x6d, 0x00)
     }
     override fun isConnected() = closes == 0
@@ -310,7 +322,7 @@ internal fun openCardInitPage(test: Instrumentation): MainActivity {
         "notice=${state.cardInit?.notice} offline=${state.connectivity.offline}")
 }
 
-private fun openCardInitPin(test: Instrumentation): MainActivity {
+private fun openCardInitPin(test: Instrumentation, existingPin: Boolean = false): MainActivity {
     val activity = openCardInitPage(test)
     val windowCapture = WindowProtectionAssertions(test, activity)
     windowCapture.expectSensitive(false, "CARD_INIT/IDENTIFY")
@@ -329,10 +341,17 @@ private fun openCardInitPin(test: Instrumentation): MainActivity {
     ui.seek(R.string.card_init_hold_card)
     UiSnapshots.capture(test,"12a-initialization-tap")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
-    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
+    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = if (existingPin) 1 else 0))
     ui.await { stage(host) == CardInitStage.PIN }
     windowCapture.expectSensitive(false, "CARD_INIT/PIN")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_access_digit, 1) != null }
+    if (existingPin) {
+        ui.seek(R.string.card_init_enter_pin)
+        for (digit in 1..4) ui.click(R.string.card_access_digit, digit)
+        ui.click(R.string.card_init_continue_action)
+        ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+        return activity
+    }
     ui.seek(R.string.card_init_set_pin)
     ui.seek(R.string.card_init_pin_length)
     val pinProgress = ui.onScreen(ui.initProgress(1))
@@ -361,9 +380,30 @@ private fun openCardInitPin(test: Instrumentation): MainActivity {
     return activity
 }
 
-internal fun checkCardInitPinUi(test: Instrumentation) {
-    val activity = openCardInitPin(test)
+internal fun checkCardInitPinUi(test: Instrumentation, existingPin: Boolean) {
+    val activity = openCardInitPin(test, existingPin)
     val ui = UiActions(test)
+    if (existingPin) {
+        ui.seek(R.string.card_init_confirm_verification)
+        ui.seek(R.string.card_init_existing_pin_hint)
+        ui.seek(R.string.card_init_verify_only)
+        ui.seek(R.string.card_init_wrong_pin_warning)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_tap_setup) == null)
+        UiSnapshots.capture(test, "12d-confirm-existing-pin")
+        ui.click(R.string.card_init_why_verify)
+        ui.seek(R.string.card_init_verify_reason)
+        ui.seek(CARD_INIT_RISK)
+        ui.click(R.string.card_init_why_verify)
+        ui.click(R.string.card_init_tap_verify)
+        ui.await { stage(activity.session) == CardInitStage.WRITE }
+        ui.seek(R.string.card_init_tap_verify)
+        ui.seek(R.string.card_init_tap_same)
+        finish(test, ui, activity.session, ui.string(R.string.help_startup_exit),
+            "PASS: one existing PIN entry, verification confirmation and tap guidance")
+    }
+    ui.seek(R.string.card_init_tap_setup)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, R.string.card_init_tap_verify) == null)
+    UiSnapshots.capture(test, "12d-confirm-new-pin")
     test.runOnMainSync { activity.session.requestEnd() }
     ui.seek(R.string.card_access_exit_title)
     UiSnapshots.capture(test, "u1-legacy-exit-sheet")

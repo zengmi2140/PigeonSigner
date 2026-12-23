@@ -303,7 +303,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 if (sessionProcess) {
                     runInSession(this, CARD_INIT_STATUS) {
                         when {
-                            cardInitPinOnly -> checkCardInitPinUi(this)
+                            cardInitPinOnly -> checkCardInitPinUi(this, existingPin = cardInitScenario == 1)
                             cardInitScenario >= 2 -> checkCardV016Ui(this, cardInitScenario)
                             else -> checkCardInitUi(this, cardInitBackup)
                         }

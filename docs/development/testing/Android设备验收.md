@@ -170,7 +170,7 @@ adb shell am instrument -w -e suite startupui "$RUNNER"
 | --- | --- |
 | `walletdetailui` | 工作台与详情：地址二维码、分页、导出切换、钱包列表行高、左滑改名或移除确认、首页视图切换、居中顶栏和抽屉返回；找零切换、导出折叠行和格式按钮在按下期间比对局部像素 |
 | `review`、`cardaccountselection`、`signing` | 公开金额与找零向量、输出索引、地址抽屉、拒签提示、卡型 PIN 长度与退格；PIN／PUK 同一次输入期间键位保持固定，清空和退格不改变键位，新输入步骤重新排列；`-e capture_ui true` 加跑进度、放弃确认与二维码布局夹具；未授予相机权限的专用安装可加 `-e scan_permissions true` 检查永久拒权后的设置跳转与重扫 |
-| `cardinitpin` | 脚本卡首次 PIN 与确认、退出确认抽屉和系统返回取消 |
+| `cardinitpin` | `start_case=0` 检查脚本卡首次设置 PIN 时的两次输入、设置确认页、退出确认抽屉和系统返回取消；`start_case=1` 检查已有 PIN 时的单次输入、验证确认页和贴卡提示 |
 | `focused160`（`-e scenario words｜review｜card`） | `words`：内置键盘导入 12/24 词切换、校验失败后单格修改，以及新建 24 词 `REENTER` 原地修改与「继续」提交；`review`：滚动门禁、轻点无效、短滑回弹与完整滑动授权；`card`：无需贴卡的 PIN 管理识别准备页 |
 
 部分验签后的清 PIN 续签、门禁失守和在途迟到回调由 JVM 与 Satochip 模拟卡验证。卡片工具合同的 JVM 定向回归为 `cardInitChecks`、`cardResetChecks`、`cardPinManageChecks`、`keycardManageChecks`、`keycardRegistryChecks`、`cardIdentityChecks` 与 `cardCopyChecks`。这些入口不验证真实系统认证、硬件 Keystore 或 Release 定点。

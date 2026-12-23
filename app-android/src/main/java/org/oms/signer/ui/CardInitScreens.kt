@@ -94,6 +94,12 @@ internal fun cardInitTitle(view: CardInitView): String = when {
     val flow = session.cardInit
     val enabled = !state.busy
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
+    val verifyingExistingPin = !view.setupComplete && view.pinKind == CardInitPinKind.EXISTING
+    val tapAction = when {
+        view.setupComplete -> R.string.card_init_tap_write
+        verifyingExistingPin -> R.string.card_init_tap_verify
+        else -> R.string.card_init_tap_setup
+    }
     @Composable fun InitPage(center: Boolean = false, foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
         Page(spacing = 12.dp, centerBody = center, head = if (center) ({ CardInitProgress(view) }) else null, foot = foot) {
             if (!center) CardInitProgress(view)
@@ -433,7 +439,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             )
         }
         CardInitStage.CONFIRM -> InitPage(foot = {
-            Primary(if (view.setupComplete) CardText.get(R.string.card_init_tap_write) else CardText.get(R.string.card_init_tap_setup), enabled = enabled, onClick = flow::acceptRisk)
+            Primary(CardText.get(tapAction), enabled = enabled, onClick = flow::acceptRisk)
             Quiet(CardText.get(R.string.card_init_cancel), enabled = enabled, onClick = flow::declineRisk)
         }) {
             if (view.setupComplete) {
@@ -444,6 +450,14 @@ internal fun cardInitTitle(view: CardInitView): String = when {
                     KeyValue(CardText.get(R.string.card_init_passphrase), if (view.passphraseUsed) CardText.get(R.string.card_init_required_for_recovery) else CardText.get(R.string.card_init_unused), mono = false)
                 }
                 Disclosure(CardText.get(R.string.card_init_no_readback), listOf(CardText.get(R.string.card_init_encrypted_write_warning), CARD_INIT_RISK))
+            } else if (verifyingExistingPin) {
+                Title(CardText.get(R.string.card_init_confirm_verification), center = true)
+                Sub(CardText.get(R.string.card_init_existing_pin_hint), center = true)
+                CardNumberedList(listOf(
+                    CardText.get(R.string.card_init_verify_only),
+                    CardText.get(R.string.card_init_wrong_pin_warning),
+                ))
+                Disclosure(CardText.get(R.string.card_init_why_verify), listOf(CardText.get(R.string.card_init_verify_reason), CARD_INIT_RISK))
             } else {
                 Title(CardText.get(R.string.card_init_confirm_setup), center = true)
                 Sub(CardText.get(R.string.card_init_unregistered_warning), center = true)
@@ -455,12 +469,17 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             }
         }
         CardInitStage.WRITE -> if (view.writing) InitPage(center = true) {
-            TapWaiting("", title = if (view.setupComplete) CardText.get(R.string.card_init_writing_phrase) else CardText.get(R.string.card_init_setting_pin), placement = CardTapPlacement.ATTACHED,
+            val title = when {
+                view.setupComplete -> R.string.card_init_writing_phrase
+                verifyingExistingPin -> R.string.card_init_verifying_pin
+                else -> R.string.card_init_setting_pin
+            }
+            TapWaiting("", title = CardText.get(title), placement = CardTapPlacement.ATTACHED,
                 instruction = CardText.get(R.string.card_init_hold_no_pin))
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = TextPrimary, trackColor = Soft)
         } else TapStage(view, nfcState, flow, enabled, nfcReady,
-            if (view.setupComplete) CardText.get(R.string.card_init_tap_write) else CardText.get(R.string.card_init_tap_setup),
-            if (view.setupComplete) CardText.get(R.string.card_init_tap_same) else CardText.get(R.string.card_init_setup_complete),
+            CardText.get(tapAction),
+            CardText.get(if (view.setupComplete || verifyingExistingPin) R.string.card_init_tap_same else R.string.card_init_setup_complete),
             animate = visible && state.foreground && !state.endConfirmation)
         CardInitStage.VERIFY -> if (view.writing) InitPage(center = true) {
             TapWaiting("", title = CardText.get(R.string.card_init_keep_still), placement = CardTapPlacement.ATTACHED,

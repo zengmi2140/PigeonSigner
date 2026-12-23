@@ -111,6 +111,14 @@
     <string name="card_init_no_readback">写入后无法读出助记词</string>
     <string name="card_init_encrypted_write_warning">助记词经加密通道写入硬件卡安全芯片后，无法再从卡内导出明文。请务必保管好纸质备份。</string>
     <string name="card_init_confirm_setup">确认设置 PIN</string>
+    <string name="card_init_confirm_verification">确认验证 PIN</string>
+    <string name="card_init_existing_pin_hint">这张卡片已设置 PIN，请贴卡验证已有 PIN。</string>
+    <string name="card_init_verify_only">本次仅验证 PIN，不会修改 PIN 或写入钱包。</string>
+    <string name="card_init_wrong_pin_warning">每输错一次 PIN，剩余尝试次数就会减少一次。</string>
+    <string name="card_init_why_verify">为什么需要验证 PIN</string>
+    <string name="card_init_verify_reason">这张卡片尚未写入钱包。先用已有 PIN 验证通过，再选择创建或导入助记词。</string>
+    <string name="card_init_tap_verify">贴卡验证</string>
+    <string name="card_init_verifying_pin">正在验证 PIN</string>
     <string name="card_init_unregistered_warning">将在未记录身份的卡片上设置日常 PIN，请在私密安全环境中操作。</string>
     <string name="card_init_setup_only">本次只设置 PIN，不会写入钱包。</string>
     <string name="card_init_pin_loss">PIN 遗忘或锁定后无法解锁，请妥善保管备份。</string>
