@@ -90,6 +90,9 @@ impl InitializationSession {
             {
                 return Err(InitializationError::NotReady);
             }
+            if lock(&self.secrets).is_none() {
+                return Err(InitializationError::NotReady);
+            }
             lock(&self.card_random).take();
             state.random_availability = Some(CardRandomAvailability::Failed);
             state.random_failure = None;
@@ -266,6 +269,12 @@ impl InitializationSession {
     ) -> Result<InitializationProgress, InitializationError> {
         let mut state = self.lock_state()?;
         self.require_random_choice(&state)?;
+        // Failed is also the retry marker before the first tap has produced a result.
+        if state.random_availability == Some(CardRandomAvailability::Failed)
+            && state.random_failure.is_none()
+        {
+            return Err(InitializationError::NotReady);
+        }
         if !accepted {
             return Err(InitializationError::RiskDeclined);
         }

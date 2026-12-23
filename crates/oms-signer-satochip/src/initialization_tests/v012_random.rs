@@ -20,6 +20,27 @@ fn v012_setup_session() -> InitializationSession {
     session
 }
 
+#[test]
+fn missing_pin_cannot_authorize_phone_only_random() {
+    let session = v012_setup_session();
+    session.clear_completed_setup_pin().unwrap();
+    let card = Arc::new(ScriptCard::new(vec![]));
+    assert_eq!(
+        session.fetch_card_random_with_random(card.clone(), &mut FixtureRandom),
+        Err(InitializationError::NotReady)
+    );
+    card.assert_finished();
+    assert_eq!(
+        session.confirm_phone_only(true),
+        Err(InitializationError::NotReady)
+    );
+    assert!(!session.phone_only_confirmed().unwrap());
+    assert_eq!(
+        session.card_random_availability(),
+        Err(InitializationError::NotReady)
+    );
+}
+
 fn v012_random_tap_steps(pki_step: Step) -> Vec<Step> {
     let mut steps = prefix("setup_unseeded");
     steps.push(Step::empty(0x42));
