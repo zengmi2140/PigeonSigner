@@ -676,7 +676,8 @@ class SessionController(
         checkOwner()
         if (closing) return
         update { it.copy(connectivity = value) }
-        if (!value.offline && (state.value.page !in offlineEntryPages || state.value.busy)) endSession(externalConnection = true)
+        // Only the public host can wait for the radios to be turned off.
+        if (!value.offline && secretsAllowed) endSession(externalConnection = true)
     }
     fun requestEnd() {
         checkOwner()
@@ -1071,7 +1072,7 @@ class SessionController(
         endSession(internalError = true)
         return false
     }
-    internal fun available() = !closing && state.value.foreground && !state.value.busy
+    internal fun available() = !closing && state.value.connectivity.offline && state.value.foreground && !state.value.busy
     internal fun update(change: (HostState) -> HostState) {
         mutableState.value = change(mutableState.value)
     }
@@ -1167,9 +1168,6 @@ class SessionController(
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20
         internal val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
-        internal val offlineEntryPages = setOf(HostPage.HOME,
-            HostPage.CARD_FAMILY, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
-            HostPage.KEYCARD_DETAIL)
         internal val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )

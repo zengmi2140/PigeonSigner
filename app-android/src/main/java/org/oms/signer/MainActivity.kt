@@ -168,9 +168,7 @@ open class MainActivity : ComponentActivity() {
     private val connectivityChanged = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             if (::session.isInitialized) {
-                val connectivity = readConnectivity()
-                if (!connectivity.offline) revokeWalletAccess(relock = true)
-                session.updateConnectivity(connectivity)
+                applyConnectivity(readConnectivity())
             }
         }
     }
@@ -684,7 +682,7 @@ open class MainActivity : ComponentActivity() {
         session.background()
         session.updateCameraPermission(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
-        session.updateConnectivity(readConnectivity())
+        applyConnectivity(readConnectivity())
         for (name in listOf(Settings.Global.AIRPLANE_MODE_ON, Settings.Global.WIFI_ON, Settings.Global.BLUETOOTH_ON)) {
             contentResolver.registerContentObserver(Settings.Global.getUriFor(name), false, connectivityChanged)
         }
@@ -932,15 +930,25 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyConnectivity(connectivity: Connectivity) {
+        if (!connectivity.offline || isInMultiWindowMode) {
+            pendingCardSetupRecovery = null
+            revokeWalletAccess(relock = true)
+        }
+        if (!connectivity.offline) {
+            if (sessionActivity) sessionInterrupted = true
+            handoff?.interruptForConnectivity()
+        }
+        session.updateConnectivity(connectivity)
+    }
+
     private fun refreshForeground() {
         inMultiWindow = isInMultiWindowMode
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         session.updateCameraPermission(permission.granted)
         val connectivity = readConnectivity()
         val hardViolation = !connectivity.offline || isInMultiWindowMode
-        if (hardViolation) pendingCardSetupRecovery = null
-        if (hardViolation) revokeWalletAccess(relock = true)
-        session.updateConnectivity(connectivity)
+        applyConnectivity(connectivity)
         if (session.state.value.page == HostPage.ENDED) {
             authBridge.cancelPendingDeviceAuth()
             contentVisible = false

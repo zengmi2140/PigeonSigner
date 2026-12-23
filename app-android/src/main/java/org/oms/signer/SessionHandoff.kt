@@ -68,6 +68,15 @@ internal data class SessionResult(
     val endReason: SessionEndReason = SessionEndReason.NORMAL,
 )
 
+internal fun SessionResult.afterOfflineLoss() = SessionResult(
+    cleaned = cleaned,
+    cardModel = null,
+    interrupted = true,
+    initializationFinished = false,
+    resetResultUnknown = resetResultUnknown,
+    endReason = if (endReason == SessionEndReason.INTERNAL_ERROR) endReason else SessionEndReason.INTERRUPTED,
+)
+
 internal fun sessionFailureNotice(result: SessionResult?, validReturn: Boolean): Int? = when {
     result?.resetResultUnknown == true -> R.string.common_reset_unknown
     result?.endReason == SessionEndReason.INTERNAL_ERROR -> R.string.common_operation_failed
@@ -153,6 +162,7 @@ internal class SessionHandoff(
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
     private val lock = Any()
+    @Volatile private var offlineLost = false
     @Volatile private var registered = false
     @Volatile private var revoked = false
     @Volatile private var dead = false
@@ -179,7 +189,7 @@ internal class SessionHandoff(
                 revoked = true
                 result
             }
-            onDeath(value)
+            onDeath(if (offlineLost) value?.afterOfflineLoss() else value)
         }, 500)
     }
 
@@ -189,7 +199,7 @@ internal class SessionHandoff(
             REGISTER -> {
                 val child = data.readStrongBinder() ?: return false
                 synchronized(lock) {
-                    if (registered || revoked || dead) return false
+                    if (registered || revoked || dead || offlineLost) return false
                     try { child.linkToDeath(death, 0) } catch (_: RemoteException) { return false }
                     registered = true
                     remote = child
@@ -275,28 +285,28 @@ internal class SessionHandoff(
                 true
             }
             ENROLLMENT_POLICY -> synchronized(lock) {
-                if (!registered || revoked || dead || policyDelivered || reply == null) return false
+                if (!registered || revoked || offlineLost || dead || policyDelivered || reply == null) return false
                 policyDelivered = true
                 reply.writeNoException()
                 reply.writeString(policy)
                 true
             }
             SELECTED_PROFILE -> synchronized(lock) {
-                if (!registered || revoked || dead || profileDelivered || reply == null || profile == null) return false
+                if (!registered || revoked || offlineLost || dead || profileDelivered || reply == null || profile == null) return false
                 profileDelivered = true
                 reply.writeNoException()
                 reply.writeEnrollment(profile)
                 true
             }
             SELECTED_CARD_TARGET -> synchronized(lock) {
-                if (!registered || revoked || dead || cardTargetDelivered || reply == null || cardTarget == null) return false
+                if (!registered || revoked || offlineLost || dead || cardTargetDelivered || reply == null || cardTarget == null) return false
                 cardTargetDelivered = true
                 reply.writeNoException()
                 reply.writeCardTarget(cardTarget)
                 true
             }
             CARD_SETUP_RECOVERY -> synchronized(lock) {
-                if (!registered || revoked || dead || recoveryDelivered || reply == null || recovery == null ||
+                if (!registered || revoked || offlineLost || dead || recoveryDelivered || reply == null || recovery == null ||
                     childPid != Binder.getCallingPid() || enrollmentAction != SessionAction.CARD_SETUP_RECOVERY) return false
                 recoveryDelivered = true
                 reply.writeNoException()
@@ -305,7 +315,7 @@ internal class SessionHandoff(
             }
             CARD_ASSOCIATED_WALLETS -> synchronized(lock) {
                 val query = queryAssociatedWallets
-                if (!registered || revoked || dead || closing || result != null ||
+                if (!registered || revoked || offlineLost || dead || closing || result != null ||
                     childPid != Binder.getCallingPid() || reply == null) return false
                 val model = cardModelFromCode(data.readInt()) ?: return false
                 val keyHex = data.readString()?.takeIf { it.length == 66 } ?: return false
@@ -329,7 +339,7 @@ internal class SessionHandoff(
             }
             in CARD_REGISTRY_READ..CARD_REGISTRY_UNLOCK -> synchronized(lock) {
                 val storage = cardStorage ?: return false
-                if (!registered || revoked || dead || closing || result != null ||
+                if (!registered || revoked || offlineLost || dead || closing || result != null ||
                     childPid != Binder.getCallingPid() || reply == null) return false
                 val payload = if (code == CARD_REGISTRY_WRITE) {
                     if (data.dataAvail() !in 4..(MAX_CARD_REGISTRY_BYTES + 7)) return false
@@ -399,6 +409,16 @@ internal class SessionHandoff(
         }
     }
 
+    // Keep the death recipient and final cleanup/unknown-result report, unlike revoke().
+    fun interruptForConnectivity() {
+        val child = synchronized(lock) {
+            if (revoked || offlineLost) return
+            offlineLost = true
+            remote
+        }
+        if (child != null) transactOneWay(child, ABORT)
+    }
+
     fun revoke() {
         val child = synchronized(lock) {
             if (revoked) return
@@ -417,7 +437,7 @@ internal class SessionHandoff(
     }
 
     fun hasUnlockedCardAccess(): Boolean =
-        registered && !revoked && !dead && !closing && !cardAccessLocked
+        registered && !revoked && !offlineLost && !dead && !closing && !cardAccessLocked
 }
 
 internal class SessionCardStorage(private val parent: IBinder) : CardIdentityStorage {

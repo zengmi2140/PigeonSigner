@@ -9,6 +9,8 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.SessionResult
+import org.oms.signer.afterOfflineLoss
 import org.oms.signer.handleSessionBackPress
 
 private fun checkTransactionMessages() {
@@ -245,7 +247,25 @@ fun main() = runBlocking {
         }
     }
 
-    val gated = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
+    val interrupted = SessionResult(
+        cleaned = true, cardModel = CardModel.SATOCHIP_V0_12, interrupted = false,
+        initializationFinished = true, openProfileId = java.util.UUID(1, 2), resetResultUnknown = true,
+    ).afterOfflineLoss()
+    check(interrupted.interrupted && interrupted.endReason == SessionEndReason.INTERRUPTED)
+    check(interrupted.resetResultUnknown && interrupted.cleaned && !interrupted.initializationFinished)
+    check(interrupted.cardModel == null && interrupted.openProfileId == null)
+    for (page in listOf(HostPage.HOME, HostPage.CARD_IDENTIFY, HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL)) {
+        var terminated = 0
+        val child = SessionController(dispatcher, { terminated++ }, keycardRegistry = registry)
+        child.update { it.copy(page = page) }
+        child.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false))
+        check(child.state.value.page == HostPage.ENDED && child.state.value.externalConnection)
+        child.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+        check(child.state.value.page == HostPage.ENDED)
+        withTimeout(5000) { while (terminated != 1) delay(1) }
+    }
+
+    val gated = SessionController(dispatcher, { exits++ }, keycardRegistry = registry, secretsAllowed = false)
     gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false, deviceSecure = true))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
     gated.beginCardSign(CardModel.SATOCHIP_V0_12); delay(10)
@@ -254,11 +274,12 @@ fun main() = runBlocking {
     check(gated.state.value.page == HostPage.HOME && gated.state.value.connectivity.offline && exits == 2) {
         "3-item offline gate passes without requiring device screen lock"
     }
-    gated.beginCardSign(CardModel.SATOCHIP_V0_12)
-    check(gated.state.value.page == HostPage.CARD_FIRST_TAP)
-    check(!gated.canHostDeviceAuthentication()) { "card PIN tap page must never exempt device-auth focus loss" }
-    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true, deviceSecure = true))
-    check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
+    val active = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)
+    active.beginCardSign(CardModel.SATOCHIP_V0_12)
+    check(active.state.value.page == HostPage.CARD_FIRST_TAP)
+    check(!active.canHostDeviceAuthentication()) { "card PIN tap page must never exempt device-auth focus loss" }
+    active.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true, deviceSecure = true))
+    check(active.state.value.page == HostPage.ENDED && active.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
 
     val lockChanged = SessionController(dispatcher, { exits++ }, keycardRegistry = registry)

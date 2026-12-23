@@ -78,12 +78,6 @@ data class CameraPermission(val granted: Boolean = false, val blocked: Boolean =
 @OptIn(ExperimentalMaterial3Api::class)
 private val keyboardRippleConfiguration = RippleConfiguration()
 
-private val entryPages = setOf(
-    HostPage.HOME, HostPage.CARD_FAMILY,
-    HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
-    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_SETUP,
-    HostPage.KEYCARD_CREDENTIALS,
-)
 private val backPages = setOf(
     HostPage.CARD_FAMILY,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
@@ -324,7 +318,7 @@ internal fun SignerApp(
             waitingLong = true
         }
     }
-    val gated = !state.connectivity.offline && state.page in entryPages
+    val gated = !state.connectivity.offline && state.page != HostPage.ENDED
     val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME && !state.cardInitFinished &&
         state.startupRiskAcknowledged && !gated && settingsPage == null &&
         walletProfileState?.stage == WalletProfileStage.Open
