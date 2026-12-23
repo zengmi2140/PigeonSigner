@@ -4,6 +4,8 @@
 # versions recorded in ci/toolchain.json.
 FROM --platform=linux/amd64 ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
+ARG RUSTUP_VERSION=1.29.4
+ARG RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
 ARG RUST_VERSION=1.99.1
 ARG NDK_VERSION=30.0.16248370
 ARG BUILD_TOOLS_VERSION=35.0.0
@@ -80,10 +82,13 @@ RUN curl --fail --location --silent --show-error \
     && mv "/opt/gradle-${GRADLE_VERSION}" /opt/gradle \
     && rm -f /tmp/gradle.zip
 
-RUN curl --fail --location --silent --show-error https://sh.rustup.rs | \
-        sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+RUN curl --fail --location --silent --show-error "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" -o /tmp/rustup-init \
+    && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum --check --strict \
+    && chmod +x /tmp/rustup-init \
+    && /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}" \
         --component rustfmt --component clippy \
         --target aarch64-linux-android --target x86_64-linux-android \
+    && rm /tmp/rustup-init \
     && cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked --root /opt/oms-tools \
     && cargo install cargo-deny --version "${CARGO_DENY_VERSION}" --locked --root /opt/oms-tools \
     && cargo install uniffi --version "${UNIFFI_VERSION}" --features cli --locked \
