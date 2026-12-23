@@ -1,5 +1,5 @@
 //! One-use entropy transfer and immutable generation modes; secrets stay in Rust.
-use crate::initialization::{account_path, material_handle};
+use crate::initialization::{account_path, material_handle, take_passphrase_pair};
 use crate::secret::{EntropyState, GenerationMode, GenerationState};
 use crate::{AppNetwork, CardEntropyHandle, CardInitError, CardInitGeneration, CardInitMaterial};
 use oms_card_provisioning::{ExternalEntropy, GeneratedMnemonic, GenerationError, Passphrase};
@@ -196,23 +196,13 @@ impl CardInitGeneration {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        let map_err = |err: crate::SessionError| match err {
-            crate::SessionError::InvalidPassphrase => CardInitError::InvalidPassphrase,
-            crate::SessionError::InvalidState => CardInitError::InvalidState,
-            _ => CardInitError::Internal,
-        };
-        let mut first = passphrase
-            .take_confirmed_zeroizing(passphrase_revision)
-            .map_err(map_err)?;
-        let mut second = confirmation
-            .take_confirmed_zeroizing(confirmation_revision)
-            .map_err(map_err)?;
-        self.finish_passphrases(
-            Passphrase::from_bytes(std::mem::take(&mut *first)),
-            Passphrase::from_bytes(std::mem::take(&mut *second)),
-            network,
-            account,
-        )
+        let (passphrase, confirmation) = take_passphrase_pair(
+            &passphrase,
+            passphrase_revision,
+            &confirmation,
+            confirmation_revision,
+        )?;
+        self.finish_passphrases(passphrase, confirmation, network, account)
     }
 
     pub fn cancel(&self) {

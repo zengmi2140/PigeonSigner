@@ -83,12 +83,13 @@ fn invalid_inputs_do_not_leak_or_leave_live_handles() {
     }
     entry.finish_words().unwrap();
     let bad_input = PassphraseInput::new();
+    let bad_confirmation = PassphraseInput::new();
     assert_eq!(
         bad_input.append_scalar(0xd800),
         Err(SessionError::InvalidPassphrase)
     );
     assert!(matches!(
-        entry.choose_passphrase_input(bad_input, 0, AppNetwork::Bitcoin, 0),
+        entry.choose_passphrase_input(bad_input, 0, bad_confirmation, 0, AppNetwork::Bitcoin, 0),
         Err(CardInitError::InvalidState)
     ));
     assert_eq!(format!("{entry:?}"), "<redacted>");

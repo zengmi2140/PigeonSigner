@@ -18,6 +18,8 @@ pub enum ImportStage {
 pub enum ImportError {
     #[error("operation is unavailable at this import step")]
     InvalidState,
+    #[error("the two passphrase entries differ")]
+    PassphraseMismatch,
     #[error("{0}")]
     Seed(#[from] SeedError),
 }
@@ -105,14 +107,21 @@ impl SeedImport {
     }
 
     /// Consumes the entered backup for card initialization instead of seed signing.
-    /// The import ends whether or not derivation succeeds.
+    ///
+    /// Differing passphrase entries are rejected before the words are consumed, so
+    /// both can be typed again. Once they agree, the import ends whether or not
+    /// derivation succeeds.
     pub fn finish_card_initialization(
         &mut self,
         passphrase: Passphrase,
+        confirmation: Passphrase,
         network: bitcoin::Network,
         path: &DerivationPath,
     ) -> Result<CardInitializationMaterial, ImportError> {
         self.require(ImportStage::AwaitingPassphrase)?;
+        if !on_secret_thread(|| passphrase.matches(&confirmation))? {
+            return Err(ImportError::PassphraseMismatch);
+        }
         let words = std::mem::take(&mut self.words);
         self.close();
         CardInitializationMaterial::from_backup(words, passphrase, network, path).map_err(|error| {

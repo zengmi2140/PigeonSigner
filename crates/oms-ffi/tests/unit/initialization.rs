@@ -3,7 +3,8 @@ use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
     CardInitCardState, CardInitError, CardInitGeneration, CardInitInspection, CardInitMaterial,
     CardInitOutcome, CardInitPinKind, CardInitStep, CardModel, CardSetupSession, ImportStep,
-    PendingCardPin, inspect_initialization_card_auto, inspect_initialization_card_for_model,
+    PassphraseInput, PendingCardPin, inspect_initialization_card_auto,
+    inspect_initialization_card_for_model,
 };
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
@@ -243,6 +244,162 @@ fn backup_material() -> Arc<CardInitMaterial> {
     assert!(matches!(entry.step(), Ok(ImportStep::Ended)));
     assert_eq!(entry.push_word(0), Err(CardInitError::InvalidState));
     material
+}
+
+fn reviewed_passphrase(text: &str) -> (Arc<PassphraseInput>, u64) {
+    let input = PassphraseInput::new();
+    for character in text.chars() {
+        input.append_scalar(character as u32).expect("scalar");
+    }
+    let revision = input.begin_review().expect("review");
+    (input, revision)
+}
+
+fn assert_wiped(input: &PassphraseInput) {
+    let state = input.state.lock().expect("passphrase state");
+    assert_eq!(state.length, 0);
+    assert!(state.scalars.iter().all(|scalar| *scalar == 0));
+}
+
+fn official_passphrase_entry() -> (Arc<CardInitBackupEntry>, String) {
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../test-vectors/bip/bip39.json"))
+            .expect("official BIP39 vectors");
+    let case = &vectors["positive"][0];
+    assert_eq!(case["id"], "trezor-english-0");
+    let entry = CardInitBackupEntry::new();
+    for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
+        entry.push_word(index).expect("word");
+    }
+    entry.finish_words().expect("checksum");
+    let passphrase = case["passphrase"].as_str().expect("passphrase").to_owned();
+    (entry, passphrase)
+}
+
+/// HASH160 prefix of the public key in the official `trezor-english-0` root xprv.
+const OFFICIAL_PASSPHRASE_FINGERPRINT: &str = "b4e3f5ed";
+
+#[test]
+fn backup_passphrase_mismatch_wipes_both_entries_and_keeps_the_words() {
+    let (entry, passphrase) = official_passphrase_entry();
+    let typo = passphrase.to_lowercase();
+    let (first, first_revision) = reviewed_passphrase(&passphrase);
+    let (second, second_revision) = reviewed_passphrase(&typo);
+    assert_eq!(
+        entry
+            .choose_passphrase_input(
+                Arc::clone(&first),
+                first_revision,
+                Arc::clone(&second),
+                second_revision,
+                AppNetwork::Bitcoin,
+                0,
+            )
+            .err(),
+        Some(CardInitError::PassphraseMismatch)
+    );
+    assert_wiped(&first);
+    assert_wiped(&second);
+    assert!(matches!(entry.step(), Ok(ImportStep::Passphrase)));
+    assert_eq!(entry.word_count(), Ok(12));
+
+    let (first, first_revision) = reviewed_passphrase(&passphrase);
+    let (second, second_revision) = reviewed_passphrase(&passphrase);
+    let material = entry
+        .choose_passphrase_input(
+            Arc::clone(&first),
+            first_revision,
+            Arc::clone(&second),
+            second_revision,
+            AppNetwork::Bitcoin,
+            0,
+        )
+        .expect("both entries agree");
+    assert_eq!(
+        hex(&material.account().master_fingerprint),
+        OFFICIAL_PASSPHRASE_FINGERPRINT
+    );
+    assert_wiped(&first);
+    assert_wiped(&second);
+    assert!(matches!(entry.step(), Ok(ImportStep::Ended)));
+}
+
+#[test]
+fn backup_passphrase_needs_two_separately_confirmed_entries() {
+    let (entry, passphrase) = official_passphrase_entry();
+
+    let (reviewed, revision) = reviewed_passphrase(&passphrase);
+    let unreviewed = PassphraseInput::new();
+    unreviewed.append_scalar('T' as u32).expect("scalar");
+    let unreviewed_revision = unreviewed.revision();
+    for (first, first_revision, second, second_revision) in [
+        (
+            Arc::clone(&unreviewed),
+            unreviewed_revision,
+            Arc::clone(&reviewed),
+            revision,
+        ),
+        (
+            Arc::clone(&reviewed),
+            revision,
+            Arc::clone(&unreviewed),
+            unreviewed_revision,
+        ),
+    ] {
+        assert_eq!(
+            entry
+                .choose_passphrase_input(
+                    first,
+                    first_revision,
+                    second,
+                    second_revision,
+                    AppNetwork::Bitcoin,
+                    0,
+                )
+                .err(),
+            Some(CardInitError::InvalidState)
+        );
+        assert_wiped(&reviewed);
+        assert!(matches!(entry.step(), Ok(ImportStep::Passphrase)));
+    }
+
+    // One handle cannot stand in for both entries.
+    let (single, revision) = reviewed_passphrase(&passphrase);
+    assert_eq!(
+        entry
+            .choose_passphrase_input(
+                Arc::clone(&single),
+                revision,
+                Arc::clone(&single),
+                revision,
+                AppNetwork::Bitcoin,
+                0,
+            )
+            .err(),
+        Some(CardInitError::InvalidState)
+    );
+    assert_wiped(&single);
+    assert_eq!(entry.word_count(), Ok(12));
+
+    entry.cancel();
+    assert_eq!(entry.word_count(), Ok(0));
+    let (first, first_revision) = reviewed_passphrase(&passphrase);
+    let (second, second_revision) = reviewed_passphrase(&passphrase);
+    assert_eq!(
+        entry
+            .choose_passphrase_input(
+                Arc::clone(&first),
+                first_revision,
+                Arc::clone(&second),
+                second_revision,
+                AppNetwork::Bitcoin,
+                0,
+            )
+            .err(),
+        Some(CardInitError::InvalidState)
+    );
+    assert_wiped(&first);
+    assert_wiped(&second);
 }
 
 #[test]

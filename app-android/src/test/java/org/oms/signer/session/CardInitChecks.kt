@@ -92,16 +92,8 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
         network: AppNetwork,
         account: UInt,
     ): CardInitMaterialPort {
-        fun readBytes(input: org.oms.signer.bindings.PassphraseInput, rev: ULong): ByteArray {
-            val out = java.io.ByteArrayOutputStream()
-            for (i in 0u until input.characterCount()) {
-                val cp = input.readScalar(i, rev) ?: throw CardInitException.InvalidState()
-                out.write(String(Character.toChars(cp.toInt())).toByteArray(Charsets.UTF_8))
-            }
-            return out.toByteArray()
-        }
-        val first = readBytes(passphrase, passphraseRevision)
-        val second = readBytes(confirmation, confirmationRevision)
+        val first = passphraseBytes(passphrase, passphraseRevision)
+        val second = passphraseBytes(confirmation, confirmationRevision)
         passphrases += first
         passphrases += second
         check(network == expectedNetwork && account == 0u)
@@ -117,11 +109,24 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     }
 }
 
+private fun passphraseBytes(input: org.oms.signer.bindings.PassphraseInput, revision: ULong): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    for (i in 0u until input.characterCount()) {
+        val cp = input.readScalar(i, revision) ?: throw CardInitException.InvalidState()
+        out.write(String(Character.toChars(cp.toInt())).toByteArray(Charsets.UTF_8))
+    }
+    return out.toByteArray()
+}
+
 /** Mirrors the Rust entry: fixed target, positional replace, read-back, and clearing on a checksum failure. */
 private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SIGNET) : Handle(), CardInitBackupPort {
     val words = mutableListOf<Int>()
     var target = 12
-    var passphrase: ByteArray? = null
+    val passphrases = mutableListOf<ByteArray>()
+    val passphraseHandles = mutableListOf<org.oms.signer.bindings.PassphraseInput>()
+    fun passphrasesReleased() = passphrases.all { array -> array.all { it == 0.toByte() } } &&
+        passphraseHandles.all { runCatching { it.characterCount() }.exceptionOrNull() is IllegalStateException }
+    var invalidEncoding = false
     var checksumFails = false
     var finishes = 0
     var material: FakeMaterial? = null
@@ -149,25 +154,29 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     }
     override fun wordCount() = words.size
     override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
-        this.passphrase = ByteArray(0)
+        passphrases += ByteArray(0)
         check(network == expectedNetwork && account == 0u)
         return FakeMaterial(resultNetwork).also { material = it; it.accountFailure = materialAccountFailure }
     }
     override fun choosePassphraseInput(
         input: org.oms.signer.bindings.PassphraseInput,
         revision: ULong,
+        confirmation: org.oms.signer.bindings.PassphraseInput,
+        confirmationRevision: ULong,
         network: AppNetwork,
         account: UInt,
     ): CardInitMaterialPort {
-        val out = java.io.ByteArrayOutputStream()
-        for (i in 0u until input.characterCount()) {
-            val cp = input.readScalar(i, revision) ?: throw CardInitException.InvalidState()
-            out.write(String(Character.toChars(cp.toInt())).toByteArray(Charsets.UTF_8))
-        }
-        val bytes = out.toByteArray()
-        bytes.fill(0)
-        this.passphrase = bytes
+        check(!erased) { "the entry must outlive a passphrase mismatch" }
+        passphraseHandles += listOf(input, confirmation)
+        val first = passphraseBytes(input, revision)
+        val second = passphraseBytes(confirmation, confirmationRevision)
+        passphrases += listOf(first, second)
         check(network == expectedNetwork && account == 0u)
+        val equal = first.contentEquals(second)
+        first.fill(0)
+        second.fill(0)
+        if (invalidEncoding) throw CardInitException.InvalidPassphrase()
+        if (!equal) throw CardInitException.PassphraseMismatch()
         return FakeMaterial(resultNetwork).also { material = it; it.accountFailure = materialAccountFailure }
     }
     override fun cancel() { cancels++ }
@@ -372,6 +381,11 @@ private class Rig(val words: List<String>, prepare: Boolean = true, network: App
         for (letter in word.take(4)) flow.typeLetter(letter)
         flow.selectWord(index, view.inputRevision)
         host.drain()
+    }
+
+    fun typePassphrase(text: String) {
+        for (letter in text) flow.typeScalar(letter.code)
+        flow.submitPassphrase(); flow.confirmPassphrase()
     }
 
     fun generateAndVerify(count: Int = 24) {
@@ -757,9 +771,13 @@ private fun backupEntryPaths(words: List<String>) {
     val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.confirmBackupWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)
-    rig.flow.enterPassphrase(); rig.flow.typeScalar('x'.code); rig.flow.submitPassphrase(); rig.flow.confirmPassphrase(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.FINGERPRINT && entry.erased && entry.closes == 1)
-    check(entry.passphrase?.let { array -> array.size == 1 && array[0] == 0.toByte() } == true)
+    rig.flow.enterPassphrase()
+    rig.typePassphrase("x"); rig.host.drain()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_REPEAT && rig.view.passphraseLength == 0) { "a restored wallet repeats its passphrase too" }
+    check(entry.passphrases.isEmpty() && !entry.erased && entry.closes == 0)
+    rig.typePassphrase("x"); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT && rig.view.passphraseUsed && entry.erased && entry.closes == 1)
+    check(entry.passphrases.size == 2 && entry.passphrases.all { it.size == 1 } && entry.passphrasesReleased())
     rig.flow.rejectFingerprint(); rig.host.drain()
     check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.ports.backups.size == 2)
     repeat(11) { rig.enterWord(0) }
@@ -772,6 +790,79 @@ private fun backupEntryPaths(words: List<String>) {
     check(rig.view.stage == CardInitStage.CONFIRM && !rig.view.waitingForTap && reentered.erased)
     rig.flow.acceptRisk(); rig.host.drain()
     check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap && reentered.erased)
+}
+
+private fun backupAtPassphrase(words: List<String>): Pair<Rig, FakeBackup> {
+    val rig = Rig(words)
+    rig.flow.chooseBackup(); rig.host.drain()
+    for (position in 0 until 12) rig.enterWord(position * 3)
+    rig.flow.confirmBackupWords(); rig.host.drain()
+    rig.flow.enterPassphrase()
+    check(rig.view.stage == CardInitStage.PASSPHRASE)
+    return rig to rig.ports.backups.single()
+}
+
+private fun backupPassphraseMismatchKeepsTheWords(words: List<String>) {
+    val (rig, entry) = backupAtPassphrase(words)
+    for (oneStep in listOf(false, true)) {
+        rig.typePassphrase("Ab")
+        if (oneStep) {
+            for (letter in "Ac") rig.flow.typeScalar(letter.code)
+            rig.flow.submitAndConfirmRepeatPassphrase()
+        } else {
+            rig.typePassphrase("Ac")
+        }
+        rig.host.drain()
+        check(rig.view.stage == CardInitStage.PASSPHRASE && rig.view.passphraseLength == 0)
+        check(rig.view.notice?.problem == CardInitProblem.PASSPHRASE_MISMATCH && rig.view.account == null)
+        check(!entry.erased && entry.closes == 0 && entry.words == List(12) { it * 3 })
+    }
+    check(entry.passphrases.size == 4 && entry.passphrasesReleased())
+    rig.typePassphrase("Ab"); rig.typePassphrase("Ab"); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT && rig.view.passphraseUsed && rig.view.notice == null)
+    check(rig.ports.backups.size == 1 && entry.erased && entry.closes == 1)
+    check(entry.passphrases.size == 6 && entry.passphrasesReleased())
+    rig.flow.close().forEach(CardInitFlow::dispose)
+}
+
+private fun invalidBackupPassphraseEndsImport(words: List<String>) {
+    val (rig, entry) = backupAtPassphrase(words)
+    entry.invalidEncoding = true
+    rig.typePassphrase("Ab"); rig.typePassphrase("Ab"); rig.host.drain()
+    check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.INVALID_PASSPHRASE)
+    check(entry.erased && entry.closes == 1 && entry.material == null)
+    check(entry.passphraseHandles.size == 2 && entry.passphrasesReleased())
+    rig.flow.close().forEach(CardInitFlow::dispose)
+}
+
+private fun leavingTheRepeatedBackupPassphraseClearsIt(words: List<String>) {
+    val (rig, entry) = backupAtPassphrase(words)
+    rig.typePassphrase("Ab")
+    rig.flow.typeScalar('A'.code)
+    check(rig.view.stage == CardInitStage.PASSPHRASE_REPEAT)
+    check(rig.flow.lifecycleTier(HostPage.CARD_INIT) == LifecycleTier.TIER_A_SEED)
+    val revision = rig.view.passphraseRevision
+    check(rig.flow.back())
+    check(rig.view.stage == CardInitStage.PASSPHRASE && rig.view.passphraseLength == 0)
+    check(rig.flow.readPassphrase(0, revision) == -1 && entry.passphrases.isEmpty() && !entry.erased)
+    check(rig.flow.back())
+    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && !entry.erased)
+
+    rig.flow.enterPassphrase()
+    rig.typePassphrase("Ab")
+    rig.flow.typeScalar('A'.code)
+    rig.flow.close().forEach(CardInitFlow::dispose)
+    check(entry.erased && entry.closes == 1 && !rig.flow.hasSeedMaterial())
+
+    // The session ends while Rust is still comparing the two entries.
+    val (late, lateEntry) = backupAtPassphrase(words)
+    late.typePassphrase("Ab"); late.typePassphrase("Ab")
+    val handles = late.flow.close()
+    late.host.drain()
+    check(lateEntry.passphraseHandles.size == 2 && lateEntry.passphrasesReleased())
+    check(lateEntry.material?.erased == true && lateEntry.material?.closes == 1)
+    handles.forEach(CardInitFlow::dispose)
+    check(lateEntry.erased && lateEntry.closes == 1)
 }
 
 private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
@@ -856,7 +947,7 @@ private fun rustPorts(words: List<String>) {
                             entry.beginWords(24)
                             for (index in fixture24) entry.pushWord(index)
                             entry.finishWords()
-                            wrapMaterial(entry.choosePassphraseInput(passphrase, passphraseRevision, network, account))
+                            wrapMaterial(entry.choosePassphraseInput(passphrase, passphraseRevision, confirmation, confirmationRevision, network, account))
                         } finally {
                             entry.close()
                         }
@@ -889,6 +980,25 @@ private fun rustPorts(words: List<String>) {
     val account = checkNotNull(flow.current.account)
     check(flow.current.stage == CardInitStage.FINGERPRINT && account.path == "m/84h/1h/0h" && account.network == AppNetwork.SIGNET)
     check(account.masterFingerprint.joinToString("") { "%02x".format(it) } == "64d6b690")
+    flow.close().forEach(CardInitFlow::dispose)
+
+    // Official BIP39 vector (A-008, trezor-english-0): the words survive a mismatch inside Rust.
+    flow.start(words)
+    prepareCard(flow, host)
+    flow.chooseBackup(); host.drain()
+    repeat(11) { enter(0) }
+    enter(3)
+    flow.confirmBackupWords(); host.drain()
+    fun passphrase(text: String) {
+        for (letter in text) flow.typeScalar(letter.code)
+        flow.submitPassphrase(); flow.confirmPassphrase(); host.drain()
+    }
+    flow.enterPassphrase()
+    passphrase("TREZOR"); passphrase("TREZOr")
+    check(flow.current.stage == CardInitStage.PASSPHRASE && flow.current.notice == CardInitNotice(CardInitProblem.PASSPHRASE_MISMATCH))
+    passphrase("TREZOR"); passphrase("TREZOR")
+    check(flow.current.stage == CardInitStage.FINGERPRINT && flow.current.passphraseUsed)
+    check(flow.current.account?.masterFingerprint?.joinToString("") { "%02x".format(it) } == "b4e3f5ed")
     flow.close().forEach(CardInitFlow::dispose)
 
     flow.start(words)
@@ -1421,7 +1531,7 @@ private fun backupAccountFailureStopsTheFlow(words: List<String>) {
     check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.INTERNAL) { "the flow stops with an internal notice instead of letting the exception escape the dispatch" }
     check(rig.view.account == null) { "no account is published for the failing material" }
     check(entry.erased && entry.closes == 1) { "Rust ends the entry whether or not derivation succeeds" }
-    check(entry.passphrase?.all { it == 0.toByte() } == true) { "the passphrase scratch is zeroed by cleanup even when the callback fails" }
+    check(entry.passphrases.isNotEmpty() && entry.passphrasesReleased()) { "the passphrase scratch is zeroed by cleanup even when the callback fails" }
     val material = checkNotNull(entry.material)
     check(material.cancels == 1 && material.closes == 1) { "stop() revokes and closes the material handle" }
     check(!rig.flow.back()) { "back is a no-op on the stopped flow" }
@@ -1756,6 +1866,9 @@ fun main() {
     lateResultsAreDiscarded(words)
     foregroundLossIgnoresInput(words)
     backupEntryPaths(words)
+    backupPassphraseMismatchKeepsTheWords(words)
+    invalidBackupPassphraseEndsImport(words)
+    leavingTheRepeatedBackupPassphraseClearsIt(words)
     backupCorrections(words)
     reentryGridEditAndOneStepRepeatChecks(words)
     s09SyncWipeClearsGridBeforeAsyncCompletes(words)

@@ -64,12 +64,14 @@
     <string name="card_init_enable_passphrase">使用密码短语</string>
     <string name="card_init_passphrase_hint">高级功能，需单独备份，遗忘将无法恢复资金</string>
     <string name="card_init_new_passphrase">设置新密码短语需输入两次并另行纸笔备份。</string>
+    <string name="card_init_restore_without_passphrase">原钱包创建时未使用密码短语</string>
+    <string name="card_init_restore_with_passphrase">原钱包创建时使用了密码短语，需输入原密码短语</string>
+    <string name="card_init_restored_passphrase">请两次输入原钱包的密码短语。输入不同的密码短语会恢复出另一个钱包。</string>
     <string name="card_init_confirm_and_reenter">确认无误，再次输入</string>
     <string name="card_init_confirm_continue">确认继续</string>
     <string name="card_init_edit_passphrase">返回修改</string>
     <string name="card_init_review_passphrase">核对密码短语</string>
-    <string name="card_init_verify_generated">请逐格确认字符、大小写与符号完全一致，下一步将再次输入核对。</string>
-    <string name="card_init_verify_restored">请逐格确认字符、大小写与符号完全一致。</string>
+    <string name="card_init_verify_characters">请逐格确认字符、大小写与符号完全一致，下一步将再次输入核对。</string>
     <string name="card_init_repeat_passphrase">再次输入密码短语</string>
     <string name="card_init_enter_passphrase">输入密码短语</string>
     <string name="card_init_repeat_hint">再次输入刚才的密码短语，确认大小写与符号无误。</string>
@@ -204,7 +206,7 @@
     <string name="card_init_invalid_checksum">助记词校验未通过。请对照纸质备份检查词和顺序，点按单词即可修改。</string>
     <string name="card_init_invalid_word">所选词与输入的字母不符，请重新选择。</string>
     <string name="card_init_invalid_codepoint">不是有效的 Unicode 码点，请重新输入。</string>
-    <string name="card_init_invalid_passphrase">密码短语编码无效，请使用内置键盘重新输入。</string>
+    <string name="card_init_invalid_passphrase">密码短语编码无效。</string>
     <string name="card_init_passphrase_mismatch">两次输入的密码短语不一致，已清除。请重新输入两次。</string>
     <string name="card_init_invalid_keycard_pin">PIN 必须是 6 位数字，请重新输入。</string>
     <string name="card_init_invalid_pin">PIN 必须是 4 到 16 位数字，请重新输入。</string>

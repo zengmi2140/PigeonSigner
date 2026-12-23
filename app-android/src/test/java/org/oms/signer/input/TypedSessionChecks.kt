@@ -31,19 +31,24 @@ fun checkTypedSession() {
                 val material = if (points.isEmpty()) {
                     entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u)
                 } else {
-                    val pass = SecretPassphrase()
-                    try {
-                        for (point in points) check(pass.appendScalar(point))
-                        pass.beginReview()
-                        val (handle, rev) = pass.takeReviewed()
+                    fun reviewed() = SecretPassphrase().run {
                         try {
-                            entry.choosePassphraseInput(handle, rev, AppNetwork.BITCOIN, 0u)
+                            for (point in points) check(appendScalar(point))
+                            beginReview()
+                            takeReviewed()
                         } finally {
-                            handle.endInput()
-                            handle.destroy()
+                            close()
                         }
+                    }
+                    val (handle, rev) = reviewed()
+                    val (repeatHandle, repeatRev) = reviewed()
+                    try {
+                        entry.choosePassphraseInput(handle, rev, repeatHandle, repeatRev, AppNetwork.BITCOIN, 0u)
                     } finally {
-                        pass.close()
+                        for (used in listOf(handle, repeatHandle)) {
+                            used.endInput()
+                            used.destroy()
+                        }
                     }
                 }
                 try {

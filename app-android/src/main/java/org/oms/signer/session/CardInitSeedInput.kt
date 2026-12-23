@@ -375,9 +375,24 @@ internal fun CardInitFlow.submitAndConfirmRepeatPassphraseImpl() {
     if (!ready(CardInitStage.PASSPHRASE_REPEAT) || view.passphraseLength == 0 || unicodeLength != 0) return
     val repeat = repeatDraft ?: return
     if (!view.passphraseReviewing) repeat.beginReview()
+    finishWithRepeatedPassphrase()
+}
+
+internal fun CardInitFlow.confirmPassphraseImpl() {
+    if (!passphraseStage() || !view.passphraseReviewing || view.passphraseLength == 0 || unicodeLength != 0) return
+    if (view.stage == CardInitStage.PASSPHRASE_REPEAT) {
+        finishWithRepeatedPassphrase()
+        return
+    }
+    repeatDraft?.close()
+    repeatDraft = SecretPassphrase()
+    publish(view.copy(stage = CardInitStage.PASSPHRASE_REPEAT, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
+}
+
+private fun CardInitFlow.finishWithRepeatedPassphrase() {
     val (first, firstToken) = requireNotNull(draft).takeReviewed()
     val (second, secondToken) = try {
-        repeat.takeReviewed()
+        requireNotNull(repeatDraft).takeReviewed()
     } catch (failure: Exception) {
         first.endInput()
         first.destroy()
@@ -385,42 +400,15 @@ internal fun CardInitFlow.submitAndConfirmRepeatPassphraseImpl() {
     }
     closeDrafts()
     publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
-    finishGenerationWithPassphrase(first, firstToken, second, secondToken)
-}
-
-internal fun CardInitFlow.confirmPassphraseImpl() {
-    if (!passphraseStage() || !view.passphraseReviewing || view.passphraseLength == 0 || unicodeLength != 0) return
-    if (view.stage == CardInitStage.PASSPHRASE && view.source == CardInitSource.GENERATE) {
-        repeatDraft?.close()
-        repeatDraft = SecretPassphrase()
-        publish(view.copy(stage = CardInitStage.PASSPHRASE_REPEAT, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
-        return
-    }
-    if (view.stage == CardInitStage.PASSPHRASE_REPEAT) {
-        val (first, firstToken) = requireNotNull(draft).takeReviewed()
-        val (second, secondToken) = try {
-            requireNotNull(repeatDraft).takeReviewed()
-        } catch (failure: Exception) {
-            first.endInput()
-            first.destroy()
-            throw failure
-        }
-        closeDrafts()
-        publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
-        finishGenerationWithPassphrase(first, firstToken, second, secondToken)
-        return
-    }
-    val (input, token) = requireNotNull(draft).takeReviewed()
-    closeDrafts()
-    publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
-    chooseBackupPassphraseInput(input, token)
+    if (view.source == CardInitSource.GENERATE) finishGenerationWithPassphrase(first, firstToken, second, secondToken)
+    else chooseBackupPassphrase(first, firstToken, second, secondToken)
 }
 
 private fun CardInitFlow.finishGenerationWithoutPassphrase() {
     val current = generation ?: return
     launch(work = { current.finishWithoutPassphrase(network, CardInitFlow.ACCOUNT) },
         discard = CardInitFlow::dispose) { result ->
-        handleGenerationFinishResult(current, used = false, result = result)
+        handleFinishResult(used = false, result = result) { generation = null; CardInitFlow.dispose(current) }
     }
 }
 
@@ -448,23 +436,26 @@ private fun CardInitFlow.finishGenerationWithPassphrase(
         },
         discard = CardInitFlow::dispose,
     ) { result ->
-        handleGenerationFinishResult(current, used = true, result = result)
+        handleFinishResult(used = true, result = result) { generation = null; CardInitFlow.dispose(current) }
     }
 }
 
-private fun CardInitFlow.handleGenerationFinishResult(
-    current: CardInitGenerationPort,
+private fun CardInitFlow.handleFinishResult(
     used: Boolean,
     result: Result<CardInitMaterialPort>,
+    releaseSource: () -> Unit,
 ) {
     result.onSuccess { handle ->
-        generation = null
-        CardInitFlow.dispose(current)
+        releaseSource()
         acceptMaterial(handle, used, CardInitStage.FINGERPRINT)
     }.onFailure { failure ->
         when (failure) {
             is CardInitException.PassphraseMismatch -> reenterPassphrase(CardInitProblem.PASSPHRASE_MISMATCH)
-            is CardInitException.InvalidPassphrase -> reenterPassphrase(CardInitProblem.INVALID_PASSPHRASE)
+            is CardInitException.InvalidPassphrase -> {
+                // Import may already have consumed the words before detecting invalid UTF-8.
+                if (view.source == CardInitSource.GENERATE) reenterPassphrase(CardInitProblem.INVALID_PASSPHRASE)
+                else stop(failure)
+            }
             else -> stop(failure)
         }
     }
@@ -487,24 +478,32 @@ private fun CardInitFlow.chooseBackupEmptyPassphrase() {
     }
 }
 
-private fun CardInitFlow.chooseBackupPassphraseInput(
-    input: org.oms.signer.bindings.PassphraseInput,
-    token: ULong,
+private fun CardInitFlow.chooseBackupPassphrase(
+    passphrase: org.oms.signer.bindings.PassphraseInput,
+    passphraseToken: ULong,
+    confirmation: org.oms.signer.bindings.PassphraseInput,
+    confirmationToken: ULong,
 ) {
     val current = backup
     if (current == null) {
-        input.endInput(); input.destroy()
+        passphrase.endInput(); passphrase.destroy()
+        confirmation.endInput(); confirmation.destroy()
         return
     }
     launch(
-        work = { current.choosePassphraseInput(input, token, network, CardInitFlow.ACCOUNT) },
-        cleanup = { input.endInput(); input.destroy() },
+        work = {
+            current.choosePassphraseInput(
+                passphrase, passphraseToken, confirmation, confirmationToken, network, CardInitFlow.ACCOUNT,
+            )
+        },
+        cleanup = {
+            passphrase.endInput(); passphrase.destroy()
+            confirmation.endInput(); confirmation.destroy()
+        },
         discard = CardInitFlow::dispose,
     ) { result ->
-        // Rust ends the entry whether or not derivation succeeds.
-        backup = null
-        CardInitFlow.dispose(current)
-        result.onSuccess { acceptMaterial(it, true, CardInitStage.FINGERPRINT) }.onFailure(::stop)
+        // A mismatch or unusable input leaves the checked words in Rust for another attempt.
+        handleFinishResult(used = true, result = result) { backup = null; CardInitFlow.dispose(current) }
     }
 }
 

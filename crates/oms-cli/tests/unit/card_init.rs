@@ -128,6 +128,69 @@ fn signet_options() -> Options {
     }
 }
 
+fn official_backup_console(passphrases: &[&[u8]]) -> (ScriptedConsole, Options, String) {
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../test-vectors/bip/bip39.json"))
+            .expect("official BIP39 vectors");
+    let case = &vectors["positive"][0];
+    assert_eq!(case["passphrase"], "TREZOR");
+    let root: bitcoin::bip32::Xpriv = case["root_xprv"]
+        .as_str()
+        .expect("root xprv")
+        .parse()
+        .expect("official root xprv");
+    let fingerprint = root.fingerprint(&bitcoin::secp256k1::Secp256k1::new());
+    let mut console = ScriptedConsole::new(passphrases, &[]);
+    for word in case["mnemonic"].as_str().expect("words").split(' ').rev() {
+        console.hidden.push_front(word.as_bytes().to_vec());
+    }
+    let options = Options {
+        passphrase: true,
+        ..signet_options()
+    };
+    (console, options, fingerprint.to_string())
+}
+
+#[test]
+fn backup_passphrase_is_asked_twice_and_matches_the_official_vector() {
+    let (mut console, options, expected) = official_backup_console(&[b"TREZOR", b"TREZOR"]);
+    let material = enter_backup(&mut console, &options).expect("both entries agree");
+    assert_eq!(hex::encode(material.account().master_fingerprint), expected);
+    assert!(console.hidden.is_empty());
+    assert_eq!(
+        console.prompts[12..],
+        [
+            "BIP39 passphrase (input hidden): ",
+            "Repeat BIP39 passphrase (input hidden): "
+        ]
+    );
+}
+
+#[test]
+fn differing_backup_passphrases_are_refused_without_naming_a_wallet() {
+    for entries in [
+        [b"TREZOR".as_slice(), b"TREZ0R".as_slice()],
+        [b"TREZOR".as_slice(), b"".as_slice()],
+        [b"".as_slice(), b"TREZOR".as_slice()],
+    ] {
+        let (mut console, options, _) = official_backup_console(&entries);
+        let error = enter_backup(&mut console, &options).expect_err("entries differ");
+        assert_eq!(error, "the two passphrase entries differ");
+        assert!(console.hidden.is_empty());
+        assert!(console.shown.is_empty());
+    }
+}
+
+#[test]
+fn two_empty_backup_passphrases_choose_the_wallet_without_one() {
+    let (mut console, options, with_passphrase) = official_backup_console(&[b"", b""]);
+    let material = enter_backup(&mut console, &options).expect("no passphrase");
+    let fingerprint = hex::encode(material.account().master_fingerprint);
+    // BIP84 fixture for the same words without a passphrase.
+    assert_eq!(fingerprint, "73c5da0a");
+    assert_ne!(fingerprint, with_passphrase);
+}
+
 #[test]
 fn only_an_explicit_yes_confirms_the_risk_prompt() {
     assert!(is_yes("yes\n"));

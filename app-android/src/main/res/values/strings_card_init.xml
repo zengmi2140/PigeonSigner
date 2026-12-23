@@ -64,12 +64,14 @@
     <string name="card_init_enable_passphrase">Use a passphrase</string>
     <string name="card_init_passphrase_hint">Advanced option. Back it up separately. If you forget it, you cannot recover your funds.</string>
     <string name="card_init_new_passphrase">Enter the new passphrase twice and make a separate paper backup.</string>
+    <string name="card_init_restore_without_passphrase">The original wallet was created without a passphrase.</string>
+    <string name="card_init_restore_with_passphrase">The original wallet used a passphrase. Enter that same passphrase.</string>
+    <string name="card_init_restored_passphrase">Enter the original passphrase twice. A different passphrase will restore a different wallet.</string>
     <string name="card_init_confirm_and_reenter">Re-enter passphrase</string>
     <string name="card_init_confirm_continue">Confirm and continue</string>
     <string name="card_init_edit_passphrase">Back to editing</string>
     <string name="card_init_review_passphrase">Verify passphrase</string>
-    <string name="card_init_verify_generated">Check each character, including case and symbols. You will enter the passphrase again next.</string>
-    <string name="card_init_verify_restored">Check each character, including case and symbols.</string>
+    <string name="card_init_verify_characters">Check each character, including case and symbols. You will enter the passphrase again next.</string>
     <string name="card_init_repeat_passphrase">Enter passphrase again</string>
     <string name="card_init_enter_passphrase">Enter passphrase</string>
     <string name="card_init_repeat_hint">Enter the same passphrase again, checking case and symbols.</string>
@@ -208,7 +210,7 @@
     <string name="card_init_invalid_checksum">Recovery phrase checksum failed. Check the words and their order against your paper backup. Tap a word to edit it.</string>
     <string name="card_init_invalid_word">The selected word does not match the letters entered. Select it again.</string>
     <string name="card_init_invalid_codepoint">Invalid Unicode code point. Enter it again.</string>
-    <string name="card_init_invalid_passphrase">Invalid passphrase encoding. Enter it again using the built-in keyboard.</string>
+    <string name="card_init_invalid_passphrase">Invalid passphrase encoding.</string>
     <string name="card_init_passphrase_mismatch">The passphrases did not match and have been cleared. Enter the passphrase twice again.</string>
     <string name="card_init_invalid_keycard_pin">The PIN must contain 6 digits. Enter it again.</string>
     <string name="card_init_invalid_pin">The PIN must contain 4 to 16 digits. Enter it again.</string>

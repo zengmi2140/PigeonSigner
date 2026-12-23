@@ -494,7 +494,12 @@ fn seed_import_can_finish_for_card_initialization_only_after_words() {
     let path = DerivationPath::from_str("m/84h/1h/0h").expect("path");
     let mut import = SeedImport::new();
     assert!(matches!(
-        import.finish_card_initialization(Passphrase::none(), Network::Signet, &path),
+        import.finish_card_initialization(
+            Passphrase::none(),
+            Passphrase::none(),
+            Network::Signet,
+            &path
+        ),
         Err(ImportError::InvalidState)
     ));
     for index in vector["input_word_indices"].as_array().expect("indices") {
@@ -504,7 +509,12 @@ fn seed_import_can_finish_for_card_initialization_only_after_words() {
     }
     import.finish_words().expect("checksum");
     let material = import
-        .finish_card_initialization(Passphrase::none(), Network::Signet, &path)
+        .finish_card_initialization(
+            Passphrase::none(),
+            Passphrase::none(),
+            Network::Signet,
+            &path,
+        )
         .expect("material");
     assert_eq!(import.stage(), ImportStage::Ended);
     assert!(import.words.storage_is_zero());
@@ -522,7 +532,12 @@ fn seed_import_can_finish_for_card_initialization_only_after_words() {
             .expect("tpub")
     );
     assert!(matches!(
-        import.finish_card_initialization(Passphrase::none(), Network::Signet, &path),
+        import.finish_card_initialization(
+            Passphrase::none(),
+            Passphrase::none(),
+            Network::Signet,
+            &path
+        ),
         Err(ImportError::InvalidState)
     ));
 }
@@ -539,7 +554,12 @@ fn seed_import_card_initialization_failure_still_ends_the_import() {
     import.finish_words().expect("checksum");
     let too_deep = DerivationPath::from_str(&format!("m{}", "/0".repeat(254))).expect("path");
     assert!(matches!(
-        import.finish_card_initialization(Passphrase::none(), Network::Signet, &too_deep),
+        import.finish_card_initialization(
+            Passphrase::none(),
+            Passphrase::none(),
+            Network::Signet,
+            &too_deep
+        ),
         Err(ImportError::Seed(crate::SeedError::Internal))
     ));
     assert_eq!(import.stage(), ImportStage::Ended);

@@ -69,6 +69,10 @@ fun main() {
             check(input.read(0, revision) == -1 && input.characterCount == 1)
             input.beginReview()
             val (handle, token) = input.takeReviewed()
+            val repeat = SecretPassphrase()
+            check(repeat.appendScalar(point))
+            repeat.beginReview()
+            val (repeatHandle, repeatToken) = repeat.takeReviewed()
             try {
                 // Verify Rust consumes the reviewed handle directly without exporting UTF-8 bytes to JVM.
                 val entry = org.oms.signer.bindings.CardInitBackupEntry()
@@ -76,10 +80,12 @@ fun main() {
                     repeat(11) { entry.pushWord(0u) }
                     entry.pushWord(3u)
                     entry.finishWords()
-                    val material = entry.choosePassphraseInput(handle, token, org.oms.signer.bindings.AppNetwork.SIGNET, 0u)
+                    val material = entry.choosePassphraseInput(
+                        handle, token, repeatHandle, repeatToken, org.oms.signer.bindings.AppNetwork.SIGNET, 0u,
+                    )
                     try {
                         check(material.account().masterFingerprint.size == 4)
-                        check(handle.characterCount() == 0u)
+                        check(handle.characterCount() == 0u && repeatHandle.characterCount() == 0u)
                     } finally {
                         material.close()
                     }
@@ -90,9 +96,12 @@ fun main() {
             } finally {
                 handle.endInput()
                 handle.destroy()
+                repeatHandle.endInput()
+                repeatHandle.destroy()
             }
-            check(input.characterCount == 0)
+            check(input.characterCount == 0 && repeat.characterCount == 0)
             input.close()
+            repeat.close()
         }
     } finally { fixture.close() }
     check(vectorCount == 17)

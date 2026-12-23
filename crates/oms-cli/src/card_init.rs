@@ -298,19 +298,12 @@ fn generate_backup(
             .finish_without_passphrase(options.network, options.account)
             .map_err(|error| describe(&error));
     }
-    let mut passphrase =
-        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?;
-    let mut confirmation = console.hidden(
-        "Repeat BIP39 passphrase (input hidden): ",
-        MAX_PASSPHRASE_BYTES,
-    )?;
-    if passphrase.is_empty() && confirmation.is_empty() {
+    let Some(((first, first_rev), (second, second_rev))) = read_repeated_passphrase(console)?
+    else {
         return generator
             .finish_without_passphrase(options.network, options.account)
             .map_err(|error| describe(&error));
-    }
-    let (first, first_rev) = to_passphrase_input(&mut passphrase)?;
-    let (second, second_rev) = to_passphrase_input(&mut confirmation)?;
+    };
     generator
         .finish_with_passphrase(
             first,
@@ -323,9 +316,32 @@ fn generate_backup(
         .map_err(|error| describe(&error))
 }
 
-fn to_passphrase_input(
-    bytes: &mut Zeroizing<Vec<u8>>,
-) -> Result<(Arc<oms_ffi::PassphraseInput>, u64), String> {
+type ReviewedPassphrase = (Arc<oms_ffi::PassphraseInput>, u64);
+
+/// `None` means both entries were left empty. Entries that differ in content are
+/// compared by the FFI, which also owns erasing them.
+fn read_repeated_passphrase(
+    console: &mut dyn Console,
+) -> Result<Option<(ReviewedPassphrase, ReviewedPassphrase)>, String> {
+    let mut passphrase =
+        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?;
+    let mut confirmation = console.hidden(
+        "Repeat BIP39 passphrase (input hidden): ",
+        MAX_PASSPHRASE_BYTES,
+    )?;
+    if passphrase.is_empty() && confirmation.is_empty() {
+        return Ok(None);
+    }
+    if passphrase.is_empty() || confirmation.is_empty() {
+        return Err(describe(&CardInitError::PassphraseMismatch));
+    }
+    Ok(Some((
+        to_passphrase_input(&mut passphrase)?,
+        to_passphrase_input(&mut confirmation)?,
+    )))
+}
+
+fn to_passphrase_input(bytes: &mut Zeroizing<Vec<u8>>) -> Result<ReviewedPassphrase, String> {
     let text = std::str::from_utf8(bytes.as_slice())
         .map_err(|_| "passphrase is not valid UTF-8".to_owned())?;
     let input = oms_ffi::PassphraseInput::new();
@@ -373,16 +389,21 @@ fn enter_backup(
             .choose_empty_passphrase(options.network, options.account)
             .map_err(|error| describe(&error));
     }
-    let mut passphrase =
-        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?;
-    if passphrase.is_empty() {
+    let Some(((first, first_rev), (second, second_rev))) = read_repeated_passphrase(console)?
+    else {
         return entry
             .choose_empty_passphrase(options.network, options.account)
             .map_err(|error| describe(&error));
-    }
-    let (input, rev) = to_passphrase_input(&mut passphrase)?;
+    };
     entry
-        .choose_passphrase_input(input, rev, options.network, options.account)
+        .choose_passphrase_input(
+            first,
+            first_rev,
+            second,
+            second_rev,
+            options.network,
+            options.account,
+        )
         .map_err(|error| describe(&error))
 }
 
@@ -474,6 +495,7 @@ pub(crate) fn describe(error: &CardInitError) -> String {
     match error {
         CardInitError::InvalidChecksum => "BIP39 checksum does not match".to_owned(),
         CardInitError::InvalidPassphrase => "passphrase is not valid UTF-8".to_owned(),
+        CardInitError::PassphraseMismatch => "the two passphrase entries differ".to_owned(),
         CardInitError::PinMismatch => "the two PIN entries differ".to_owned(),
         CardInitError::AlreadySeeded => "the card already contains a seed".to_owned(),
         CardInitError::PartialSetup => {

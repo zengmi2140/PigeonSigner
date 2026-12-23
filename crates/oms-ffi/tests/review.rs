@@ -20,13 +20,25 @@ fn open_p2wpkh_profile(
             .choose_empty_passphrase(network, account)
             .expect("empty passphrase")
     } else {
-        let input = PassphraseInput::new();
-        for ch in passphrase.chars() {
-            input.append_scalar(ch as u32).expect("scalar");
-        }
-        let rev = input.begin_review().expect("review");
+        let typed = || {
+            let input = PassphraseInput::new();
+            for ch in passphrase.chars() {
+                input.append_scalar(ch as u32).expect("scalar");
+            }
+            let revision = input.begin_review().expect("review");
+            (input, revision)
+        };
+        let (input, revision) = typed();
+        let (confirmation, confirmation_revision) = typed();
         entry
-            .choose_passphrase_input(input, rev, network, account)
+            .choose_passphrase_input(
+                input,
+                revision,
+                confirmation,
+                confirmation_revision,
+                network,
+                account,
+            )
             .expect("passphrase")
     };
     let expected = material.account();

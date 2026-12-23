@@ -330,6 +330,9 @@ private class WalletTestMaterial(private val port: WalletTestPort) : CardInitMat
 }
 
 private class WalletTestBackup(private val material: CardInitMaterialPort) : CardInitBackupPort {
+    var passphraseMismatches = 0
+    var passphraseAttempts = 0
+    var closes = 0
     override fun beginWords(count: Int) = Unit
     override fun resizeWordTarget(count: Int) = Unit
     override fun replaceWord(position: Int, index: Int) = Unit
@@ -342,11 +345,22 @@ private class WalletTestBackup(private val material: CardInitMaterialPort) : Car
     override fun choosePassphraseInput(
         input: org.oms.signer.bindings.PassphraseInput,
         revision: ULong,
+        confirmation: org.oms.signer.bindings.PassphraseInput,
+        confirmationRevision: ULong,
         network: AppNetwork,
         account: UInt,
-    ) = material
+    ): CardInitMaterialPort {
+        passphraseAttempts++
+        val first = List(input.characterCount().toInt()) { input.readScalar(it.toUInt(), revision) }
+        val second = List(confirmation.characterCount().toInt()) { confirmation.readScalar(it.toUInt(), confirmationRevision) }
+        if (first != second) {
+            passphraseMismatches++
+            throw CardInitException.PassphraseMismatch()
+        }
+        return material
+    }
     override fun cancel() {}
-    override fun close() {}
+    override fun close() { closes++ }
 }
 
 private class WalletTestPorts(
@@ -418,7 +432,7 @@ private class WalletFlowRig(port: WalletTestPort) {
     val host = WalletTestHost()
     val flow = CardInitFlow(WalletTestPorts(backup), host, AppNetwork.BITCOIN, CardModel.KEYCARD4)
 
-    fun reachFingerprint() {
+    fun reachPassphraseChoice() {
         flow.start(List(2048) { "w$it" })
         check(host.view.stage == CardInitStage.SOURCE && host.view.model == CardModel.KEYCARD4)
         flow.chooseBackup()
@@ -427,6 +441,10 @@ private class WalletFlowRig(port: WalletTestPort) {
         flow.selectWord(3, host.view.inputRevision)
         flow.confirmBackupWords()
         check(host.view.stage == CardInitStage.PASSPHRASE_CHOICE)
+    }
+
+    fun reachFingerprint() {
+        reachPassphraseChoice()
         flow.skipPassphrase()
         check(host.view.stage == CardInitStage.FINGERPRINT)
     }
@@ -440,6 +458,26 @@ private class WalletFlowRig(port: WalletTestPort) {
     }
 
     fun tap() = flow.onChannel(WalletTestChannel(), host.view.tapToken)
+}
+
+private fun checkKeycardRestorePassphraseIsRepeated() {
+    val rig = WalletFlowRig(WalletTestPort())
+    fun type(text: String) {
+        for (letter in text) rig.flow.typeScalar(letter.code)
+        rig.flow.submitPassphrase(); rig.flow.confirmPassphrase()
+    }
+    rig.reachPassphraseChoice()
+    rig.flow.enterPassphrase()
+    type("Ab")
+    check(rig.host.view.stage == CardInitStage.PASSPHRASE_REPEAT && rig.backup.passphraseAttempts == 0)
+    type("Ac")
+    check(rig.host.view.stage == CardInitStage.PASSPHRASE && rig.host.view.notice?.problem == CardInitProblem.PASSPHRASE_MISMATCH)
+    check(rig.backup.passphraseMismatches == 1 && rig.backup.closes == 0)
+    type("Ab"); type("Ab")
+    check(rig.host.view.stage == CardInitStage.FINGERPRINT && rig.host.view.passphraseUsed && rig.backup.closes == 1)
+    rig.flow.confirmFingerprint()
+    check(rig.host.view.stage == CardInitStage.PIN && rig.host.view.pinKind == CardInitPinKind.EXISTING)
+    rig.flow.close().forEach(CardInitFlow::dispose)
 }
 
 private fun checkKeycardEntropyFlow() {
@@ -1244,6 +1282,7 @@ fun main() = runBlocking {
     }
     checkCredentialFlow()
     checkKeycardWalletFlow()
+    checkKeycardRestorePassphraseIsRepeated()
     checkKeycardEntropyFlow()
     checkCardLabelAndDeviceAuth(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
     println("PASS: Keycard identity setup, credential and wallet flows, read-only recovery, registry labels/HMAC, device-credential write gates and unknown-card authorization")

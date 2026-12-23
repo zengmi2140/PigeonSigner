@@ -554,13 +554,20 @@ class BindingInstrumentation : HostInstrumentation() {
             entry.pushWord(3u)
             entry.finishWords()
             val passphrase = org.oms.signer.bindings.PassphraseInput()
+            val confirmation = org.oms.signer.bindings.PassphraseInput()
             val material = try {
-                for (code in intArrayOf(84, 82, 69, 90, 79, 82)) passphrase.appendScalar(code.toUInt())
+                for (code in intArrayOf(84, 82, 69, 90, 79, 82)) {
+                    passphrase.appendScalar(code.toUInt())
+                    confirmation.appendScalar(code.toUInt())
+                }
                 val rev = passphrase.beginReview()
-                entry.choosePassphraseInput(passphrase, rev, AppNetwork.BITCOIN, 0u)
+                val confirmationRev = confirmation.beginReview()
+                entry.choosePassphraseInput(passphrase, rev, confirmation, confirmationRev, AppNetwork.BITCOIN, 0u)
             } finally {
                 passphrase.endInput()
                 passphrase.destroy()
+                confirmation.endInput()
+                confirmation.destroy()
             }
             val initAccount = try {
                 material.account()

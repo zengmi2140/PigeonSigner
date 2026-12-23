@@ -224,6 +224,7 @@ impl From<ImportError> for CardInitError {
     fn from(error: ImportError) -> Self {
         match error {
             ImportError::InvalidState => Self::InvalidState,
+            ImportError::PassphraseMismatch => Self::PassphraseMismatch,
             ImportError::Seed(error) => error.into(),
         }
     }
@@ -516,6 +517,29 @@ pub(crate) fn material_handle(
     }))
 }
 
+/// Takes both entries before reporting either failure, so a rejected partner never
+/// leaves the other one unerased.
+pub(crate) fn take_passphrase_pair(
+    passphrase: &crate::PassphraseInput,
+    passphrase_revision: u64,
+    confirmation: &crate::PassphraseInput,
+    confirmation_revision: u64,
+) -> Result<(Passphrase, Passphrase), CardInitError> {
+    let take = |input: &crate::PassphraseInput, revision| {
+        input
+            .take_confirmed_zeroizing(revision)
+            .map(|mut bytes| Passphrase::from_bytes(std::mem::take(&mut *bytes)))
+            .map_err(|error| match error {
+                crate::SessionError::InvalidPassphrase => CardInitError::InvalidPassphrase,
+                crate::SessionError::InvalidState => CardInitError::InvalidState,
+                _ => CardInitError::Internal,
+            })
+    };
+    let first = take(passphrase, passphrase_revision);
+    let second = take(confirmation, confirmation_revision);
+    Ok((first?, second?))
+}
+
 fn account_view(
     expected: &ExpectedInitializationAccount,
     network: AppNetwork,
@@ -602,27 +626,24 @@ impl CardInitBackupEntry {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        self.choose_passphrase_inner(Passphrase::none(), network, account)
+        self.choose_passphrase_inner(Passphrase::none(), Passphrase::none(), network, account)
     }
 
-    /// Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
-    /// to the host VM heap, then derives the public account the card must read back.
+    /// Consumes both reviewed `PassphraseInput` entries directly inside Rust without exporting
+    /// UTF-8 bytes to the host VM heap, then derives the public account the card must read back.
+    /// Differing entries fail with `PassphraseMismatch` and leave the entered words in place.
     pub fn choose_passphrase_input(
         &self,
         input: Arc<crate::PassphraseInput>,
         revision: u64,
+        confirmation: Arc<crate::PassphraseInput>,
+        confirmation_revision: u64,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        let mut bytes = input
-            .take_confirmed_zeroizing(revision)
-            .map_err(|err| match err {
-                crate::SessionError::InvalidPassphrase => CardInitError::InvalidPassphrase,
-                crate::SessionError::InvalidState => CardInitError::InvalidState,
-                _ => CardInitError::Internal,
-            })?;
-        let passphrase = Passphrase::from_bytes(std::mem::take(&mut *bytes));
-        self.choose_passphrase_inner(passphrase, network, account)
+        let (passphrase, confirmation) =
+            take_passphrase_pair(&input, revision, &confirmation, confirmation_revision)?;
+        self.choose_passphrase_inner(passphrase, confirmation, network, account)
     }
 
     pub fn cancel(&self) {
@@ -634,6 +655,7 @@ impl CardInitBackupEntry {
     fn choose_passphrase_inner(
         &self,
         passphrase: Passphrase,
+        confirmation: Passphrase,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
@@ -646,8 +668,12 @@ impl CardInitBackupEntry {
             }
         };
         let core_network: oms_core::Network = network.into();
-        let material =
-            entry.finish_card_initialization(passphrase, core_network.to_bitcoin(), &path)?;
+        let material = entry.finish_card_initialization(
+            passphrase,
+            confirmation,
+            core_network.to_bitcoin(),
+            &path,
+        )?;
         material_handle(material, network, account)
     }
 }

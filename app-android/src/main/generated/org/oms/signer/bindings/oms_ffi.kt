@@ -1519,7 +1519,7 @@ external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_cancel(`ptr`: Long,uni
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_empty_passphrase(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase_input(`ptr`: Long,`input`: Long,`revision`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase_input(`ptr`: Long,`input`: Long,`revision`: Long,`confirmation`: Long,`confirmationRevision`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -2230,7 +2230,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_empty_passphrase() != 19991) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase_input() != 6805) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase_input() != 30735) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_clear_words() != 56779) {
@@ -4167,10 +4167,11 @@ public interface CardInitBackupEntryInterface {
     fun `chooseEmptyPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
     /**
-     * Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
-     * to the host VM heap, then derives the public account the card must read back.
+     * Consumes both reviewed `PassphraseInput` entries directly inside Rust without exporting
+     * UTF-8 bytes to the host VM heap, then derives the public account the card must read back.
+     * Differing entries fail with `PassphraseMismatch` and leave the entered words in place.
      */
-    fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
+    fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `confirmation`: PassphraseInput, `confirmationRevision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
     fun `clearWords`()
 
@@ -4344,16 +4345,17 @@ open class CardInitBackupEntry: Disposable, AutoCloseable, CardInitBackupEntryIn
 
 
     /**
-     * Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
-     * to the host VM heap, then derives the public account the card must read back.
+     * Consumes both reviewed `PassphraseInput` entries directly inside Rust without exporting
+     * UTF-8 bytes to the host VM heap, then derives the public account the card must read back.
+     * Differing entries fail with `PassphraseMismatch` and leave the entered words in place.
      */
-    @Throws(CardInitException::class)override fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
+    @Throws(CardInitException::class)override fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `confirmation`: PassphraseInput, `confirmationRevision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
             return FfiConverterTypeCardInitMaterial.lift(
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase_input(
         it,
-        FfiConverterTypePassphraseInput.lower(`input`),FfiConverterULong.lower(`revision`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+        FfiConverterTypePassphraseInput.lower(`input`),FfiConverterULong.lower(`revision`),FfiConverterTypePassphraseInput.lower(`confirmation`),FfiConverterULong.lower(`confirmationRevision`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
 }
     }
     )

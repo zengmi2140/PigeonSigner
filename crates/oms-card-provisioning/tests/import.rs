@@ -20,6 +20,7 @@ fn explicit_passphrase_and_card_init_gate_the_import() {
     assert!(matches!(
         entry.finish_card_initialization(
             Passphrase::none(),
+            Passphrase::none(),
             Network::Bitcoin,
             &path("m/84h/0h/0h")
         ),
@@ -29,7 +30,12 @@ fn explicit_passphrase_and_card_init_gate_the_import() {
     assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
     // External BIP84 fixture.
     let material = entry
-        .finish_card_initialization(Passphrase::none(), Network::Bitcoin, &path("m/84h/0h/0h"))
+        .finish_card_initialization(
+            Passphrase::none(),
+            Passphrase::none(),
+            Network::Bitcoin,
+            &path("m/84h/0h/0h"),
+        )
         .unwrap();
     assert_eq!(
         material.account().master_fingerprint,
@@ -40,7 +46,12 @@ fn explicit_passphrase_and_card_init_gate_the_import() {
     assert!(entry.push_word(1).is_err());
     assert!(
         entry
-            .finish_card_initialization(Passphrase::none(), Network::Bitcoin, &path("m/84h/0h/0h"))
+            .finish_card_initialization(
+                Passphrase::none(),
+                Passphrase::none(),
+                Network::Bitcoin,
+                &path("m/84h/0h/0h")
+            )
             .is_err()
     );
 }
@@ -62,12 +73,13 @@ fn malformed_words_and_passphrase_can_be_corrected_before_confirmation() {
         entry
             .finish_card_initialization(
                 Passphrase::from_bytes(vec![255]),
+                Passphrase::from_bytes(vec![255]),
                 Network::Bitcoin,
                 &path("m/84h/0h/0h")
             )
             .is_err()
     );
-    // Any finish_card_initialization attempt ends the import, even on passphrase error.
+    // Two matching but unusable passphrases still end the import.
     assert_eq!(entry.stage(), ImportStage::Ended);
     entry.close();
     assert_eq!(entry.word_count(), 0);
@@ -97,12 +109,61 @@ fn official_bip39_imports_match_external_root_fingerprints() {
         let material = entry
             .finish_card_initialization(
                 Passphrase::from_bytes(case["passphrase"].as_str().unwrap().as_bytes().to_vec()),
+                Passphrase::from_bytes(case["passphrase"].as_str().unwrap().as_bytes().to_vec()),
                 Network::Bitcoin,
                 &path("m/84h/0h/0h"),
             )
             .unwrap();
         assert_eq!(material.account().master_fingerprint, fingerprint);
     }
+}
+
+#[test]
+fn mismatched_passphrases_keep_the_verified_words_until_both_entries_agree() {
+    let (indices, passphrase, root) = official_indices().remove(0);
+    let mut entry = SeedImport::new();
+    entry.begin_words(indices.len()).unwrap();
+    for &index in &indices {
+        entry.push_word(index).unwrap();
+    }
+    entry.finish_words().unwrap();
+    let typed = |text: &str| Passphrase::from_bytes(text.as_bytes().to_vec());
+    let lower = passphrase.to_lowercase();
+    let spaced = format!("{passphrase} ");
+    for (first, second) in [
+        (passphrase.as_str(), lower.as_str()),
+        (passphrase.as_str(), spaced.as_str()),
+        (passphrase.as_str(), ""),
+        ("", passphrase.as_str()),
+        // Canonically equivalent spellings are still two different entries.
+        ("\u{e9}", "e\u{301}"),
+    ] {
+        assert!(matches!(
+            entry.finish_card_initialization(
+                typed(first),
+                typed(second),
+                Network::Bitcoin,
+                &path("m/84h/0h/0h"),
+            ),
+            Err(ImportError::PassphraseMismatch)
+        ));
+        assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
+        assert_eq!(entry.word_count(), indices.len());
+    }
+    let material = entry
+        .finish_card_initialization(
+            typed(&passphrase),
+            typed(&passphrase),
+            Network::Bitcoin,
+            &path("m/84h/0h/0h"),
+        )
+        .unwrap();
+    assert_eq!(
+        material.account().master_fingerprint,
+        expected_fingerprint(&root)
+    );
+    assert_eq!(entry.stage(), ImportStage::Ended);
+    assert_eq!(entry.word_count(), 0);
 }
 
 fn vectors(text: &str) -> serde_json::Value {
@@ -160,6 +221,7 @@ fn replacing_wrong_words_anywhere_restores_the_official_result() {
         entry.finish_words().unwrap();
         let material = entry
             .finish_card_initialization(
+                Passphrase::from_bytes(passphrase.clone().into_bytes()),
                 Passphrase::from_bytes(passphrase.into_bytes()),
                 Network::Bitcoin,
                 &path("m/84h/0h/0h"),

@@ -101,9 +101,11 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
             override fun choosePassphraseInput(
                 input: org.oms.signer.bindings.PassphraseInput,
                 revision: ULong,
+                confirmation: org.oms.signer.bindings.PassphraseInput,
+                confirmationRevision: ULong,
                 network: org.oms.signer.bindings.AppNetwork,
                 account: UInt,
-            ) = wrapTestMaterial(inner.choosePassphraseInput(input, revision, network, account))
+            ) = wrapTestMaterial(inner.choosePassphraseInput(input, revision, confirmation, confirmationRevision, network, account))
         }
     }
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = SetupTestPort(test)
@@ -175,17 +177,12 @@ internal class PublicUiGeneration(test: Instrumentation, private var count: Int)
         network: org.oms.signer.bindings.AppNetwork,
         account: UInt,
     ): org.oms.signer.session.CardInitMaterialPort {
-        val len = passphrase.characterCount()
-        check(len == confirmation.characterCount())
-        for (i in 0u until len) {
-            check(passphrase.readScalar(i, passphraseRevision) == confirmation.readScalar(i, confirmationRevision))
-        }
         val entry = FfiCardInitPorts().backupEntry()
         try {
             entry.beginWords(count)
             for (index in checkNotNull(fixtures[count])) entry.pushWord(index)
             entry.finishWords()
-            return entry.choosePassphraseInput(passphrase, passphraseRevision, network, account)
+            return entry.choosePassphraseInput(passphrase, passphraseRevision, confirmation, confirmationRevision, network, account)
         } finally { entry.close() }
     }
     override fun cancel() = Unit
@@ -674,6 +671,30 @@ private fun checkBackupRoute(
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     windowCapture.expectSensitive(false, "CARD_INIT/BACKUP_WORDS_EXIT")
     ui.seek(R.string.common_back)
+    // Two different entries must return to the editor with the phrase kept, before any fingerprint appears.
+    ui.seek(R.string.card_init_restore_without_passphrase)
+    ui.seek(R.string.card_init_restore_with_passphrase)
+    ui.seek(R.string.card_init_restored_passphrase)
+    UiSnapshots.capture(test, "13b-restore-passphrase-choice")
+    ui.click(R.string.card_init_enable_passphrase)
+    ui.await { stage(host) == CardInitStage.PASSPHRASE }
+    for (letter in "test") ui.click(R.string.card_init_key, letter.toString())
+    ui.click(R.string.card_init_review_passphrase)
+    ui.await { host.state.value.cardInit?.passphraseReviewing == true }
+    windowCapture.expectSensitive(true, "CARD_INIT/RESTORE_PASSPHRASE_REVIEW")
+    ui.seek(R.string.card_init_verify_characters)
+    UiSnapshots.capture(test, "13c-restore-passphrase-review")
+    ui.click(R.string.card_init_confirm_and_reenter)
+    ui.await { stage(host) == CardInitStage.PASSPHRASE_REPEAT }
+    ui.seek(R.string.card_init_repeat_passphrase)
+    UiSnapshots.capture(test, "13d-restore-passphrase-repeat")
+    for (letter in "tess") ui.click(R.string.card_init_key, letter.toString())
+    ui.click(R.string.card_init_confirm_continue)
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE }
+    ui.seek(R.string.card_init_passphrase_mismatch)
+    UiSnapshots.capture(test, "13e-restore-passphrase-mismatch")
+    ui.click(R.string.common_back)
+    ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click(R.string.card_init_no_passphrase)
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek(R.string.card_init_fingerprint)

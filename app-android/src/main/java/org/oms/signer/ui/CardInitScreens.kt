@@ -306,9 +306,23 @@ internal fun cardInitTitle(view: CardInitView): String = when {
         CardInitStage.PASSPHRASE_CHOICE -> InitPage {
             CardActionTitle(CardText.get(R.string.card_init_use_passphrase), center = true)
             HintCard(CardText.get(R.string.card_init_passphrase_risk), kind = HintKind.WARNING)
-            ModeCard(CardText.get(R.string.card_init_no_passphrase), CardText.get(R.string.card_init_no_passphrase_hint, view.wordCount), enabled = enabled, appIcon = IconKind.CHECK, onClick = flow::skipPassphrase)
-            ModeCard(CardText.get(R.string.card_init_enable_passphrase), CardText.get(R.string.card_init_passphrase_hint), enabled = enabled, appIcon = IconKind.KEY, onClick = flow::enterPassphrase)
-            if (view.source == CardInitSource.GENERATE) Tiny(CardText.get(R.string.card_init_new_passphrase))
+            val restoring = view.source == CardInitSource.BACKUP
+            ModeCard(
+                CardText.get(R.string.card_init_no_passphrase),
+                if (restoring) CardText.get(R.string.card_init_restore_without_passphrase)
+                else CardText.get(R.string.card_init_no_passphrase_hint, view.wordCount),
+                enabled = enabled, appIcon = IconKind.CHECK, onClick = flow::skipPassphrase,
+            )
+            ModeCard(
+                CardText.get(R.string.card_init_enable_passphrase),
+                if (restoring) CardText.get(R.string.card_init_restore_with_passphrase)
+                else CardText.get(R.string.card_init_passphrase_hint),
+                enabled = enabled, appIcon = IconKind.KEY, onClick = flow::enterPassphrase,
+            )
+            Tiny(
+                if (restoring) CardText.get(R.string.card_init_restored_passphrase)
+                else CardText.get(R.string.card_init_new_passphrase),
+            )
         }
         CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> {
             val repeat = view.stage == CardInitStage.PASSPHRASE_REPEAT
@@ -316,18 +330,14 @@ internal fun cardInitTitle(view: CardInitView): String = when {
                 BackHandler(enabled = true) { flow.resumePassphraseEditing() }
                 InitPage(foot = {
                     Primary(
-                        if (view.source == CardInitSource.GENERATE) CardText.get(R.string.card_init_confirm_and_reenter) else CardText.get(R.string.card_init_confirm_continue),
+                        CardText.get(R.string.card_init_confirm_and_reenter),
                         enabled = enabled,
                         onClick = flow::confirmPassphrase,
                     )
                     Quiet(CardText.get(R.string.card_init_edit_passphrase), enabled = enabled, onClick = flow::resumePassphraseEditing)
                 }) {
                     CardActionTitle(CardText.get(R.string.card_init_review_passphrase), center = true)
-                    Sub(
-                        if (view.source == CardInitSource.GENERATE) CardText.get(R.string.card_init_verify_generated)
-                        else CardText.get(R.string.card_init_verify_restored),
-                        center = true,
-                    )
+                    Sub(CardText.get(R.string.card_init_verify_characters), center = true)
                     PassphraseReviewContent(view.passphraseLength, view.passphraseRevision, view.stage, flow::readPassphrase)
                 }
             } else {

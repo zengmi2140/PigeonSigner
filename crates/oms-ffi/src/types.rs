@@ -241,6 +241,7 @@ impl From<ImportError> for SessionError {
     fn from(error: ImportError) -> Self {
         match error {
             ImportError::InvalidState => Self::InvalidState,
+            ImportError::PassphraseMismatch => Self::InvalidPassphrase,
             ImportError::Seed(error) => match error {
                 SeedError::InvalidWordCount => Self::InvalidWordCount,
                 SeedError::TooManyWords => Self::TooManyWords,

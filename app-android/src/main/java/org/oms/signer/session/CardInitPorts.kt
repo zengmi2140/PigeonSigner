@@ -115,6 +115,8 @@ internal interface CardInitBackupPort : AutoCloseable {
     fun choosePassphraseInput(
         input: PassphraseInput,
         revision: ULong,
+        confirmation: PassphraseInput,
+        confirmationRevision: ULong,
         network: AppNetwork,
         account: UInt,
     ): CardInitMaterialPort
@@ -289,9 +291,14 @@ internal class FfiBackupEntry(private val inner: CardInitBackupEntry, private va
     override fun choosePassphraseInput(
         input: PassphraseInput,
         revision: ULong,
+        confirmation: PassphraseInput,
+        confirmationRevision: ULong,
         network: AppNetwork,
         account: UInt,
-    ): CardInitMaterialPort = FfiMaterial(inner.choosePassphraseInput(input, revision, network, account), trusted)
+    ): CardInitMaterialPort = FfiMaterial(
+        inner.choosePassphraseInput(input, revision, confirmation, confirmationRevision, network, account),
+        trusted,
+    )
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
