@@ -52,9 +52,17 @@ fun checkReviewUi(test: Instrumentation) {
                     if (warning.code == "unverified_input_amounts") continue
                     ui.seek(org.oms.signer.ui.transaction.reviewWarningText(review, warning.code, warning.message))
                 }
-                for((number,payment) in review.payments.withIndex()) {
-                    ui.seek(activity.getString(R.string.review_payment_heading, number + 1))
-                    ui.seek(activity.getString(R.string.review_external_address_kind, payment.kind))
+                for (payment in review.payments) {
+                    when (payment.destination) {
+                        is PaymentDestination.Address -> {
+                            ui.seek(R.string.review_payment_heading, payment.output.toLong())
+                            ui.seek(R.string.review_external_address_kind, payment.kind)
+                        }
+                        is PaymentDestination.Data -> {
+                            ui.seek(R.string.review_data_output, payment.output.toLong())
+                            ui.seek("OP_RETURN")
+                        }
+                    }
                     ui.seek("${payment.amountBtc} BTC")
                     if (payment.suspectedChange) ui.seek(activity.getString(R.string.review_suspected_change_unverified))
                     payment.ownReceiveIndex?.let { ui.seek(activity.getString(R.string.review_own_receive_not_change, it.toLong())) }
@@ -81,13 +89,15 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.onScreen(destination.address)
                             check(confirmationEnabled() == beforeDetail) { "address panel changed the confirmation gate" }
                         }
-                        is PaymentDestination.Data -> ui.seek(activity.getString(R.string.review_data_output))
+                        is PaymentDestination.Data -> ui.seek(R.string.review_op_return_notice)
                     }
                 }
                 for (change in review.change) {
-                    ui.seek(change.address)
+                    ui.seek(R.string.review_change_heading, change.output.toLong())
+                    ui.seek(R.string.review_change_verified)
+                    ui.seek(R.string.review_change_index, change.index.toLong())
                     ui.seek("${change.amountBtc} BTC")
-                    ui.seek(activity.getString(R.string.review_change_returned))
+                    ui.seek(change.address)
                     ui.click(activity.getString(R.string.review_verify_change_output, change.output.toLong()))
                     ui.await { host.state.value.page == HostPage.ADDRESS_DETAIL }
                     ui.seek(change.address)

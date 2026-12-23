@@ -30,16 +30,17 @@
     <string name="review_multisig_notice_detail">Multisig addresses are derived from all cosigners’ public keys. This device currently has only this card’s public account.\n\nImport the multisig setup on the wallet details page to identify change and verify inputs automatically. If you continue signing now, identify change in your watch-only wallet and compare it with information from an independent, trusted source.</string>
     <string name="review_multisig_policy_verified">Multisig policy verified</string>
     <string name="review_signing_input_threshold">This device will sign %1$s. Each input requires %2$s.</string>
-    <string name="review_payment_heading">Recipient %1$d</string>
+    <string name="review_payment_heading">Payment · Output #%1$d</string>
     <string name="review_external_address_kind">External address · %1$s</string>
     <string name="review_suspected_change_unverified">Possible change (unverified, shown as an outgoing payment)</string>
     <string name="review_own_receive_not_change">This is a receive address in this wallet, not change. It is still shown as a payment. Address index #%1$d</string>
     <!-- %1$d is an output index, not a count. -->
     <string name="review_verify_payment_output" tools:ignore="PluralsCandidate">Verify payment output %1$d character by character</string>
-    <string name="review_data_output">Data output (OP_RETURN)</string>
+    <string name="review_data_output">Data · Output #%1$d</string>
     <string name="review_op_return_notice">This output sends 0 BTC. Once confirmed, its data will be public and cannot be removed. If this is a regular payment, check where it came from.</string>
-    <string name="review_change_returned">Change · returned to this wallet</string>
-    <string name="review_change_index">Index %1$d</string>
+    <string name="review_change_heading">Change · Output #%1$d</string>
+    <string name="review_change_verified">Verified by this wallet’s descriptor</string>
+    <string name="review_change_index">Change address #%1$d</string>
     <!-- %1$d is an output index, not a count. -->
     <string name="review_verify_change_output" tools:ignore="PluralsCandidate">Verify change output %1$d character by character</string>
     <string name="review_inputs_consumed">Inputs</string>

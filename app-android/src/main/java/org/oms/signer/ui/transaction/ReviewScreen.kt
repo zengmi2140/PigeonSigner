@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -382,12 +384,19 @@ internal fun reviewWarningText(
             )
             HintCard(message, kind = HintKind.WARNING)
         }
-        for ((number, payment) in review.payments.withIndex()) {
+        for (payment in review.payments) {
             OutputCard(isChange = false) {
-                OutputHeading(
-                    stringResource(R.string.review_payment_heading, number + 1),
-                    stringResource(R.string.review_external_address_kind, payment.kind),
-                )
+                val output = payment.output.toLong()
+                when (payment.destination) {
+                    is PaymentDestination.Address -> OutputHeading(
+                        stringResource(R.string.review_payment_heading, output),
+                        stringResource(R.string.review_external_address_kind, payment.kind),
+                    )
+                    is PaymentDestination.Data -> OutputHeading(
+                        stringResource(R.string.review_data_output, output),
+                        payment.kind,
+                    )
+                }
                 if (payment.suspectedChange) Tiny(stringResource(R.string.review_suspected_change_unverified))
                 Amount(payment.amountBtc, payment.amountSatFormatted, large = true)
                 payment.ownReceiveIndex?.let { Tiny(stringResource(R.string.review_own_receive_not_change, it.toLong())) }
@@ -395,12 +404,11 @@ internal fun reviewWarningText(
                     is PaymentDestination.Address -> {
                         GroupedAddress(destination.address, size = 14.sp)
                         CheckLink(
-                            description = stringResource(R.string.review_verify_payment_output, payment.output.toLong()),
+                            description = stringResource(R.string.review_verify_payment_output, output),
                             color = BrandBlue,
                         ) { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
-                        Tiny(stringResource(R.string.review_data_output))
                         Tiny(stringResource(R.string.review_op_return_notice))
                         Text(
                             destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
@@ -414,28 +422,13 @@ internal fun reviewWarningText(
         }
         for (change in review.change) {
             OutputCard(isChange = true) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.review_change_returned),
-                        Modifier.weight(1f),
-                        style = AppText.BodyStrong,
-                        color = SuccessFg,
-                    )
-                    Text(
-                        listOfNotNull(
-                            stringResource(R.string.review_change_index, change.index.toLong()),
-                            state.wallet?.accountType?.let { accountScriptLabel(it) },
-                        ).joinToString(" · "),
-                        Modifier.weight(1f),
-                        style = ReviewCaption,
-                        color = OfflineGreen,
-                        textAlign = TextAlign.End,
-                    )
-                }
+                Text(
+                    stringResource(R.string.review_change_heading, change.output.toLong()),
+                    style = AppText.BodyStrong,
+                    color = SuccessFg,
+                )
+                Text(stringResource(R.string.review_change_verified), style = ReviewCaption, color = OfflineGreen)
+                ChangeDetails(change.index.toLong(), state.wallet?.accountType?.let { accountScriptLabel(it) })
                 Amount(change.amountBtc, change.amountSatFormatted, large = false)
                 GroupedAddress(change.address, size = 14.sp)
                 CheckLink(
@@ -688,10 +681,19 @@ internal fun reviewWarningText(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ChangeDetails(index: Long, script: String?) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.review_change_index, index), style = ReviewCaption, color = OfflineGreen)
+        if (script != null) Text(script, style = ReviewCaption, color = OfflineGreen)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun OutputHeading(title: String, detail: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(title, style = AppText.BodyStrong, color = DeepInk)
-        Text(detail, Modifier.weight(1f), style = ReviewCaption, color = TextTertiary, textAlign = TextAlign.End)
+        Text(detail, Modifier.align(Alignment.CenterVertically), style = ReviewCaption, color = TextTertiary)
     }
 }
 
