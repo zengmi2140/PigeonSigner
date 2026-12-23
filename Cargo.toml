@@ -46,6 +46,7 @@ zeroize = "=1.9.1"
 zeroizing-alloc = { version = "=0.1.1", features = ["reference_impl"] }
 
 [profile.release]
+overflow-checks = true
 lto = true
 codegen-units = 1
 strip = "symbols"
