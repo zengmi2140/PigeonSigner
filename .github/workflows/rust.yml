@@ -12,21 +12,40 @@ name: Rust 核心检查
       - '.cargo/**'
       - 'test-vectors/**'
       - '!**/*.md'
+      - 'deny.toml'
+      - 'ci/toolchain.json'
+      - 'ci/snapshot-test-vectors.sh'
       - 'ci/check-deps.py'
+      - 'ci/*keycard*fixture*sources.py'
       - '.github/workflows/rust.yml'
   push:
     branches: [main]
     paths: *rust_paths
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  core:
-    name: 工作区规范与交易核心测试
+  advisories:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check advisories, licenses, sources and bans
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("ci/toolchain.json"))["cargo_deny"])')
+          cargo install cargo-deny --locked --version "=$version"
+          cargo deny check
+  core:
+    if: github.event_name != 'schedule'
+    name: 工作区规范与测试
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: 检出代码
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -38,7 +57,20 @@ jobs:
         run: cargo fmt --all --check
       - name: 检查依赖白名单与模块边界
         run: python3 ci/check-deps.py
-      - name: 检查交易核心代码
-        run: cargo clippy --locked -p oms-core --all-targets -- -D warnings
-      - name: 运行交易核心测试
-        run: cargo test --locked -p oms-core
+      - name: Snapshot test vectors
+        run: sh ci/snapshot-test-vectors.sh > "$RUNNER_TEMP/vectors.before"
+      - name: Install PC/SC build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libpcsclite-dev
+      - name: Check and test the workspace
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo test -p oms-ffi --features keycard-bip86-acceptance --locked
+      - name: Verify Keycard source guards with the populated Cargo cache
+        run: python3 ci/test-keycard-fixture-sources.py
+      - name: Check test vectors were not modified
+        run: |
+          sh ci/snapshot-test-vectors.sh > "$RUNNER_TEMP/vectors.after"
+          diff -u "$RUNNER_TEMP/vectors.before" "$RUNNER_TEMP/vectors.after"

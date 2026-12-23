@@ -45,12 +45,17 @@ run_in_container() {
 
 run_build() {
     mode=$1
-    if [ "$mode" = release ]; then
+    if [ "$mode" != debug ]; then
         command='python3 ci/check-android-toolchain.py --container
 cargo fetch --locked
 sh scripts/build-android.sh --check-bindings
 gradle -p app-android --console=plain clean assembleRelease lint runtimeInventory
 python3 ci/check-package.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk --out app-android/build/reports/package.json'
+        if [ "$mode" = ci ]; then
+            command="$command"'
+gradle -p app-android --console=plain jvmChecks
+python3 ci/test-package-guards.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk'
+        fi
     else
         command='python3 ci/check-android-toolchain.py --container
 cargo fetch --locked
@@ -66,7 +71,7 @@ case "${1:-}" in
         python3 "$root/ci/check-android-toolchain.py" --config-only
         docker build --platform linux/amd64 --file "$root/Dockerfile.android" --tag "$image" "$root"
         ;;
-    debug|release)
+    debug|release|ci)
         run_build "$1"
         ;;
     reproducible)
@@ -77,7 +82,7 @@ case "${1:-}" in
         run_in_container -it bash
         ;;
     *)
-        printf 'Usage: %s build|debug|release|reproducible [out_dir]|shell\n' "$0" >&2
+        printf 'Usage: %s build|debug|release|ci|reproducible [out_dir]|shell\n' "$0" >&2
         exit 2
         ;;
 esac

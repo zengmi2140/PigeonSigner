@@ -209,6 +209,8 @@ tasks.matching { it.name.contains("AndroidTest") }.configureEach {
 
 // Plain assertions avoid adding a test framework to the approved dependency set.
 // Each check is a JVM main in src/test run against the host Rust library in target/debug.
+val jvmChecks = tasks.register("jvmChecks")
+
 fun registerJvmChecks(name: String, main: String, vararg fixtures: Any, inProjectDir: Boolean = false) =
     tasks.register<JavaExec>(name) {
         dependsOn("compileDebugUnitTestKotlin", buildRust, *fixtures)
@@ -216,7 +218,7 @@ fun registerJvmChecks(name: String, main: String, vararg fixtures: Any, inProjec
         classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
         systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
         if (inProjectDir) workingDir(projectDir)
-    }
+    }.also { task -> jvmChecks.configure { dependsOn(task) } }
 
 registerJvmChecks("languageChecks", "org.oms.signer.i18n.LanguageChecksKt")
 registerJvmChecks("sessionChecks", "org.oms.signer.session.SessionChecksKt")
