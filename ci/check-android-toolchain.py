@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 import sys
@@ -49,6 +50,18 @@ def main():
     compile_sdk = re.search(r"(?m)^\s*compileSdk\s*=\s*([0-9]+)\s*$", config)
     assert compile_sdk and compile_sdk.group(1) == pinned["compile_sdk"], \
         "Android compileSdk drift: expected %s" % pinned["compile_sdk"]
+    verification = ET.parse(ROOT / "app-android/gradle/verification-metadata.xml").getroot()
+    if verification.findtext("{*}configuration/{*}verify-metadata") != "true":
+        sys.exit("Gradle metadata verification must be enabled")
+    if verification.findall(".//{*}trust") or verification.findall(".//{*}also-trust"):
+        sys.exit("Gradle verification exceptions require separate review")
+    artifacts = verification.findall(".//{*}artifact")
+    if not artifacts:
+        sys.exit("Empty Gradle verification metadata")
+    for artifact in artifacts:
+        hashes = artifact.findall("{*}sha256")
+        if len(hashes) != 1 or not re.fullmatch("[0-9a-f]{64}", hashes[0].get("value", "")):
+            sys.exit(f"Expected one SHA-256 for {artifact.get('name')}")
     if sys.argv[1:] == ["--config-only"]:
         print("Android toolchain declarations match")
         return
