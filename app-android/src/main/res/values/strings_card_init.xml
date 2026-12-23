@@ -87,7 +87,7 @@
     <string name="card_init_record_hint">Write this 8-character fingerprint next to your recovery phrase. Use it to check that you have the right wallet when you restore it or connect a watch-only wallet.</string>
     <string name="card_init_verify_hint">Compare this 8-character fingerprint with the one on your backup or in your watch-only wallet. If this is a new card, write it down for future checks.</string>
     <string name="card_init_tap_identify">Tap card to identify</string>
-    <string name="card_init_new_card">Initialize new card</string>
+    <string name="card_init_new_card">Prepare a blank card</string>
     <string name="card_init_trusted_card">Use a blank card from a trusted source and work in private. This device will automatically remember the card after initialization.</string>
     <string name="card_init_hold_card">Hold the card against the sensing area on the back of the phone until complete. No PIN is needed for this step.</string>
     <string name="card_init_switch_card">Identify another card</string>

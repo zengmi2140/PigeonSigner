@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import org.oms.signer.R
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -271,7 +273,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             containerColor = SurfaceWhite,
             contentColor = TextPrimary,
             disabledContainerColor = SurfaceWhite,
-            disabledContentColor = Line,
+            disabledContentColor = DisabledOnLight,
         ),
     ) {
         Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
@@ -289,7 +291,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             containerColor = SurfaceWhite,
             contentColor = DangerAccent,
             disabledContainerColor = SurfaceWhite,
-            disabledContentColor = DisabledText,
+            disabledContentColor = DisabledOnLight,
         ),
     ) {
         Text(text, style = AppText.BodyStrong, textAlign = TextAlign.Center)
@@ -303,7 +305,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             .then(if (tag == null) Modifier else Modifier.testTag(tag)),
         enabled = enabled,
     ) {
-        Text(text, style = AppText.Quiet, color = if (enabled) TextTertiary else DisabledText)
+        Text(text, style = AppText.Quiet, color = if (enabled) TextTertiary else DisabledOnLight)
     }
 }
 
@@ -325,9 +327,9 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
             containerColor = if (selected) DeepInk else Color.Transparent,
             contentColor = if (selected) Color.White else TextPrimary,
             disabledContainerColor = Color.Transparent,
-            disabledContentColor = Line,
+            disabledContentColor = DisabledOnLight,
         ),
-        border = if (selected) null else BorderStroke(1.dp, Line),
+        border = if (selected) null else BorderStroke(1.dp, if (enabled) Line else Hair),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
@@ -402,10 +404,10 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
 @Composable internal fun KeyValue(label: String, value: String, mono: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(label, style = AppText.Secondary, color = TextTertiary)
+            Text(label, Modifier.alignByBaseline(), style = AppText.Secondary, color = TextTertiary)
             Text(
                 value,
-                Modifier.weight(1f),
+                Modifier.weight(1f).alignByBaseline(),
                 style = (if (mono) AppText.Secondary.copy(fontFamily = FontFamily.Monospace) else AppText.Secondary)
                     .copy(fontWeight = FontWeight.SemiBold),
                 color = DeepInk,
@@ -496,10 +498,6 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
     }
 }
 
-@Composable internal fun Divider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
-}
-
 /** 1dp separator that can start after a leading icon inside an inset grouped card. */
 @Composable internal fun Hairline(indent: Dp = 0.dp) {
     Row(Modifier.fillMaxWidth()) {
@@ -520,9 +518,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     HeroBadge(icon, kind)
 }
 
-@Composable internal fun DisclosureChevron(expanded: Boolean, color: Color = TextSecondary) {
+@Composable internal fun DisclosureChevron(expanded: Boolean, color: Color = Chevron, size: Dp = 18.dp) {
     Box(Modifier.rotate(if (expanded) 90f else 0f)) {
-        Icon(IconKind.CHEVRON, color, size = 16.dp)
+        Icon(IconKind.CHEVRON, color, size = size)
     }
 }
 
@@ -548,7 +546,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         ) {
             Text(
                 summary, Modifier.weight(1f), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold),
-                color = if (strongTitle) DeepInk else Color(0xff334155),
+                color = if (strongTitle) DeepInk else TextEmphasis,
             )
             DisclosureChevron(open)
         }
@@ -560,6 +558,25 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
+/** White group for navigation and settings rows. Sheets are white too, so there it keeps an outline. */
+@Composable internal fun ListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AppShape.Large)
+            .background(SurfaceWhite)
+            .then(if (LocalSheet.current) Modifier.border(1.dp, Hair, AppShape.Large) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        content = content,
+    )
+}
+
+@Composable internal fun isLargeFontScale(): Boolean = LocalDensity.current.fontScale > 1.15f
+
+/**
+ * Shared row for entries, menus and settings. Passing [expanded] turns it into a disclosure row that
+ * reports its state; [trailing] replaces the default chevron. Without [onClick] the row is static.
+ */
 @Composable internal fun ListRow(
     icon: IconKind,
     title: String,
@@ -570,43 +587,68 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     dimmed: Boolean = false,
     danger: Boolean = false,
     tag: String? = null,
-    onClick: () -> Unit,
+    subtitleColor: Color = TextSecondary,
+    expanded: Boolean? = null,
+    supporting: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
+    val muted = !enabled || dimmed
     val foreground = when {
-        !enabled || dimmed -> TextSecondary
+        muted -> TextSecondary
         danger -> DangerFg
         else -> DeepInk
     }
-    val rowHeight = if (subtitle == null) 52.dp else 62.dp
+    val expansionState = expanded?.let {
+        stringResource(if (it) R.string.common_expanded else R.string.common_collapsed)
+    }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = rowHeight)
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .then(if (tag == null) Modifier else Modifier.testTag(tag))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = title }
-            .padding(vertical = if (subtitle == null) 10.dp else 12.dp),
+            .then(
+                if (onClick == null) Modifier
+                else Modifier.clip(AppShape.Control)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                    .semantics {
+                        // A disclosure row keeps its merged text so counts stay readable.
+                        if (expansionState == null) contentDescription = title else stateDescription = expansionState
+                    },
+            )
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(
-                if (danger) DangerBg else if (enabled && !dimmed) IconWellBg else NeutralBg,
+            Modifier.size(40.dp).clip(AppShape.Control).background(
+                when {
+                    icon == IconKind.PIGEON -> Color.Black
+                    muted -> NeutralBg
+                    danger -> DangerBg
+                    else -> IconWell
+                },
             ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, foreground, size = if (icon == IconKind.PIGEON) 34.dp else 18.dp)
+            Icon(icon, foreground, size = if (icon == IconKind.PIGEON) 40.dp else 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AppText.BodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp), color = foreground)
-            subtitle?.let {
-                Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary)
-            }
+            Text(title, style = AppText.RowTitle, color = foreground)
+            subtitle?.let { Text(it, style = AppText.Small.copy(lineBreak = LineBreak.Heading), color = subtitleColor) }
+            supporting?.let { Box(Modifier.padding(top = 6.dp)) { it() } }
         }
         when {
+            trailing != null -> trailing()
             trailingBadge != null -> StatusBadge(
                 trailingBadge, color = SignetOchre, backgroundColor = SignetBg, borderColor = WarningBorder,
             )
-            trailingText != null -> Text(trailingText, style = AppText.Caption, color = TextSecondary)
-            else -> Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
+            trailingText != null || expanded != null -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                trailingText?.let { Text(it, style = AppText.Small, color = TextSecondary) }
+                expanded?.let { DisclosureChevron(it) }
+            }
+            onClick != null -> Icon(IconKind.CHEVRON, Chevron, size = 18.dp)
         }
     }
 }
@@ -642,7 +684,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                     AppShape.Large,
                 ) else Modifier.drawBehind {
                     drawRoundRect(
-                        Color(0xffd9d9d9),
+                        DisabledOutline,
                         cornerRadius = CornerRadius(24.dp.toPx()),
                         style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
                     )
@@ -657,9 +699,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     ) {
         appIcon?.let {
             Box(
-                Modifier.size(40.dp).clip(AppShape.Control).background(IconWellBg),
+                Modifier.size(40.dp).clip(AppShape.Control).background(IconWell),
                 contentAlignment = Alignment.Center,
-            ) { Icon(it, DeepInk, size = 20.dp) }
+            ) { Icon(it, DeepInk, size = 22.dp) }
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -670,7 +712,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             Spacer(Modifier.height(3.dp))
             Text(detail, style = AppText.Secondary, color = TextSecondary)
         }
-        if (enabled) Icon(IconKind.CHEVRON, TextTertiary, size = 18.dp)
+        if (enabled) Icon(IconKind.CHEVRON, Chevron, size = 18.dp)
     }
 }
 
@@ -687,7 +729,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         val sheetHeight = maxHeight
         Box(
-            Modifier.matchParentSize().background(Color(0x7A0F172A))
+            Modifier.matchParentSize().background(SheetScrim)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -791,7 +833,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
         if (details.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (expanded) stringResource(R.string.common_hide_details) else detailsLabel, style = AppText.Quiet, color = Color(0xff334155))
+                    Text(if (expanded) stringResource(R.string.common_hide_details) else detailsLabel, style = AppText.Quiet, color = TextEmphasis)
                     DisclosureChevron(expanded)
                 }
             }
@@ -810,8 +852,8 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
     } else {
         Text(
             value,
-            style = (if (mono) AppText.Secondary.copy(fontFamily = FontFamily.Monospace) else AppText.Secondary)
-                .copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+            style = (if (mono) AppText.Small.copy(fontFamily = FontFamily.Monospace) else AppText.Small)
+                .copy(fontWeight = FontWeight.SemiBold),
             color = DeepInk,
             textAlign = TextAlign.End,
         )
@@ -889,7 +931,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                         val inset = 20.dp.toPx()
                         val length = 18.dp.toPx()
                         val stroke = 2.dp.toPx()
-                        val color = Color(0xFF3B82F6)
+                        val color = ScannerCorner
                         for (x in listOf(inset, size.width - inset)) {
                             for (y in listOf(inset, size.height - inset)) {
                                 val corner = Offset(x, y)
@@ -903,7 +945,7 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
                             .clip(AppShape.Pill)
-                            .background(Color(0xB80F172A))
+                            .background(ViewfinderScrim)
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         Text(prompt, style = AppText.Caption, color = Color.White, textAlign = TextAlign.Center)

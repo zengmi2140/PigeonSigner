@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,7 +116,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             if (view.backupShown) HintCard(CardText.get(R.string.card_init_phrase_replaced),
                 kind = HintKind.WARNING)
             ModeCard(CardText.get(R.string.card_init_create_phrase), CardText.get(R.string.card_init_joint_entropy_hint), enabled = enabled, appIcon = IconKind.SEED, onClick = flow::chooseGenerate)
-            ModeCard(CardText.get(R.string.card_init_import_backup), CardText.get(R.string.card_init_built_in_keyboard), enabled = enabled, appIcon = IconKind.LIST, onClick = flow::chooseBackup)
+            ModeCard(CardText.get(R.string.card_init_import_backup), CardText.get(R.string.card_init_built_in_keyboard), enabled = enabled, appIcon = IconKind.EDIT, onClick = flow::chooseBackup)
         }
         CardInitStage.CARD_ENTROPY -> {
             val collecting = view.waitingForTap || view.writing
@@ -434,7 +435,11 @@ internal fun cardInitTitle(view: CardInitView): String = when {
                         view.pinConfirming -> CardText.get(R.string.card_init_confirm_pin)
                         else -> CardText.get(R.string.card_init_pin_length)
                     }
-                    Sub(instruction, center = true)
+                    Text(
+                        instruction, Modifier.fillMaxWidth(),
+                        style = AppText.Body.copy(lineBreak = LineBreak.Heading),
+                        color = TextSecondary, textAlign = TextAlign.Center,
+                    )
                 },
             )
         }
@@ -528,7 +533,7 @@ internal fun cardInitTitle(view: CardInitView): String = when {
             }
             Source(CardText.get(R.string.card_init_phone), CardText.get(R.string.card_init_phone_random), InfoBg, InfoOutline, BrandBlue, Modifier.weight(1f))
             Text("+", style = AppText.H1, color = BrandBlue)
-            Source(CardText.get(R.string.card_init_chip), CardText.get(R.string.card_init_chip_random), SuccessBg, SuccessOutline, Color(0xff047857), Modifier.weight(1f))
+            Source(CardText.get(R.string.card_init_chip), CardText.get(R.string.card_init_chip_random), SuccessBg, SuccessOutline, SuccessFg, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth().clip(AppShape.Control).background(IconWellBg)
             .padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -625,7 +630,7 @@ private fun cardInitProgressStep(view: CardInitView): Int? = when {
             drawRoundRect(SurfaceWhite, Offset(x, top), cellSize, radius)
             drawRoundRect(Line, Offset(x, top), cellSize, radius, style = Stroke(1.dp.toPx()))
             val canvas = drawContext.canvas.nativeCanvas
-            paint.textSize = 11.sp.toPx()
+            paint.textSize = 12.sp.toPx()
             paint.color = TextTertiary.toArgb()
             paint.textScaleX = 1f
             val y = top + cellSize.height / 2 - (paint.ascent() + paint.descent()) / 2

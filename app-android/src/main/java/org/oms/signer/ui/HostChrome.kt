@@ -127,7 +127,7 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
     HostPage.KEYCARD_REGISTRY -> text(R.string.common_my_cards)
     HostPage.KEYCARD_DETAIL -> text(R.string.common_card_detail)
     HostPage.KEYCARD_MANAGE -> text(R.string.common_keycard_setup)
-    HostPage.KEYCARD_SETUP -> text(R.string.common_write_identity)
+    HostPage.KEYCARD_SETUP -> text(R.string.common_keycard_setup)
     HostPage.KEYCARD_CREDENTIALS -> text(R.string.common_set_pin)
     HostPage.CARD_PIN_MANAGE -> if (state.cardPinManage?.stage == CardPinManageStage.ENTER_PUK) text(R.string.common_unlock_puk) else text(R.string.common_manage_pin)
     HostPage.CARD_FINGERPRINT -> text(R.string.common_verify_fingerprint)
@@ -150,7 +150,7 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
     HostPage.SIGNED_QR -> text(R.string.common_signed)
     HostPage.REJECTED -> text(R.string.common_review_tx)
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
-    HostPage.CARD_RESET -> cardResetPageTitle(state.cardReset)
+    HostPage.CARD_RESET -> state.cardReset?.let { text(R.string.card_manage_reset) }
     else -> null
 }
 
@@ -168,7 +168,7 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).background(AppBg)
-            .padding(horizontal = if (home) 18.dp else 12.dp),
+            .padding(start = if (home) 20.dp else 12.dp, end = if (home) 18.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         val trailingWidth = if (connectivity.offline) 32.dp else 12.dp + 39.dp * fontScale
@@ -178,7 +178,7 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
                 ChromeButton(IconKind.BACK, stringResource(R.string.common_back), !busy, onBack)
             } else if (home) {
                 Text(
-                    stringResource(R.string.common_my_wallets), Modifier.weight(1f).padding(start = 6.dp),
+                    stringResource(R.string.common_my_wallets), Modifier.weight(1f),
                     style = AppText.H1, color = DeepInk,
                 )
             }
@@ -228,11 +228,7 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
             Icon(
                 icon,
                 if (enabled) DeepInk else DisabledText,
-                size = when (icon) {
-                    IconKind.HOME_LIST -> 15.dp
-                    IconKind.HOME_CARD -> 16.dp
-                    else -> 19.dp
-                },
+                size = 18.dp,
             )
         }
     }
@@ -309,20 +305,20 @@ internal fun barTitle(state: HostState, text: (Int) -> String): String? = when (
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (pass) SurfaceWhite else Color(0xfffffdf7))
+            .background(if (pass) SurfaceWhite else WarningSurface)
             .then(if (!pass) Modifier.clickable(role = Role.Button, onClick = onFix) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(34.dp).clip(AppShape.Small).background(if (pass) SuccessBg else Color(0xfffef3c7)),
+            Modifier.size(40.dp).clip(AppShape.Control).background(if (pass) SuccessBg else WarningTint),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, if (pass) OfflineGreen else WarningAccent, size = 18.dp)
+            Icon(icon, if (pass) OfflineGreen else WarningAccent, size = 22.dp)
         }
-        Text(name, style = AppText.BodyStrong, color = DeepInk, modifier = Modifier.weight(1f))
+        Text(name, style = AppText.RowTitle, color = DeepInk, modifier = Modifier.weight(1f))
         Row(
             Modifier.clip(AppShape.Pill)
                 .background(if (pass) SuccessBg else WarningBg)

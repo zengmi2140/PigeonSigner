@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +47,7 @@ import org.oms.signer.ui.TapWaiting
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 import org.oms.signer.ui.rememberAppHaptics
+import org.oms.signer.ui.Line
 
 internal fun signingProgressText(completed: UInt, total: UInt) =
     TextResources.get(R.string.signing_progress, completed, total)
@@ -144,7 +144,7 @@ internal fun signingInterruptedText(signReason: String?, remaining: UInt): Strin
                                             .weight(1f)
                                             .height(8.dp)
                                             .clip(AppShape.Pill)
-                                            .background(if (index < completed.toInt()) OfflineGreen else Color(0xffcbd5e1)),
+                                            .background(if (index < completed.toInt()) OfflineGreen else Line),
                                     )
                                 }
                             }

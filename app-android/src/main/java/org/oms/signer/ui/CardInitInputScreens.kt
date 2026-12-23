@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -100,17 +100,17 @@ internal class WordGridState(
                         else -> CardText.get(R.string.card_init_empty)
                     }
                     val bgColor = when {
-                        highlighted -> Color(0xfffffbeb)
+                        highlighted -> InfoBg
                         entered -> SurfaceWhite
-                        else -> Color(0xfff8fafc)
+                        else -> IconWellBg
                     }
-                    val shape = RoundedCornerShape(8.dp)
+                    val shape = AppShape.Small
                     val borderModifier = when {
-                        highlighted -> Modifier.border(1.5.dp, Color(0xffd97706), shape)
+                        highlighted -> Modifier.border(1.5.dp, BrandBlue, shape)
                         entered -> Modifier.border(1.dp, Line, shape)
                         else -> Modifier.drawBehind {
                             drawRoundRect(
-                                color = Color(0xffcbd5e1),
+                                color = Line,
                                 cornerRadius = CornerRadius(8.dp.toPx()),
                                 style = Stroke(width = 1.dp.toPx(), pathEffect = dashedStroke),
                             )
@@ -125,12 +125,11 @@ internal class WordGridState(
                         Canvas(Modifier.fillMaxSize()) {
                             val numPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                 color = android.graphics.Color.rgb(0x64, 0x74, 0x8b)
-                                textSize = 11.sp.toPx()
+                                textSize = 12.sp.toPx()
                                 typeface = android.graphics.Typeface.MONOSPACE
                             }
                             val wordPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = if (highlighted) android.graphics.Color.rgb(0xb4, 0x53, 0x09)
-                                    else android.graphics.Color.rgb(0x0f, 0x17, 0x2a)
+                                color = (if (highlighted) BrandBlue else DeepInk).toArgb()
                                 textSize = 12.sp.toPx()
                                 typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
                             }
@@ -354,9 +353,9 @@ internal class PassphraseKeys(
             Text(CardText.quantity(R.plurals.card_init_total_characters, length, length), style = AppText.Caption, color = TextSecondary)
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xfff8fafc))
-                    .border(1.dp, Line, RoundedCornerShape(999.dp))
+                    .clip(AppShape.Pill)
+                    .background(IconWellBg)
+                    .border(1.dp, Line, AppShape.Pill)
                     .clickable(enabled = length > 0, role = Role.Button) { revealed = !revealed }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -490,7 +489,7 @@ internal class PassphraseKeys(
         else -> SurfaceWhite
     }
     Box(
-        modifier.heightIn(min = if (pinStyle) 46.dp else 42.dp).clip(AppShape.Control)
+        modifier.heightIn(min = if (pinStyle) 48.dp else 42.dp).clip(AppShape.Control)
             .background(background)
             .border(1.dp, Hair, AppShape.Control)
             .clickable(enabled = enabled, role = Role.Button) {

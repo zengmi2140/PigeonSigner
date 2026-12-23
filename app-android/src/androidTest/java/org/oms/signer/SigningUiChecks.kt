@@ -117,7 +117,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boole
         }
         ui.click(activity.getString(R.string.common_back));ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         check(!host.state.value.transaction.reviewConfirmed)
-        ui.click(activity.getString(R.string.review_discard));ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back));ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         check(host.state.value.transaction.signedPsbt==null && host.state.value.transaction.review==null)
     }
     val summary = "PASS: $name card-profile review, confirmation to card tap, fountain/ZXing readback, consecutive transactions"

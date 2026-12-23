@@ -69,10 +69,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.util.Locale
 import java.util.UUID
@@ -577,7 +577,7 @@ private fun EmptyWalletHomeState(
                 } else {
                     stringResource(R.string.wallet_home_empty_guide_prefix)
                 },
-                style = AppText.Secondary.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                style = AppText.Small,
                 color = TextTertiary,
                 modifier = Modifier.align(Alignment.CenterVertically),
             )
@@ -593,7 +593,7 @@ private fun EmptyWalletHomeState(
             ) {
                 Text(
                     stringResource(R.string.wallet_home_learn_how),
-                    style = AppText.Secondary.copy(fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+                    style = AppText.Small.copy(fontWeight = FontWeight.SemiBold),
                     color = BrandBlue,
                 )
                 Icon(IconKind.CHEVRON, BrandBlue, size = 13.dp)
@@ -614,9 +614,9 @@ private fun PasswordProtectionPrompt(onOpen: () -> Unit, onDismiss: () -> Unit) 
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(AppShape.Inset)
             .background(SuccessBg.copy(alpha = 0.68f))
-            .border(1.dp, SuccessBorder, RoundedCornerShape(14.dp))
+            .border(1.dp, SuccessBorder, AppShape.Inset)
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -636,7 +636,7 @@ private fun PasswordProtectionPrompt(onOpen: () -> Unit, onDismiss: () -> Unit) 
                 .testTag("wallet_password_prompt_dismiss"),
             contentAlignment = Alignment.Center,
         ) {
-            Text("×", style = AppText.H2, color = TextSecondary)
+            Icon(IconKind.CLOSE, TextSecondary, size = 18.dp)
         }
     }
 }
@@ -661,19 +661,19 @@ private fun CompactToolCard(
             .testTag("wallet_home_card_tools")
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(IconWellBg),
+            Modifier.size(40.dp).clip(AppShape.Control).background(IconWell),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, DeepInk, size = 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AppText.BodyStrong, color = TextPrimary)
-            Text(detail, style = AppText.Caption, color = TextSecondary)
+            Text(title, style = AppText.RowTitle, color = TextPrimary)
+            Text(detail, style = AppText.Small.copy(lineBreak = LineBreak.Heading), color = TextSecondary)
         }
-        Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
+        Icon(IconKind.CHEVRON, Chevron, size = 18.dp)
     }
 }
 

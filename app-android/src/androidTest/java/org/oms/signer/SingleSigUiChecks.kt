@@ -93,7 +93,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     } finally {decoder.close();encoder.close()}
 
     ui.click(activity.getString(R.string.common_back));ui.await{host.state.value.page==HostPage.REVIEW}
-    ui.click(activity.getString(R.string.review_discard));ui.await{host.state.value.page==HostPage.WALLET}
+    ui.clickTag("chrome_BACK", activity.getString(R.string.common_back));ui.await{host.state.value.page==HostPage.WALLET}
     val summary = "PASS: $name card-profile export, receive/change lookup, review, confirm to card tap and QR codec roundtrip; optical/NFC untested"
     test.sendStatus(1,Bundle().apply {
         putString("single_sig_checks",summary)

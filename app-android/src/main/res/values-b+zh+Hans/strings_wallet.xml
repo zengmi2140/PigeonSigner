@@ -9,7 +9,7 @@
     <string name="wallet_home_empty_guide_prefix">还没有钱包，</string>
     <string name="wallet_home_signet_empty_guide_prefix">当前测试网暂无钱包，</string>
     <string name="wallet_home_learn_how">先了解怎么用</string>
-    <string name="wallet_card_tools_detail">管理已存卡片、初始化新卡与重置卡片</string>
+    <string name="wallet_card_tools_detail">管理、初始化或重置卡片</string>
     <string name="wallet_card_tools_accessibility">%1$s，%2$s</string>
     <string name="wallet_password_prompt_title">建议开启密码保护</string>
     <string name="wallet_password_prompt_learn">了解</string>
@@ -24,13 +24,13 @@
     <string name="wallet_detail_scan_multisig_title">扫描多签配置</string>
     <string name="wallet_detail_review_multisig_title">核对多签配置</string>
     <string name="wallet_detail_load_failed">无法加载钱包，请返回后重试。</string>
-    <string name="wallet_pending_export_key_detail">出示公钥二维码，在观察钱包创建多签</string>
+    <string name="wallet_pending_export_key_detail">出示公钥二维码，供创建多签</string>
     <string name="wallet_pending_import_config">导入多签配置</string>
-    <string name="wallet_pending_import_config_detail">扫描观察钱包导出的 BSMS / 描述符</string>
+    <string name="wallet_pending_import_config_detail">扫描观察钱包的 BSMS 或描述符</string>
     <string name="wallet_pending_badge">待导入</string>
     <string name="wallet_pending_receive_detail">导入多签配置后可查看与核验</string>
     <string name="wallet_pending_receive_status">待配置</string>
-    <string name="wallet_receive_addresses_detail">查看收款与找零地址，或扫码核验属于本钱包</string>
+    <string name="wallet_receive_addresses_detail">查看收款与找零地址，或扫码核验</string>
     <string name="wallet_export_multisig_key">导出多签公钥</string>
     <string name="wallet_export_multisig_detail">出示纯公钥二维码，或再建独立多签钱包</string>
     <string name="wallet_export_account_detail">出示二维码连接观察钱包</string>

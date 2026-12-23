@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -34,11 +33,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -151,16 +145,7 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                 .fillMaxWidth()
                 .clip(AppShape.Large)
                 .background(WarningBg)
-                .drawBehind {
-                    drawRoundRect(
-                        color = Color(0xffd97706),
-                        cornerRadius = CornerRadius(20.dp.toPx()),
-                        style = Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                        ),
-                    )
-                }
+                .dashedCardSlot(WarningAccent)
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -172,8 +157,8 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                 StatusBadge(
                     if (policyRequired) stringResource(R.string.account_wallet_temporary) else stringResource(R.string.account_wallet_temporary_cleared),
                     color = WarningAccent,
-                    backgroundColor = Color(0xfffef3c7),
-                    borderColor = Color(0xfffde68a),
+                    backgroundColor = WarningTint,
+                    borderColor = WarningOutline,
                 )
                 Text(
                     sourceLabel,
@@ -193,7 +178,7 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                 color = TextSecondary,
                 style = AppText.Secondary,
             )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xfffde68a)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(WarningOutline))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -203,7 +188,7 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                 Text(wallet.path, fontFamily = FontFamily.Monospace, style = AppText.Secondary, color = DeepInk)
             }
         }
-        SubtleCard {
+        ListGroup {
             if (policyRequired && !state.savedProfile) {
                 ListRow(
                     IconKind.QR,
@@ -212,7 +197,6 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                     enabled = !state.busy,
                     onClick = session::showAccountQr,
                 )
-                Hairline(46.dp)
                 ListRow(
                     IconKind.SCAN,
                     stringResource(R.string.account_multisig_import),
@@ -220,17 +204,15 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                     enabled = !state.busy,
                     onClick = session::showMultisigScanner,
                 )
-                Hairline(46.dp)
                 ListRow(
-                    IconKind.LIST,
+                    IconKind.RECEIVE,
                     stringResource(R.string.account_address_receive_chain),
                     stringResource(R.string.account_multisig_receive_after_import),
                     enabled = !state.busy,
                     onClick = { pendingAddressNotice = !pendingAddressNotice },
                 )
             } else {
-                ListRow(IconKind.LIST, stringResource(R.string.account_address_receive_chain), stringResource(R.string.account_wallet_addresses_help), enabled = !state.busy, onClick = session::showAddress)
-                Hairline(46.dp)
+                ListRow(IconKind.RECEIVE, stringResource(R.string.account_address_receive_chain), stringResource(R.string.account_wallet_addresses_help), enabled = !state.busy, onClick = session::showAddress)
                 ListRow(
                     IconKind.QR,
                     stringResource(R.string.common_export_account),
@@ -240,9 +222,8 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                     onClick = session::showAccountQr,
                 )
                 if (wallet.accountType.isMultisig && !state.savedProfile) {
-                    Hairline(46.dp)
                     ListRow(
-                        IconKind.SETTINGS,
+                        IconKind.COSIGNERS,
                         stringResource(R.string.account_wallet_policy),
                         stringResource(R.string.account_multisig_other_cosigners),
                         enabled = !state.busy,
@@ -250,29 +231,30 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
                     )
                     if (showPolicyDetails) {
                         Hairline()
-                        if (configuredPolicy == null) {
-                            HintCard(stringResource(R.string.account_multisig_policy_unavailable), kind = HintKind.DANGER)
-                        } else {
-                            MultisigPolicyReviewContent(
-                                imported = configuredPolicy,
-                                network = wallet.network,
-                                showNetworkRow = false,
-                                localLabel = stringResource(R.string.account_multisig_local_source, sourceLabel),
-                                isLocal = { cosigner ->
-                                    isLocalCosigner(
-                                        cosigner = cosigner,
-                                        localFingerprint = state.fingerprint,
-                                        localPath = wallet.path,
-                                        localXpub = state.walletXpub ?: state.accountExport?.xpub,
-                                    )
-                                },
-                            )
+                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (configuredPolicy == null) {
+                                HintCard(stringResource(R.string.account_multisig_policy_unavailable), kind = HintKind.DANGER)
+                            } else {
+                                MultisigPolicyReviewContent(
+                                    imported = configuredPolicy,
+                                    network = wallet.network,
+                                    showNetworkRow = false,
+                                    localLabel = stringResource(R.string.account_multisig_local_source, sourceLabel),
+                                    isLocal = { cosigner ->
+                                        isLocalCosigner(
+                                            cosigner = cosigner,
+                                            localFingerprint = state.fingerprint,
+                                            localPath = wallet.path,
+                                            localXpub = state.walletXpub ?: state.accountExport?.xpub,
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 } else if (!wallet.accountType.isMultisig && !state.savedProfile) {
-                    Hairline(46.dp)
                     ListRow(
-                        IconKind.SETTINGS,
+                        IconKind.TUNE,
                         stringResource(R.string.common_account_settings),
                         stringResource(R.string.account_number_type, wallet.account.toString(), accountTypeName(wallet.accountType)),
                         enabled = !state.busy,
@@ -294,9 +276,9 @@ private fun networkName(network: AppNetwork) = stringResource(if (network == App
             }
         }
         if (!state.savedProfile && state.cardSession.identityKey != null) {
-            SubtleCard {
+            ListGroup {
                 ListRow(
-                    IconKind.CARD,
+                    IconKind.WALLET,
                     stringResource(R.string.account_wallet_saved_to_profiles),
                     if (policyRequired) stringResource(R.string.account_wallet_saved_policy_continue) else stringResource(R.string.account_wallet_saved_review_without_card),
                     enabled = !state.busy,
@@ -407,7 +389,7 @@ private fun spacedFingerprint(value: String): String =
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        StepButton("−", stringResource(R.string.account_index_subtract_description), !state.busy && account > 0u) { account -= 1u }
+                        StepButton(IconKind.MINUS, stringResource(R.string.account_index_subtract_description), !state.busy && account > 0u) { account -= 1u }
                         Text(
                             "#$account",
                             modifier = Modifier.widthIn(min = 36.dp),
@@ -416,7 +398,7 @@ private fun spacedFingerprint(value: String): String =
                             textAlign = TextAlign.Center,
                             color = DeepInk,
                         )
-                        StepButton("+", stringResource(R.string.account_index_add_description), !state.busy && account < 0x7fffffffu) { account += 1u }
+                        StepButton(IconKind.PLUS, stringResource(R.string.account_index_add_description), !state.busy && account < 0x7fffffffu) { account += 1u }
                     }
                 }
             }
@@ -433,10 +415,10 @@ private fun spacedFingerprint(value: String): String =
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = AppText.Secondary, color = TextSecondary)
+        Text(label, Modifier.alignByBaseline(), style = AppText.Secondary, color = TextSecondary)
         Text(
             value,
-            Modifier.weight(1f),
+            Modifier.weight(1f).alignByBaseline(),
             style = AppText.Secondary.copy(fontFamily = if (mono) FontFamily.Monospace else null),
             color = DeepInk,
             textAlign = TextAlign.End,
@@ -444,7 +426,7 @@ private fun spacedFingerprint(value: String): String =
     }
 }
 
-@Composable private fun StepButton(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+@Composable private fun StepButton(icon: IconKind, description: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(38.dp)
@@ -454,7 +436,7 @@ private fun spacedFingerprint(value: String): String =
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else DisabledText)
+        Icon(icon, if (enabled) DeepInk else DisabledText, size = 18.dp)
     }
 }
 

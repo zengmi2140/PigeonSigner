@@ -32,13 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.security.SecureRandom
 import java.util.Random
@@ -167,7 +165,7 @@ internal fun shuffledPinDigits(random: Random = pinLayoutRandom): List<Int> {
             val addDigit: (Int) -> Unit = { digit ->
                 if (input.appendDigit(digit)) length = input.length
             }
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 for (rowDigits in digitOrder.take(9).chunked(3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (digit in rowDigits) {
@@ -205,7 +203,7 @@ internal fun shuffledPinDigits(random: Random = pinLayoutRandom): List<Int> {
     ) {
         if (targetCard != null) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                StatusBadge(CardText.get(R.string.card_access_target, targetCard), color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
+                StatusBadge(CardText.get(R.string.card_access_target, targetCard), color = TextSecondary, backgroundColor = BadgeNeutral)
             }
             CardActionTitle(title, center = true)
             val lengths = input.lengths
@@ -482,19 +480,19 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             leadingIcon?.let { icon ->
                 Box(
-                    Modifier.size(34.dp).clip(AppShape.Small).background(IconWellBg),
+                    Modifier.size(40.dp).clip(AppShape.Control).background(IconWell),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(icon, DeepInk, size = 18.dp)
+                    Icon(icon, DeepInk, size = 22.dp)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = AppText.H2.copy(fontSize = 15.sp, lineHeight = 21.sp), color = DeepInk)
-                subtitle?.let { Text(it, style = AppText.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp), color = TextTertiary) }
+                Text(name, style = AppText.RowTitle, color = DeepInk)
+                subtitle?.let { Text(it, style = AppText.Small, color = TextSecondary) }
             }
         }
         if (rows.isNotEmpty()) Hairline()
@@ -505,7 +503,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, Modifier.weight(1f), style = AppText.Secondary.copy(fontSize = 12.sp, lineHeight = 18.sp), color = TextTertiary)
+                Text(label, Modifier.weight(1f), style = AppText.Small, color = TextSecondary)
                 CardStatusValue(value, alert)
             }
         }

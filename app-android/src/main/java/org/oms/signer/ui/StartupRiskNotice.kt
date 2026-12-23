@@ -59,7 +59,7 @@ private val noticeItems = listOf(
     }
     BackHandler { if (details) details = false }
     Box(
-        Modifier.fillMaxSize().background(Color(0x8c0f172a)).clickable(
+        Modifier.fillMaxSize().background(SheetScrim).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = {}
         ).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 24.dp),
@@ -123,7 +123,7 @@ private val noticeItems = listOf(
                                             "${index + 1}",
                                             fontFamily = FontFamily.Monospace,
                                             style = AppText.Caption.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xff334155),
+                                            color = TextEmphasis,
                                         )
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -140,9 +140,12 @@ private val noticeItems = listOf(
                             ) {
                                 Text(
                                     stringResource(R.string.help_startup_details_action),
+                                    modifier = Modifier.weight(1f, fill = false),
                                     style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xff334155),
+                                    color = TextEmphasis,
                                 )
+                                Spacer(Modifier.size(4.dp))
+                                Icon(IconKind.CHEVRON, TextEmphasis, size = 16.dp)
                             }
                         }
                         Spacer(Modifier.height(12.dp))

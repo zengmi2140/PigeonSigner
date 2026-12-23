@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
@@ -45,13 +44,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
@@ -92,29 +90,29 @@ internal enum class SettingsPage(val titleRes: Int) {
         when (page) {
             SettingsPage.ROOT -> {
                 GroupLabel(stringResource(R.string.settings_group_security))
-                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                ListGroup {
                     val passwordProtected = walletProfileState?.passwordProtectionEnabled == true
-                    PreferenceRow(
+                    ListRow(
                         icon = IconKind.SETTINGS_LOCK,
                         title = stringResource(R.string.settings_password_protection),
                         subtitle = stringResource(R.string.settings_password_protection_summary),
-                    ) {
-                        SettingsSwitch(
-                            passwordProtected,
-                            enabled && walletProfileState?.stage == WalletProfileStage.Open && !passwordToggleBusy,
-                            onTogglePasswordProtection,
-                        )
-                    }
-                    Hairline(46.dp)
-                    PreferenceRow(
+                        trailing = {
+                            SettingsSwitch(
+                                passwordProtected,
+                                enabled && walletProfileState?.stage == WalletProfileStage.Open && !passwordToggleBusy,
+                                onTogglePasswordProtection,
+                            )
+                        },
+                    )
+                    ListRow(
                         icon = IconKind.SHIELD_CHECK,
                         title = stringResource(R.string.settings_strict_fee),
                         subtitle = stringResource(R.string.settings_strict_fee_summary),
-                    ) {
-                        SettingsSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
-                    }
-                    Hairline(46.dp)
-                    PreferenceRow(icon = IconKind.NETWORK, title = stringResource(R.string.settings_network)) {
+                        trailing = {
+                            SettingsSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
+                        },
+                    )
+                    val networkSwitch: @Composable () -> Unit = {
                         Row(
                             Modifier.clip(AppShape.Pill).background(NeutralBg).padding(3.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +134,13 @@ internal enum class SettingsPage(val titleRes: Int) {
                             ) { onSelectHomeNetwork(AppNetwork.SIGNET) }
                         }
                     }
-                    Hairline(46.dp)
+                    val stacked = isLargeFontScale()
+                    ListRow(
+                        icon = IconKind.NETWORK,
+                        title = stringResource(R.string.settings_network),
+                        supporting = networkSwitch.takeIf { stacked },
+                        trailing = networkSwitch.takeUnless { stacked },
+                    )
                     LanguagePreferenceRow()
                 }
                 passwordToggleError?.let { HintCard(it, kind = HintKind.DANGER) }
@@ -144,29 +148,26 @@ internal enum class SettingsPage(val titleRes: Int) {
                     Tiny(stringResource(R.string.settings_system_auth_unavailable))
                 }
                 GroupLabel(stringResource(R.string.settings_group_help_about))
-                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                    PreferenceRow(
-                        icon = IconKind.SETTINGS_LIST,
+                ListGroup {
+                    ListRow(
+                        icon = IconKind.BOOK,
                         title = stringResource(R.string.settings_page_usage),
                         subtitle = stringResource(R.string.settings_usage_summary),
-                        testTag = "settings_usage",
+                        tag = "settings_usage",
                         onClick = { open(SettingsPage.USAGE) },
                     )
-                    Hairline(46.dp)
-                    PreferenceRow(
-                        icon = IconKind.SETTINGS_WARNING,
+                    ListRow(
+                        icon = IconKind.SHIELD_CHECK,
                         title = stringResource(R.string.settings_page_safety),
                         subtitle = stringResource(R.string.settings_safety_summary),
-                        testTag = "settings_safety",
+                        tag = "settings_safety",
                         onClick = { open(SettingsPage.SAFETY) },
                     )
-                    Hairline(46.dp)
-                    PreferenceRow(
+                    ListRow(
                         icon = IconKind.PIGEON,
                         title = stringResource(R.string.settings_page_about),
                         subtitle = stringResource(R.string.settings_about_version_summary, version),
-                        brand = true,
-                        testTag = "settings_about",
+                        tag = "settings_about",
                         onClick = { open(SettingsPage.ABOUT) },
                     )
                 }
@@ -203,7 +204,7 @@ internal enum class SettingsPage(val titleRes: Int) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(
-                            Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black),
+                            Modifier.size(60.dp).clip(AppShape.Inset).background(Color.Black),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(painterResource(R.drawable.brand_pigeon), contentDescription = null, modifier = Modifier.size(60.dp))
@@ -221,12 +222,12 @@ internal enum class SettingsPage(val titleRes: Int) {
                     Text(stringResource(R.string.settings_certificate_fingerprint_title), style = AppText.Secondary, color = TextTertiary)
                     CertificateFingerprint(certFingerprint, Modifier.testTag("settings_certificate_fingerprint"))
                 }
-                SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                    PreferenceRow(
-                        icon = IconKind.LIST,
+                ListGroup {
+                    ListRow(
+                        icon = IconKind.DOCUMENT,
                         title = stringResource(R.string.settings_page_licenses),
                         subtitle = stringResource(R.string.settings_license_summary),
-                        testTag = "settings_licenses",
+                        tag = "settings_licenses",
                         onClick = { open(SettingsPage.LICENSES) },
                     )
                 }
@@ -245,44 +246,6 @@ internal enum class SettingsPage(val titleRes: Int) {
     )
 }
 
-/** One inset row: 34dp icon well, title, optional subtitle and a trailing control. */
-@Composable private fun PreferenceRow(
-    icon: IconKind,
-    title: String,
-    subtitle: String? = null,
-    brand: Boolean = false,
-    testTag: String? = null,
-    onClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit = { Icon(IconKind.CHEVRON, Color(0xff94a3b8), size = 18.dp) },
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .then(
-                if (onClick != null) Modifier.clip(AppShape.Control)
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .semantics { contentDescription = title }
-                else Modifier,
-            )
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(AppShape.Small)
-                .background(if (brand) Color.Black else IconWellBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, if (brand) Color.White else DeepInk, size = if (brand) 34.dp else 15.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = AppText.BodyStrong, color = DeepInk)
-            subtitle?.let { Text(it, style = AppText.Caption, color = TextTertiary) }
-        }
-        trailing()
-    }
-}
-
 @Composable private fun LanguagePreferenceRow() {
     var open by remember { mutableStateOf(false) }
     BackHandler(enabled = open) { open = false }
@@ -290,65 +253,65 @@ internal enum class SettingsPage(val titleRes: Int) {
     val activity = LocalActivity.current
     val selected = remember(context) { AppLanguages.current(context) }
     var saveFailed by remember { mutableStateOf(false) }
-    PreferenceRow(
+    ListRow(
         icon = IconKind.GLOBE,
         title = stringResource(R.string.settings_language_title),
-        testTag = "settings_language",
+        tag = "settings_language",
         onClick = { open = !open },
-    ) {
-        Box {
-            Box(
-                Modifier.clip(AppShape.Control)
-                    .background(IconWellBg)
-                    .border(1.dp, Hair, AppShape.Control)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(selected.nativeName, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
-                    Box(Modifier.rotate(if (open) 180f else 0f)) {
-                        Icon(IconKind.CHEVRON_DOWN, TextTertiary, size = 14.dp)
+        trailing = {
+            Box {
+                Box(
+                    Modifier.clip(AppShape.Control)
+                        .background(IconWellBg)
+                        .border(1.dp, Hair, AppShape.Control)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(selected.nativeName, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+                        Box(Modifier.rotate(if (open) 180f else 0f)) {
+                            Icon(IconKind.CHEVRON_DOWN, TextTertiary, size = 14.dp)
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    properties = PopupProperties(focusable = false),
+                    modifier = Modifier.width(196.dp),
+                    shape = AppShape.Inset,
+                    containerColor = SurfaceWhite,
+                ) {
+                    for (language in AppLanguage.entries) {
+                        val active = language == selected
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    language.nativeName,
+                                    style = AppText.Secondary.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
+                                    color = if (active) BrandBlue else DeepInk,
+                                )
+                            },
+                            trailingIcon = {
+                                if (active) {
+                                    Icon(IconKind.CHECK, BrandBlue, size = 16.dp)
+                                }
+                            },
+                            modifier = (if (active) Modifier.padding(horizontal = 6.dp)
+                                .clip(AppShape.Control).background(InfoBg) else Modifier)
+                                .testTag("settings_language_option_${language.name.lowercase(Locale.ROOT)}"),
+                            enabled = true,
+                            onClick = {
+                                open = false
+                                saveFailed = !AppLanguages.select(context, language)
+                                // Framework locale changes recreate the activity on API 33+.
+                                if (!saveFailed && !active && Build.VERSION.SDK_INT < 33) activity?.recreate()
+                            },
+                        )
                     }
                 }
             }
-            DropdownMenu(
-                expanded = open,
-                onDismissRequest = { open = false },
-                properties = PopupProperties(focusable = false),
-                modifier = Modifier.width(196.dp),
-                shape = RoundedCornerShape(16.dp),
-                containerColor = SurfaceWhite,
-            ) {
-                for (language in AppLanguage.entries) {
-                    val active = language == selected
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                language.nativeName,
-                                fontSize = 13.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) BrandBlue else DeepInk,
-                            )
-                        },
-                        trailingIcon = {
-                            if (active) {
-                                Icon(IconKind.CHECK, BrandBlue, size = 16.dp)
-                            }
-                        },
-                        modifier = (if (active) Modifier.padding(horizontal = 6.dp)
-                            .clip(RoundedCornerShape(10.dp)).background(InfoBg) else Modifier)
-                            .testTag("settings_language_option_${language.name.lowercase(Locale.ROOT)}"),
-                        enabled = true,
-                        onClick = {
-                            open = false
-                            saveFailed = !AppLanguages.select(context, language)
-                            // Framework locale changes recreate the activity on API 33+.
-                            if (!saveFailed && !active && Build.VERSION.SDK_INT < 33) activity?.recreate()
-                        },
-                    )
-                }
-            }
-        }
-    }
+        },
+    )
     if (saveFailed) HintCard(stringResource(R.string.settings_language_save_error), kind = HintKind.DANGER)
 }
 
@@ -432,7 +395,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         )
         SubtleCard(
             spacing = 6.dp,
-            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)

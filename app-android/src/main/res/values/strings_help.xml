@@ -19,7 +19,7 @@
   <string name="help_usage_backup_title">Keep your backups safe</string>
   <string name="help_usage_backup_body">Write your recovery phrase on paper and store it away from your phone and card. Never photograph it, upload it or enter it on a connected device. Back up any passphrase separately. For multisig, also back up the full wallet configuration.</string>
   <string name="help_usage_step1_title">Prepare your offline phone and card</string>
-  <string name="help_usage_step1_phone">Use a dedicated Android phone with a camera and NFC. Turn on airplane mode and turn off Wi-Fi and Bluetooth. Enable NFC before tapping your card.</string>
+  <string name="help_usage_step1_phone">Use a dedicated Android phone with a camera and NFC. Turn on Airplane mode and turn off Wi-Fi and Bluetooth. Enable NFC before tapping your card.</string>
   <string name="help_usage_step1_card">Check that your card has the Satochip or Keycard applet. If it does not, use a third-party tool on a trusted computer to install the matching applet first.</string>
   <string name="help_usage_step2_title">Add a wallet</string>
   <string name="help_usage_step2_intro">On the home screen, tap “Add wallet”, choose your card brand and hold the card against the NFC reader on the back of your phone.</string>
@@ -95,7 +95,7 @@
   <string name="help_safety_topic8_p3">You assume the risks of using this software. Developers and contributors are not responsible for loss of funds or other damage caused by its use. Do not use it if you cannot accept these terms.</string>
   <string name="help_startup_title">Before you begin</string>
   <string name="help_startup_details_title">Use risks and responsibilities</string>
-  <string name="help_startup_details_action">Read the full use risks and responsibilities ›</string>
+  <string name="help_startup_details_action">Read the full risks and responsibilities</string>
   <string name="help_startup_back">Back to the notice</string>
   <string name="help_startup_save_error">Could not save your acknowledgment. Please try again.</string>
   <string name="help_startup_read_gate">Read the full notice by scrolling to the bottom before you continue.</string>

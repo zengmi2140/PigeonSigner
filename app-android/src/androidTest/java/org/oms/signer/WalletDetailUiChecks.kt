@@ -108,6 +108,7 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
         ui.seek(activity.getString(R.string.wallet_detail_title))
         ui.centeredTitle(activity.getString(R.string.wallet_detail_title))
         ui.seek(single.name)
+        UiSnapshots.capture(test, "186-wallet-detail")
         ui.clickTag("wallet_detail_receive_addresses", activity.getString(R.string.account_address_receive_chain))
         ui.seek(activity.getString(R.string.account_wallet_verify_address))
         ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))

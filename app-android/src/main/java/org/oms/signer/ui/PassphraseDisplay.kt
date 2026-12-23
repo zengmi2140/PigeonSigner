@@ -81,7 +81,7 @@ private object PublicGlyphBlocks {
                         Modifier
                             .size(width = 24.dp, height = 30.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xfff5f7fa)),
+                            .background(IconWellBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(Modifier.size(10.dp)) {
@@ -112,7 +112,7 @@ private object PublicGlyphBlocks {
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xfff5f7fa))
+                                .background(IconWellBg)
                                 .padding(vertical = 7.dp, horizontal = 4.dp)
                                 .clearAndSetSemantics {
                                     contentDescription = if (revealed) CardText.get(R.string.card_init_character_visible, position + 1) else CardText.get(R.string.card_init_character_hidden, position + 1)

@@ -97,7 +97,6 @@ import org.oms.signer.ui.TextTertiary
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.SurfaceWhite
 import org.oms.signer.ui.Primary
-import org.oms.signer.ui.Quiet
 import org.oms.signer.ui.Sheet
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
@@ -114,6 +113,9 @@ import org.oms.signer.ui.accountScriptLabel
 import org.oms.signer.i18n.CardText
 
 internal const val REVIEW_SLIDE_TAG = "review_slide_to_sign"
+
+/** Pinned here so list and caption tuning elsewhere cannot shift the reviewed transaction layout. */
+private val ReviewCaption = AppText.Caption.copy(fontSize = 12.5.sp)
 
 internal fun reviewReachedBottom(bodyLaidOut: Boolean, scrollValue: Int, maxValue: Int): Boolean =
     bodyLaidOut && maxValue != Int.MAX_VALUE && scrollValue == maxValue
@@ -331,7 +333,7 @@ internal fun reviewWarningText(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(walletPillLeft, Modifier.weight(1f), color = DeepInk, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold))
-                Text(walletPillRight, Modifier.weight(1f), textAlign = TextAlign.End, color = TextSecondary, style = AppText.Caption)
+                Text(walletPillRight, Modifier.weight(1f), textAlign = TextAlign.End, color = TextSecondary, style = ReviewCaption)
             }
         },
         foot = {
@@ -346,13 +348,6 @@ internal fun reviewWarningText(
                 enabled = canConfirm,
                 risky = risky,
                 onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
-            )
-            Spacer(Modifier.height(4.dp))
-            Quiet(
-                stringResource(R.string.review_discard),
-                enabled = !state.busy,
-                tag = "review_discard",
-                onClick = session::discardTransaction,
             )
         },
     ) {
@@ -436,7 +431,7 @@ internal fun reviewWarningText(
                             state.wallet?.accountType?.let { accountScriptLabel(it) },
                         ).joinToString(" · "),
                         Modifier.weight(1f),
-                        style = AppText.Caption,
+                        style = ReviewCaption,
                         color = OfflineGreen,
                         textAlign = TextAlign.End,
                     )
@@ -456,7 +451,7 @@ internal fun reviewWarningText(
     SubtleCard(spacing = 8.dp) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(summary.title, Modifier.weight(1f), style = AppText.Secondary, color = TextSecondary)
-            Text(networkName, style = AppText.Caption, color = TextSecondary)
+            Text(networkName, style = ReviewCaption, color = TextSecondary)
         }
         Text(
             buildAnnotatedString {
@@ -543,7 +538,7 @@ internal fun reviewWarningText(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(question, Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
-        DisclosureChevron(expanded)
+        DisclosureChevron(expanded, TextSecondary, size = 16.dp)
     }
     if (expanded) Sub(detail)
 }
@@ -618,14 +613,18 @@ internal fun reviewWarningText(
         val density = LocalDensity.current
         val maxSlidePx = with(density) { (maxWidth - thumbSize - trackPadding * 2).toPx().coerceAtLeast(1f) }
         val fillWidth = with(density) { ((progress.value * maxSlidePx) + thumbSize.toPx() + trackPadding.toPx() * 2).toDp() }
+        val fillFraction = (fillWidth / maxWidth).coerceIn(0f, 1f)
         if (progress.value > 0f) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(fillBg)
-                    .fillMaxWidth(fraction = (fillWidth / maxWidth).coerceIn(0f, 1f)),
-            )
+            // The track has no maximum height, so the fill must not take part in measuring it.
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .clip(shape)
+                        .background(fillBg)
+                        .fillMaxWidth(fillFraction),
+                )
+            }
         }
         Text(
             slideLabel,
@@ -692,7 +691,7 @@ internal fun reviewWarningText(
 @Composable private fun OutputHeading(title: String, detail: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = AppText.BodyStrong, color = DeepInk)
-        Text(detail, Modifier.weight(1f), style = AppText.Caption, color = TextTertiary, textAlign = TextAlign.End)
+        Text(detail, Modifier.weight(1f), style = ReviewCaption, color = TextTertiary, textAlign = TextAlign.End)
     }
 }
 
@@ -710,7 +709,7 @@ internal fun reviewWarningText(
         )
         Text(
             "$satsFormatted sats",
-            style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
+            style = ReviewCaption.copy(fontFamily = FontFamily.Monospace),
             color = TextSecondary,
         )
     }
@@ -754,7 +753,7 @@ internal fun reviewWarningText(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(R.string.review_address_character_index, index + 1), style = AppText.Caption, color = TextSecondary)
+                            Text(stringResource(R.string.review_address_character_index, index + 1), style = ReviewCaption, color = TextSecondary)
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 address[index].toString(),

@@ -109,7 +109,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                         .semantics { contentDescription = fingerprint },
                     color = finish.foreground,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -134,8 +134,8 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                     Text(
                         profile.account.derivationPath,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         color = finish.secondary.copy(alpha = finish.secondary.alpha * 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -143,7 +143,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                 }
                 Row(
                     Modifier
-                        .weight(0.62f, fill = false)
+                        .weight(0.66f, fill = false)
                         .clip(AppShape.Pill)
                         .background(finish.badgeBackground)
                         .border(1.dp, finish.badgeBorder, AppShape.Pill)
@@ -155,7 +155,7 @@ internal fun walletFaceHeight(width: androidx.compose.ui.unit.Dp, fontScale: Flo
                     Text(
                         signerLabel,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = finish.foreground,
@@ -230,7 +230,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = stringRes
                     modifier = Modifier
                         .size(28.dp)
                         .clip(AppShape.Small)
-                        .background(InfoBg),
+                        .background(IconWell),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -238,7 +238,7 @@ private fun walletProfileAddressType(profile: WalletProfile): String = stringRes
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = BrandBlue,
+                        color = TextSecondary,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -488,7 +488,7 @@ internal fun isLocalCosigner(
             ) {
                 Text(
                     descriptor,
-                    style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, lineHeight = 19.sp),
+                    style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
                     color = DeepInk,
                 )
             }
@@ -529,7 +529,7 @@ internal fun isLocalCosigner(
                                     Modifier
                                         .size(7.dp)
                                         .clip(AppShape.Pill)
-                                        .background(if (active) BrandBlue else Color.Transparent)
+                                        .background(if (active) DeepInk else Color.Transparent)
                                         .then(
                                             if (active) Modifier
                                             else Modifier.border(1.5.dp, TextTertiary, AppShape.Pill),
@@ -550,9 +550,9 @@ internal fun isLocalCosigner(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(stringResource(R.string.account_address_format_label), style = AppText.Caption, color = TextTertiary)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.account_address_format_native_witness), style = AppText.BodyStrong, color = DeepInk)
                         Text("P2WSH", style = AppText.Caption, color = TextSecondary)
@@ -612,7 +612,7 @@ internal enum class WalletManagementStage { MENU, RENAME, REMOVE }
             Title(profile.name, center = true)
             val fingerprint = profile.account.masterFingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")
             Sub(stringResource(R.string.account_signer_identity, fingerprint, signerLabel), center = true)
-            SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            ListGroup {
                 ListRow(
                     icon = IconKind.EDIT,
                     title = stringResource(R.string.account_wallet_management_rename),
@@ -623,7 +623,8 @@ internal enum class WalletManagementStage { MENU, RENAME, REMOVE }
                     renameInput = profile.name
                     stage = WalletManagementStage.RENAME
                 }
-                Hairline(46.dp)
+            }
+            ListGroup {
                 ListRow(
                     icon = IconKind.TRASH,
                     title = stringResource(R.string.common_remove),

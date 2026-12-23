@@ -98,10 +98,21 @@ fun checkReviewUi(test: Instrumentation) {
                 UiSnapshots.capture(test,"24-review-bottom-"+UiSnapshots.safeName(name))
                 check(confirmationEnabled())
                 ui.awaitTagEnabled("review_slide_to_sign", activity.getString(R.string.review_slide_to_sign), true)
-                ui.dragReviewSlider(0.45f)
+                val restingSlider = ui.onScreen(R.string.review_slide_to_sign)
+                ui.dragReviewSlider(0.45f) {
+                    UiSnapshots.capture(test, "24-review-dragging-" + UiSnapshots.safeName(name))
+                    test.waitForIdleSync()
+                    // Accessibility bounds are published on a delay after a layout change.
+                    SystemClock.sleep(400)
+                    val heldSlider = ui.onScreen(R.string.review_slide_to_sign)
+                    check(heldSlider == restingSlider) { "slider resized while dragging: $restingSlider -> $heldSlider" }
+                }
                 test.waitForIdleSync()
                 check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
-                ui.clickTag("review_discard", activity.getString(R.string.review_discard));ui.await{host.state.value.page==HostPage.WALLET}
+                check(ui.find(test.uiAutomation.rootInActiveWindow, activity.getString(R.string.signing_discard)) == null) { "review shows a discard button" }
+                if (tested % 2 == 0) ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+                else test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                ui.await{host.state.value.page==HostPage.WALLET}
                 check(host.state.value.transaction.review==null && !host.state.value.transaction.reviewConfirmed)
                 tested++
                 test.sendStatus(1,Bundle().apply{putString("review_case",name)})

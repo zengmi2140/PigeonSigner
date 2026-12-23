@@ -27,7 +27,6 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.CardResetStage
-import org.oms.signer.session.CardResetView
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
@@ -41,12 +40,6 @@ private fun resetTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
     NfcReaderStatus.CONNECTING -> CardText.get(R.string.card_manage_connecting)
     NfcReaderStatus.CONNECTED -> CardText.get(R.string.card_manage_reading_card)
     NfcReaderStatus.IDLE, NfcReaderStatus.SCANNING -> ""
-}
-
-internal fun cardResetPageTitle(view: CardResetView?): String? = when (view?.stage) {
-    null -> null
-    CardResetStage.CONFIRM -> CardText.get(R.string.card_manage_confirm_reset)
-    else -> CardText.get(R.string.card_manage_reset)
 }
 
 @Composable internal fun CardResetScreen(state: HostState, session: SessionController, nfc: NfcReaderState, words: List<String>) {

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -293,7 +292,7 @@ internal fun WalletDetail(
                     }
                     editError?.let { HintCard(it, kind = HintKind.DANGER) }
                     if (wallet == null) HintCard(stringResource(R.string.wallet_detail_load_failed), kind = HintKind.DANGER)
-                    SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                    ListGroup {
                         if (profile.pendingMultisig) {
                             ListRow(
                                 IconKind.QR,
@@ -302,9 +301,8 @@ internal fun WalletDetail(
                                 enabled = export != null,
                                 tag = "wallet_detail_export_multisig_key",
                             ) { page = DetailPage.ACCOUNT_QR }
-                            Hairline(46.dp)
                             ListRow(
-                                icon = IconKind.SETTINGS,
+                                icon = IconKind.SCAN,
                                 title = stringResource(R.string.wallet_pending_import_config),
                                 subtitle = stringResource(R.string.wallet_pending_import_config_detail),
                                 trailingBadge = stringResource(R.string.wallet_pending_badge),
@@ -312,9 +310,8 @@ internal fun WalletDetail(
                                 tag = "wallet_detail_import_multisig_config",
                                 onClick = { startPolicyScan(PolicyScanPurpose.COMPLETE, DetailPage.OVERVIEW) },
                             )
-                            Hairline(46.dp)
                             ListRow(
-                                icon = IconKind.LIST,
+                                icon = IconKind.RECEIVE,
                                 title = stringResource(R.string.account_address_receive_chain),
                                 subtitle = stringResource(R.string.wallet_pending_receive_detail),
                                 trailingText = stringResource(R.string.wallet_pending_receive_status),
@@ -325,13 +322,12 @@ internal fun WalletDetail(
                             )
                         } else {
                             ListRow(
-                                IconKind.LIST,
+                                IconKind.RECEIVE,
                                 stringResource(R.string.account_address_receive_chain),
                                 stringResource(R.string.wallet_receive_addresses_detail),
                                 enabled = wallet != null,
                                 tag = "wallet_detail_receive_addresses",
                             ) { page = DetailPage.ADDRESS }
-                            Hairline(46.dp)
                             ListRow(
                                 IconKind.QR,
                                 stringResource(
@@ -345,9 +341,8 @@ internal fun WalletDetail(
                                 tag = "wallet_detail_export_account",
                             ) { page = DetailPage.ACCOUNT_QR }
                             if (profile.kind == WalletProfileKind.MultiSig) {
-                                Hairline(46.dp)
                                 ListRow(
-                                    IconKind.SETTINGS,
+                                    IconKind.COSIGNERS,
                                     stringResource(R.string.wallet_detail_multisig_config_title),
                                     policy?.let {
                                         stringResource(
@@ -360,9 +355,8 @@ internal fun WalletDetail(
                                 ) { page = DetailPage.MULTISIG_CONFIG }
                             }
                         }
-                        Hairline(46.dp)
                         ListRow(
-                            IconKind.MORE,
+                            IconKind.TUNE,
                             stringResource(R.string.wallet_manage),
                             stringResource(R.string.wallet_manage_detail),
                             tag = "wallet_detail_manage",

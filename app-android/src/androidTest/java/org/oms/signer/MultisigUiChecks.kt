@@ -78,7 +78,7 @@ fun checkMultisigUi(test: Instrumentation) {
     writeSessionStatus(test, MULTISIG_STATUS, summary)
     ui.click(activity.getString(R.string.common_back))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.click(activity.getString(R.string.review_discard))
+    ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     ui.click(activity.getString(R.string.common_back))
     ui.seek(activity.getString(R.string.card_access_exit_wallet_body))

@@ -55,7 +55,6 @@
     <string name="review_address_character_index">Character %1$d</string>
     <string name="review_back_to_transaction_review">Back to transaction review</string>
     <string name="review_back_to_wallet">Back to wallet</string>
-    <string name="review_discard">Discard transaction</string>
     <string name="review_transaction_not_signed">Transaction not signed</string>
     <string name="review_rescan_account_hint">Check the selected account in your watch-only wallet, then scan again.</string>
     <plurals name="review_outgoing_payments_count">

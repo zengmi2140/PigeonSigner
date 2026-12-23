@@ -87,7 +87,7 @@
     <string name="card_init_record_hint">请将这 8 位钱包指纹记在对应备份旁，今后恢复或连接观察钱包时用于核对是否为同一钱包。</string>
     <string name="card_init_verify_hint">请对照备份记录或观察钱包设置中的 8 位指纹确认一致（首次使用新卡时可记下此指纹作为日后核对依据）。</string>
     <string name="card_init_tap_identify">贴卡识别</string>
-    <string name="card_init_new_card">初始化新卡</string>
+    <string name="card_init_new_card">准备空白卡片</string>
     <string name="card_init_trusted_card">请使用来源可信的空白卡片，在没有旁人的地方操作。初始化完成后，本机会自动记住这张卡。</string>
     <string name="card_init_hold_card">贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。</string>
     <string name="card_init_switch_card">换一张卡识别</string>

@@ -5,7 +5,7 @@
     <string name="settings_page_licenses">开源许可</string>
     <string name="settings_group_security">安全与偏好</string>
     <string name="settings_password_protection">密码保护</string>
-    <string name="settings_password_protection_summary">启动或从后台返回时验证锁屏</string>
+    <string name="settings_password_protection_summary">启动或返回应用时验证锁屏</string>
     <string name="settings_strict_fee">严格手续费核验</string>
     <string name="settings_strict_fee_summary">多输入交易缺少前序交易数据时拒绝签名</string>
     <string name="settings_network">比特币网络</string>

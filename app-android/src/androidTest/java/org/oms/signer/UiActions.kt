@@ -157,7 +157,7 @@ class UiActions(private val test: Instrumentation) {
         }
         error("review body did not reach its end; confirm=${find(root(),confirmText)?.parent?.isEnabled}")
     }
-    fun dragReviewSlider(fraction: Float = 1f) {
+    fun dragReviewSlider(fraction: Float = 1f, whileHeld: () -> Unit = {}) {
         val bounds = onScreen(reviewSlider)
         val density = test.targetContext.resources.displayMetrics.density
         val startX = bounds.left + 28f * density
@@ -173,7 +173,7 @@ class UiActions(private val test: Instrumentation) {
             SystemClock.sleep(16)
             send(MotionEvent.ACTION_MOVE, startX + (endX - startX) * (index + 1) / 12f)
         }
-        send(MotionEvent.ACTION_UP, endX)
+        try { whileHeld() } finally { send(MotionEvent.ACTION_UP, endX) }
         test.waitForIdleSync()
     }
 

@@ -95,7 +95,7 @@
   <string name="help_safety_topic8_p3">使用本软件的风险请自行承担。对于因使用本软件造成的资金损失或其他损害，开发者与贡献者不承担责任。若无法接受，请勿使用。</string>
   <string name="help_startup_title">用前须知</string>
   <string name="help_startup_details_title">使用风险与责任说明</string>
-  <string name="help_startup_details_action">查看完整使用风险与责任说明 ›</string>
+  <string name="help_startup_details_action">查看完整使用风险与责任说明</string>
   <string name="help_startup_back">返回用前须知</string>
   <string name="help_startup_save_error">未能保存确认记录，请重试。</string>
   <string name="help_startup_read_gate">向下滑动阅读完整须知后即可开始。</string>

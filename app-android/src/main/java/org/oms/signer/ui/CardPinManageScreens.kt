@@ -10,10 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.CardCredentialAction
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIssuer
@@ -33,9 +31,9 @@ private fun pinManageTapMessage(nfc: NfcReaderState): String =
 @Composable
 private fun PinManagePrompt(title: String, guidance: String) {
     Text(title, Modifier.fillMaxWidth(), color = DeepInk, textAlign = TextAlign.Center,
-        style = AppText.H1.copy(fontSize = 18.sp, lineHeight = 24.sp))
+        style = AppText.H2)
     Text(guidance, Modifier.fillMaxWidth(), color = TextSecondary, textAlign = TextAlign.Center,
-        style = AppText.Body.copy(fontSize = 13.sp, lineHeight = 20.sp))
+        style = AppText.Small)
 }
 
 @Composable
@@ -114,7 +112,7 @@ internal fun CardPinManageScreen(
                     revision = view.pinRevision,
                     notice = {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            StatusBadge(pillText, color = TextSecondary, backgroundColor = Color(0xffe6ebf2))
+                            StatusBadge(pillText, color = TextSecondary, backgroundColor = BadgeNeutral)
                         }
                         val triesLeft = probe?.pinTriesRemaining
                         val triesLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
@@ -159,7 +157,7 @@ internal fun CardPinManageScreen(
                         StatusBadge(
                             CardText.get(R.string.card_manage_puk_remaining, cardCaption, triesLabel),
                             color = TextSecondary,
-                            backgroundColor = Color(0xffe6ebf2),
+                            backgroundColor = BadgeNeutral,
                         )
                     }
                     if (triesLow && view.notice == null) {

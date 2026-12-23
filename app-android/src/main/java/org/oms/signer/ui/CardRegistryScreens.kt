@@ -9,12 +9,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -32,8 +30,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -201,36 +197,23 @@ import org.oms.signer.session.normalizeCardLabel
             sourceBadge = record.sourceListLabel(),
         )
 
-        SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+        ListGroup {
             when (associated) {
                 is AssociatedWalletsLookup.Ready -> if (associated.wallets.isEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(CardText.get(R.string.card_manage_linked), style = AppText.BodyStrong, color = DeepInk)
-                            Text(CardText.get(R.string.card_manage_local_wallet_count), style = AppText.Caption, color = TextSecondary)
-                        }
-                        Text(CardText.get(R.string.card_manage_none), style = AppText.Secondary, color = TextSecondary)
-                    }
+                    ListRow(
+                        icon = IconKind.WALLET,
+                        title = CardText.get(R.string.card_manage_linked),
+                        subtitle = CardText.get(R.string.card_manage_local_wallet_count),
+                        trailingText = CardText.get(R.string.card_manage_none),
+                    )
                 } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(AppShape.Control)
-                            .clickable(role = Role.Button) { walletsExpanded = !showWalletsExpanded }
-                            .semantics { stateDescription = if (showWalletsExpanded) CardText.get(R.string.card_manage_expanded) else CardText.get(R.string.card_manage_collapsed) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(CardText.get(R.string.card_manage_linked), Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
-                        Text(CardText.get(R.string.card_manage_wallet_count, associated.wallets.size), style = AppText.Secondary, color = TextSecondary)
-                        DisclosureChevron(showWalletsExpanded)
-                    }
+                    ListRow(
+                        icon = IconKind.WALLET,
+                        title = CardText.get(R.string.card_manage_linked),
+                        trailingText = CardText.get(R.string.card_manage_wallet_count, associated.wallets.size),
+                        expanded = showWalletsExpanded,
+                        onClick = { walletsExpanded = !showWalletsExpanded },
+                    )
                     if (showWalletsExpanded) {
                         Column(
                             Modifier.padding(bottom = 10.dp),
@@ -247,38 +230,22 @@ import org.oms.signer.session.normalizeCardLabel
                     }
                 }
                 is AssociatedWalletsLookup.Unavailable, null -> {
-                    val reason = associated?.reason
-                        ?: CardText.get(R.string.card_manage_linked_unavailable)
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(CardText.get(R.string.card_manage_linked), style = AppText.BodyStrong, color = DeepInk)
-                            Text(reason, style = AppText.Caption, color = WarningFg)
-                        }
-                        CardStatusValue(CardText.get(R.string.card_manage_unreadable), alert = HintKind.WARNING)
-                    }
+                    ListRow(
+                        icon = IconKind.WALLET,
+                        title = CardText.get(R.string.card_manage_linked),
+                        subtitle = associated?.reason ?: CardText.get(R.string.card_manage_linked_unavailable),
+                        subtitleColor = WarningFg,
+                        trailing = { CardStatusValue(CardText.get(R.string.card_manage_unreadable), alert = HintKind.WARNING) },
+                    )
                 }
             }
 
-            Hairline()
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(AppShape.Control)
-                    .clickable(role = Role.Button) { identityExpanded = !identityExpanded }
-                    .semantics { stateDescription = if (identityExpanded) CardText.get(R.string.card_manage_expanded) else CardText.get(R.string.card_manage_collapsed) }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(CardText.get(R.string.card_manage_identity_info), Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
-                DisclosureChevron(identityExpanded)
-            }
+            ListRow(
+                icon = IconKind.IDENTITY,
+                title = CardText.get(R.string.card_manage_identity_info),
+                expanded = identityExpanded,
+                onClick = { identityExpanded = !identityExpanded },
+            )
             if (identityExpanded) {
                 Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StackedMonoValue(CardText.get(R.string.card_manage_identity_info), record.keyHex)
@@ -342,7 +309,7 @@ import org.oms.signer.session.normalizeCardLabel
             }
             Quiet(CardText.get(R.string.card_manage_cancel_remove)) { deleting = false }
         } else {
-            SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            ListGroup {
                 ListRow(
                     title = CardText.get(R.string.card_manage_rename),
                     icon = IconKind.EDIT,
@@ -352,7 +319,6 @@ import org.oms.signer.session.normalizeCardLabel
                         renaming = true
                     },
                 )
-                Hairline(46.dp)
                 ListRow(
                     title = CardText.get(R.string.card_manage_change_pin),
                     icon = IconKind.KEY,
@@ -370,7 +336,6 @@ import org.oms.signer.session.normalizeCardLabel
                         }
                     },
                 )
-                Hairline(46.dp)
                 ListRow(
                     title = CardText.get(R.string.card_manage_remove_local),
                     icon = IconKind.TRASH,
@@ -383,7 +348,7 @@ import org.oms.signer.session.normalizeCardLabel
                     },
                 )
             }
-            SubtleCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            ListGroup {
                 ListRow(
                     title = CardText.get(R.string.card_manage_reset),
                     icon = IconKind.RESET,
@@ -459,7 +424,7 @@ import org.oms.signer.session.normalizeCardLabel
                 backgroundColor = if (wallet.network == AppNetwork.SIGNET) SignetBg else NeutralBg,
             )
         }
-        Icon(IconKind.CHEVRON, TextSecondary, size = 16.dp)
+        Icon(IconKind.CHEVRON, Chevron, size = 18.dp)
     }
 }
 

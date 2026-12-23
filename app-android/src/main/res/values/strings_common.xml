@@ -49,7 +49,6 @@
     <string name="common_my_cards">My cards</string>
     <string name="common_card_detail">Card details</string>
     <string name="common_keycard_setup">Set up Keycard</string>
-    <string name="common_write_identity">Write card identity</string>
     <string name="common_set_pin">Set PIN and PUK</string>
     <string name="common_unlock_puk">Unlock with PUK</string>
     <string name="common_manage_pin">Change PIN or unlock with PUK</string>
@@ -61,8 +60,8 @@
     <string name="common_addresses">Wallet addresses</string>
     <string name="common_scan_address">Scan address</string>
     <string name="common_verification">Verification result</string>
-    <string name="common_scan_policy">Scan multisig setup</string>
-    <string name="common_review_policy">Review multisig setup</string>
+    <string name="common_scan_policy">Scan multisig configuration</string>
+    <string name="common_review_policy">Review multisig configuration</string>
     <string name="common_export_account">Export account</string>
     <string name="common_choose_type">Choose address type</string>
     <string name="common_account_settings">Account settings</string>
@@ -120,16 +119,16 @@
     <string name="common_read_account">Continue to read the wallet account</string>
     <string name="common_prepare_init">Prepare to set up card identity, PIN and wallet</string>
     <string name="common_prepare_reset">Erase after a read-only check</string>
-    <string name="common_cards_hint">View, rename or remove cards, change a PIN or unlock with a PUK</string>
+    <string name="common_cards_hint">Rename or remove cards, change a PIN or unlock with a PUK</string>
     <string name="common_init_card">Initialize new card</string>
-    <string name="common_init_hint">Tap to identify the card, set its identity and PIN, and write the wallet</string>
+    <string name="common_init_hint">Tap to set up the card identity, PIN and wallet</string>
     <string name="common_reset_card">Reset card</string>
     <string name="common_reset_hint">Erase the wallet and PIN and return the card to its initial state</string>
     <string name="common_app_settings">Open app settings</string>
     <string name="common_allow_camera">Allow camera access</string>
     <string name="common_scan_again">Scan again</string>
     <string name="common_address_hint">Point the camera at a Bitcoin address QR code</string>
-    <string name="common_policy_hint">Supports BSMS and UR multisig setups</string>
+    <string name="common_policy_hint">Supports BSMS and UR multisig configurations</string>
     <string name="common_transaction_hint">Supports UR and BBQr transaction codes</string>
     <string name="common_signet">Signet test network</string>
     <string name="common_initialize">Initialize card</string>
@@ -155,7 +154,7 @@
     <string name="common_check_linked">Cannot check linked wallets on this device. Check My wallets.</string>
     <string name="common_protection_on">Password protection is on.</string>
     <string name="common_protection_off">Password protection is off.</string>
-    <string name="common_auth_cancelled">Authentication cancelled. Password protection settings are unchanged.</string>
+    <string name="common_auth_cancelled">Authentication canceled. Password protection settings are unchanged.</string>
     <string name="common_auth_retry">Authentication is unavailable. Check your screen lock and try again.</string>
     <string name="common_protection_error">Could not change password protection. Check storage and try again.</string>
     <string name="common_source_removed">The source wallet was removed. Reopen the wallet.</string>

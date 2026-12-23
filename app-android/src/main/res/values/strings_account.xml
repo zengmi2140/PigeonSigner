@@ -38,15 +38,15 @@
     <string name="account_multisig_threshold_label">Signing threshold</string>
     <string name="account_multisig_pending_title">Multisignature policy not imported</string>
     <string name="account_multisig_pending_body">This device cannot verify the other cosigners or change ownership until a multisig policy is imported.</string>
-    <string name="account_multisig_import">Import multisig policy</string>
+    <string name="account_multisig_import">Import multisig configuration</string>
     <string name="account_multisig_continue_risk">Understand the risk and continue scanning</string>
     <string name="account_multisig_receive_pending">A multisig receive address is available after you save and import the other cosigners’ policy.</string>
-    <string name="account_multisig_import_exported">Scan a BSMS or descriptor exported by a watch-only wallet.</string>
-    <string name="account_multisig_receive_after_import">View and verify after importing the multisig policy.</string>
-    <string name="account_multisig_other_cosigners">View cosigners, full path, and account xpub.</string>
+    <string name="account_multisig_import_exported">Scan the BSMS or descriptor from a watch-only wallet</string>
+    <string name="account_multisig_receive_after_import">View and verify after importing the configuration</string>
+    <string name="account_multisig_other_cosigners">View cosigners, paths and account xpub</string>
     <string name="account_multisig_policy_unavailable">Could not read the confirmed multisig policy.</string>
     <string name="account_multisig_save_required">Import the multisig policy first. A receive address cannot be derived until all other cosigners are included.</string>
-    <string name="account_multisig_scan_import">Scan to import multisig policy</string>
+    <string name="account_multisig_scan_import">Scan to import multisig configuration</string>
     <!-- %1$d is an account number, not a count. -->
     <string name="account_multisig_fixed_account" tools:ignore="PluralsCandidate">Reading account %1$d from the scanned multisig policy.</string>
     <string name="account_multisig_legacy_path">Legacy multisig always uses m/45h.</string>
@@ -56,16 +56,16 @@
     <string name="account_wallet_temporary_cleared">Temporary · cleared when you leave</string>
     <string name="account_wallet_temporary_use">Use temporarily</string>
     <string name="account_wallet_saved_to_profiles">Save to My wallets</string>
-    <string name="account_wallet_saved_policy_continue">Save the wallet as pending and continue without tapping the card next time.</string>
-    <string name="account_wallet_saved_review_without_card">Review transactions without tapping the card next time.</string>
+    <string name="account_wallet_saved_policy_continue">Save as pending to continue without tapping next time</string>
+    <string name="account_wallet_saved_review_without_card">Review transactions without tapping next time</string>
     <string name="account_wallet_change_account_notice">Changing the account on a card requires re-entering the PIN and tapping the card again.</string>
     <string name="account_wallet_session_save">Saving…</string>
     <string name="account_wallet_export_local_cosigner">Export this device’s multisig public key</string>
-    <string name="account_wallet_export_local_cosigner_help">Show a public-key QR code to add this cosigner in a watch-only wallet.</string>
-    <string name="account_wallet_addresses_help">View receive and change addresses, or scan an address to check whether it belongs to this wallet.</string>
-    <string name="account_wallet_export_help">Show a QR code to connect a watch-only wallet.</string>
-    <string name="account_wallet_policy">Multisignature policy</string>
-    <string name="account_wallet_save_policy">Save multisig policy</string>
+    <string name="account_wallet_export_local_cosigner_help">Show the public key QR code to add this cosigner</string>
+    <string name="account_wallet_addresses_help">View receive and change addresses or scan to verify</string>
+    <string name="account_wallet_export_help">Show a QR code to connect a watch-only wallet</string>
+    <string name="account_wallet_policy">Multisig configuration</string>
+    <string name="account_wallet_save_policy">Save multisig configuration</string>
     <string name="account_wallet_export_key_after_save">Save and export public key</string>
     <string name="account_wallet_verify_address">Scan to verify address</string>
     <string name="account_wallet_return_address_list">Return to address list</string>

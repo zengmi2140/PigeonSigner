@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -132,7 +131,7 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
                             if (frameTotal <= 1) formatQrFrameProgress(frameCurrent, frameTotal)
                             else TextResources.get(R.string.signed_qr_frame_progress, frameCurrent, frameTotal),
                             style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
-                            color = Color(0xff475569),
+                            color = TextSecondary,
                         )
                     }
                     Progress(if (frameTotal > 1) frameCurrent.toFloat() / frameTotal else 1f, color = BrandBlue)
@@ -154,7 +153,7 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
                             else R.string.signed_qr_settings_open,
                         ),
                         style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xff475569),
+                        color = TextSecondary,
                     )
                     DisclosureChevron(showQrControls)
                 }

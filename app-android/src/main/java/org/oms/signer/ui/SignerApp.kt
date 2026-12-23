@@ -365,7 +365,8 @@ internal fun SignerApp(
                     if (network == AppNetwork.SIGNET && !paused && state.page != HostPage.ENDED) {
                         Column(Modifier.fillMaxWidth().background(SignetBg)) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.common_signet), style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = WarningAccent)
+                                // Pinned size: the banner sits above transaction review, so its height moves that layout.
+                                Text(stringResource(R.string.common_signet), style = AppText.Caption.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), color = WarningAccent)
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(WarningOutline))
                         }

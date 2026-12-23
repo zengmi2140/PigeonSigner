@@ -143,11 +143,9 @@
     <string name="card_manage_connecting">已发现卡片，正在连接。</string>
     <string name="card_manage_progress">已完成 %1$s / %2$s 次</string>
     <string name="card_manage_round_complete">已完成第 %1$s 次。该型号须通过「拿开再贴回」完成 %2$s 次独立确认以防误触；请先让卡片离开背面感应区。</string>
-    <string name="card_manage_expanded">已展开</string>
     <string name="card_manage_countdown_started">已开始卡内重置计数，结束不会撤销已执行的操作。请保留备份并检查卡片状态。</string>
     <string name="card_manage_verification_used">已执行过单次新 PIN 验证，本次操作不允许继续在此页反复尝试。</string>
     <string name="card_manage_backup_done">已抄写，贴卡设置</string>
-    <string name="card_manage_collapsed">已收起</string>
     <string name="card_manage_exists">已有</string>
     <string name="card_manage_remembered">已记住这张卡</string>
     <string name="card_manage_configured_label">已设置</string>
@@ -254,7 +252,6 @@
     <string name="card_manage_confirm_save_card">确认记住这张卡</string>
     <string name="card_manage_confirm_rebuild">确认重建</string>
     <string name="card_manage_rebuild_warning">确认重建「我的卡片」？</string>
-    <string name="card_manage_confirm_reset">确认重置</string>
     <string name="card_manage_reset_title">确认重置卡片</string>
     <string name="card_manage_remove_warning">移除仅删除本机卡片记录，不会修改硬件卡内的数据。</string>
     <string name="card_manage_blank">空白卡 · 无身份信息</string>

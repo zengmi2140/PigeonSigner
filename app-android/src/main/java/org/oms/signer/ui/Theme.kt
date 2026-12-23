@@ -31,6 +31,7 @@ internal val Hair = DeepInk.copy(alpha = 0.075f)
 internal val Soft = Color(0xffe2e8f0)
 internal val Disabled = Soft
 internal val DisabledText = TextSecondary
+internal val DisabledOnLight = Color(0xff8290a3)
 
 internal val BrandBlue = Color(0xff1d4ed8)
 internal val InfoFg = Color(0xff1e40af)
@@ -49,6 +50,17 @@ internal val NeutralFg = Color(0xff475569)
 internal val NeutralBg = Color(0xfff1f5f9)
 internal val NeutralBorder = Color(0xffe2e8f0)
 internal val IconWellBg = Color(0xfff5f7fa)
+internal val IconWell = Color(0xffeaeff6)
+internal val Chevron = Color(0xff94a3b8)
+internal val WarningSurface = Color(0xfffffdf7)
+internal val WarningTint = Color(0xfffef3c7)
+internal val WarningDash = Color(0xffd97706)
+internal val BadgeNeutral = Color(0xffe6ebf2)
+internal val TextEmphasis = Color(0xff334155)
+internal val DisabledOutline = Color(0xffd9d9d9)
+internal val ScannerCorner = Color(0xff3b82f6)
+internal val SheetScrim = DeepInk.copy(alpha = 0.48f)
+internal val ViewfinderScrim = DeepInk.copy(alpha = 0.72f)
 
 internal val OfflineGreen = Color(0xff059669)
 internal val OfflineBg = SuccessBg
@@ -80,10 +92,12 @@ internal object AppText {
     val H1 = TextStyle(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val H2 = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     val BodyStrong = H2
+    val RowTitle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val Body = TextStyle(fontSize = 15.sp, lineHeight = 22.sp)
     val Quiet = Body.copy(fontWeight = FontWeight.SemiBold)
     val Secondary = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-    val Caption = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    val Small = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val Caption = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 internal val LocalPageScroll = staticCompositionLocalOf<ScrollState> { error("page scroll missing") }

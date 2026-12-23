@@ -213,7 +213,7 @@ private fun CardFamilyChoice(
             }
             Text(detail, style = AppText.Secondary, color = TextSecondary)
         }
-        Icon(IconKind.CHEVRON, TextTertiary, size = 18.dp)
+        Icon(IconKind.CHEVRON, Chevron, size = 18.dp)
     }
 }
 
@@ -280,7 +280,7 @@ private fun CardFamilyChoice(
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
     Page(spacing = 12.dp) {
-        SubtleCard(spacing = 0.dp) {
+        ListGroup {
             ListRow(
                 tag = "entry_my_cards",
                 title = stringResource(R.string.common_my_cards),
@@ -289,7 +289,6 @@ private fun CardFamilyChoice(
                 enabled = !state.busy,
                 onClick = session::showKeycardRegistry,
             )
-            Hairline(46.dp)
             ListRow(
                 tag = "entry_init_card",
                 title = stringResource(R.string.common_init_card),
@@ -305,7 +304,7 @@ private fun CardFamilyChoice(
                 },
             )
         }
-        SubtleCard(spacing = 0.dp) {
+        ListGroup {
             ListRow(
                 tag = "entry_reset_card",
                 title = stringResource(R.string.common_reset_card),

@@ -45,6 +45,15 @@ fun checkPublicCopy() {
     expect(R.string.account_address_not_found_title, "未找到这个地址", "Address not found")
     expect(R.string.account_wallet_temporary_use, "仅本次临时使用", "Use temporarily")
     expect(R.string.account_wallet_save, "保存钱包", "Save wallet")
+    // Temporary and saved wallets share these actions in both languages.
+    for ((temporary, saved) in listOf(
+        R.string.account_wallet_policy to R.string.wallet_detail_multisig_config_title,
+        R.string.account_multisig_import to R.string.wallet_pending_import_config,
+        R.string.account_multisig_scan_import to R.string.wallet_import_multisig_scan,
+        R.string.account_wallet_save_policy to R.string.wallet_multisig_save_config,
+    )) {
+        expect(temporary, chineseString(saved), englishString(saved))
+    }
     fun formatted(id: Int, zh: String, en: String, vararg args: Any) {
         check(chineseString(id).format(java.util.Locale.CHINA, *args) == zh) { names.getValue(id) }
         check(englishString(id).format(java.util.Locale.US, *args) == en) { names.getValue(id) }
@@ -67,7 +76,6 @@ fun checkPublicCopy() {
     expect(R.string.review_multisig_policy_verified, "多签钱包策略已验证", "Multisig policy verified")
     check("所有输出均按对外付款展示，请逐一核对" in chineseString(R.string.review_multisig_limited_notice))
     check("All outputs are shown as payments. Check each one carefully." in englishString(R.string.review_multisig_limited_notice))
-    expect(R.string.review_discard, "放弃交易", "Discard transaction")
     expect(R.string.signing_resume, "继续签名", "Resume signing")
     expect(R.string.signing_abandon_cancel, "继续签名", "Continue signing")
     expect(R.string.signing_abandon_confirm, "放弃交易", "Discard transaction")

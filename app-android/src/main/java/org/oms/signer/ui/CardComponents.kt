@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -63,31 +64,35 @@ import org.oms.signer.session.cardSessionLabel
 
 @Composable internal fun StepProgressBar(steps: List<String>, active: Int, descriptionPrefix: String) {
     val clamped = active.coerceIn(1, steps.size)
-    Row(
+    fun stepColor(index: Int) = when {
+        index == clamped - 1 -> BrandBlue
+        index < clamped - 1 -> OfflineGreen
+        else -> TextTertiary
+    }
+    Column(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             contentDescription = CardText.get(R.string.card_access_steps, descriptionPrefix, clamped, steps.size, steps.joinToString(CardText.get(R.string.common_list_separator)))
         },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        steps.forEachIndexed { index, name ->
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val color = when {
-                    index == clamped - 1 -> BrandBlue
-                    index < clamped - 1 -> OfflineGreen
-                    else -> Color(0xff94a3b8)
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.indices.forEach { index ->
                 Box(
-                    Modifier.fillMaxWidth().height(4.dp).clip(AppShape.Pill)
-                        .background(if (index < clamped) color else Soft),
+                    Modifier.weight(1f).height(4.dp).clip(AppShape.Pill)
+                        .background(if (index < clamped) stepColor(index) else Soft),
                 )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.forEachIndexed { index, name ->
                 Text(
                     "${index + 1}. $name",
-                    Modifier.fillMaxWidth(),
+                    Modifier.weight(1f).alignByBaseline(),
                     style = AppText.Caption.copy(
                         fontWeight = if (index == clamped - 1) FontWeight.Bold else FontWeight.Medium,
                     ),
                     textAlign = TextAlign.Center,
-                    color = color,
+                    color = stepColor(index),
                 )
             }
         }
@@ -264,7 +269,7 @@ private fun cardBrand(model: CardModel): Int =
                 letterSpacing = (-0.15).sp, color = finish.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                subtitle, fontSize = 11.sp, lineHeight = 14.sp, color = finish.secondary,
+                subtitle, fontSize = 12.sp, lineHeight = 15.sp, color = finish.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -279,6 +284,7 @@ private fun cardBrand(model: CardModel): Int =
     overlapsCardBehind: Boolean = false,
 ) {
     val finish = HardwareCardFinishes[record.colorSlot]
+    val largeFont = isLargeFontScale()
     CardFace(finish, record.model, modifier.fillMaxWidth(), overlapsCardBehind = overlapsCardBehind) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
@@ -296,16 +302,19 @@ private fun cardBrand(model: CardModel): Int =
                     Text(
                         sourceBadge,
                         Modifier
+                            .widthIn(max = if (largeFont) 116.dp else Dp.Unspecified)
                             .clip(AppShape.Pill)
                             .background(finish.badgeBackground)
                             .border(1.dp, finish.badgeBorder, AppShape.Pill)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         color = finish.foreground,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (largeFont) 2 else 1,
+                        softWrap = largeFont,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -380,7 +389,7 @@ private fun cardBrand(model: CardModel): Int =
     }
 }
 
-private fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): Modifier =
+internal fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): Modifier =
     drawBehind {
         val strokePx = 1.5.dp.toPx()
         val inset = strokePx / 2f
@@ -435,12 +444,12 @@ private fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): M
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .clip(AppShape.Pill)
-                        .background(Color(0xfffef3c7))
+                        .background(WarningTint)
                         .border(1.dp, WarningOutline, AppShape.Pill)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     color = WarningAccent,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -508,7 +517,7 @@ private fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): M
                 Text(
                     stringResource(R.string.wallet_home_empty_supported_cards),
                     color = captionColor,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
@@ -581,8 +590,8 @@ private fun Modifier.dashedCardSlot(borderColor: Color, cornerDp: Dp = 24.dp): M
                         .border(1.dp, DeepInk.copy(alpha = 0.08f), AppShape.Pill)
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                     color = TextTertiary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -694,8 +703,8 @@ private val CardTapEasing = CubicBezierEasing(0.34f, 0.08f, 0.20f, 1f)
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.size(26.dp).clip(CircleShape).background(InfoBg), contentAlignment = Alignment.Center) {
-                    Text((index + 1).toString(), style = AppText.Secondary.copy(fontWeight = FontWeight.Bold), color = BrandBlue)
+                Box(Modifier.size(26.dp).clip(CircleShape).background(IconWell), contentAlignment = Alignment.Center) {
+                    Text((index + 1).toString(), style = AppText.Secondary.copy(fontWeight = FontWeight.Bold), color = TextSecondary)
                 }
                 CardInstruction(item, Modifier.weight(1f))
             }

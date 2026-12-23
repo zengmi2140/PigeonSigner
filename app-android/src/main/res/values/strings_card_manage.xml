@@ -143,11 +143,9 @@
     <string name="card_manage_connecting">Card detected. Connecting…</string>
     <string name="card_manage_progress">Completed %1$s / %2$s</string>
     <string name="card_manage_round_complete">Tap %1$s complete. This card requires %2$s separate taps to prevent accidental resets. Move the card away from the phone before tapping again.</string>
-    <string name="card_manage_expanded">Expanded</string>
     <string name="card_manage_countdown_started">The card reset count has started. Ending will not undo actions already performed. Keep your backup and check card status.</string>
     <string name="card_manage_verification_used">A single verification of the new PIN has already been performed. Repeated attempts are not allowed on this page.</string>
     <string name="card_manage_backup_done">Copied; tap card to set up</string>
-    <string name="card_manage_collapsed">Collapsed</string>
     <string name="card_manage_exists">Existing</string>
     <string name="card_manage_remembered">Card remembered</string>
     <string name="card_manage_configured_label">Set</string>
@@ -256,7 +254,6 @@
     <string name="card_manage_confirm_save_card">Confirm saving this card</string>
     <string name="card_manage_confirm_rebuild">Confirm rebuild</string>
     <string name="card_manage_rebuild_warning">Rebuild My cards?</string>
-    <string name="card_manage_confirm_reset">Confirm reset</string>
     <string name="card_manage_reset_title">Confirm card reset</string>
     <string name="card_manage_remove_warning">Removing a card deletes only its local record. Data on the hardware card is unchanged.</string>
     <string name="card_manage_blank">Blank card · No identity information</string>
