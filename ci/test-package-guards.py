@@ -183,10 +183,17 @@ def main():
 
         for label, package_name, permission, backup, nfc_required, expected in [
             ("retired-package", "org.oms.signer.redesign", "", "false", "false", "Unexpected release application ID"),
+            ("missing-overlay-protection", application_id, None, "false", "false", "Unexpected release permissions"),
+            ("draw-overlays", application_id, '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>', "false", "false", "Unexpected release permissions"),
             ("internet", application_id, '<uses-permission android:name="android.permission.INTERNET"/>', "false", "false", "Unexpected release permissions"),
             ("backup", application_id, "", "true", "false", "Backup must explicitly be disabled"),
             ("required-nfc", application_id, "", "false", "true", "NFC feature must be declared optional"),
         ]:
+            # None omits the required protection permission; other cases add to the exact baseline.
+            if permission is None:
+                permission = ""
+            else:
+                permission += '<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>'
             manifest = work / "AndroidManifest.xml"
             manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + package_name + '">'
                                 '<uses-permission android:name="android.permission.CAMERA"/>'
@@ -226,6 +233,7 @@ def main():
             '<uses-permission android:name="android.permission.CAMERA"/>'
             '<uses-permission android:name="android.permission.NFC"/>'
             '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
+            '<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>'
             '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
             '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
             '<application android:allowBackup="false" android:fullBackupContent="false">'
@@ -250,6 +258,7 @@ def main():
             '<uses-permission android:name="android.permission.CAMERA"/>'
             '<uses-permission android:name="android.permission.NFC"/>'
             '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
+            '<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>'
             '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
             '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
             '<application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules">'

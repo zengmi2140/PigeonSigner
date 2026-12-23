@@ -204,6 +204,7 @@ def check(apk, release_cert_sha256=None):
         "android.permission.CAMERA",
         "android.permission.NFC",
         "android.permission.USE_BIOMETRIC",
+        "android.permission.HIDE_OVERLAY_WINDOWS",
         application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
     }
     require(set(permissions) == expected_permissions,

@@ -526,6 +526,10 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Both the public host and SessionActivity use this window policy, including in Debug.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            window.setHideOverlayWindows(true)
+        }
         if (sessionActivity) {
             if (!sessionProcessClaimed.compareAndSet(false, true)) {
                 finish()
