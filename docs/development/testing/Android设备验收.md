@@ -53,6 +53,18 @@ RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
 
 ## 2. 单签、多签与导出裁判
 
+**Seeker 实测记录（Android 16 / API 36，内部 Release Test）**
+
+此前已通过 `singlesig 0`（P2PKH）。在代码基线 `3ab429d` 上补验以下 12 项，全部通过。
+
+| 入口 | 项数 | 已验证范围 |
+| --- | ---: | --- |
+| `ci/check-host-process.py singlesig` 逐项运行 1–4 | 4 | P2SH-P2WPKH、P2WPKH、P2TR DEFAULT 和 ALL 的账户导出、收款与找零核对、审核到贴卡确认、二维码编解码往返 |
+| `ci/check-host-process.py multisig 0` | 1 | 多签账户、策略确认、地址、交易审核到贴卡确认 |
+| `ci/check-card-exports.py` | 7 | 真机经 ADB 连接宿主机 Satochip 0.16 模拟卡。单输入和双输入导出通过离线 Bitcoin Core 合并、分析与最终化检查。五种单签各用三个输入，导出通过 Sparrow 和 Core 核验。损坏签名及未签名替换样本均被拒绝 |
+
+**仍待实测**。真实相机扫码、NFC 贴卡与断卡续签、观察钱包回传及原生 P2WSH 双签闭环。导出日志中的 `multi` 指双输入交易，不能据此判定多签完成。
+
 单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。
 
 **无需手机的只读软件回归**：
