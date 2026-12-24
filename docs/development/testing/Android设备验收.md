@@ -187,7 +187,31 @@ adb shell am instrument -w -e suite walletpersistenceu3 -e phase <阶段> "$RUNN
 2. `complete` 与 `verify`：额外传入 `-e profile_id <ID> -e color_slot <色槽>`。`complete` 从同一档案进入扫码，出示 `test-vectors/psbt/multisig-core.json` 中账户 0 的原生 P2WSH `policy` 文本二维码，滚动核对后确认；`verify` 冷启动核对描述符、ID 和色槽，并打开只读多签配置。
 3. `sort` 与 `verify-sort`：添加第二个同网络公开档案，执行叠卡和列表的定点拖动，再冷启动核对顺序和视图偏好。两个测试档案保留在该测试安装内。
 
-**系统认证**：需要已保存的公开钱包档案。在没有档案库的测试机上运行 `adb shell am instrument -w -e suite authfixture160 "$RUNNER"`，经系统认证创建 `160-UI-TEST-Signet` 公开夹具；遇到现有档案库会拒绝创建，完成后档案保留在手机上。之后在正常界面检查冷启动解锁、取消认证后仍在锁定页，以及已解锁会话内管理钱包无需再次认证。
+### 档案存储与系统认证
+
+**应用锁与手机锁**。在专用离线设备上通过系统认证开启应用的「密码保护」。冷启动后取消认证，核对仍停留在锁定页，无法进入钱包和卡片工具。重新认证进入首页后熄屏，确认系统锁定。解锁手机后核对应用再次要求认证，通过后才能访问原资料。分别记录首页无钱包行和已有钱包时的结果。首页无钱包行不能证明卡片列表为空。
+
+**隔离存储检查**。以下三个套件仅用于匹配的 Debug 产品和测试 APK。先在无需启动 Activity 的独立临时目录运行：
+
+```sh
+adb -d shell am instrument -w -e suite profileStorage "$RUNNER"
+```
+
+`profileStorage` 用临时 Android Keystore 密钥和模拟认证检查排序、旧版封装迁移、认证标签及密文损坏、未知版本、保护模式标志篡改、拒绝时保留原文件、重建和重新写入。核对结果中的 AES、HMAC 硬件级别及清理断言。不得把产品固定密钥用于破坏性测试，仅更换文件目录不足以隔离密钥。
+
+**真实认证与跨进程读回**。先确认应用密码保护已开启，设备持有人可连续配合认证。默认使用 `isolatedAuth`。它在应用正常解锁后借助独立测试适配器、目录和认证密钥调用产品的档案注册表、文件存储与封装逻辑，只核对产品包装密钥的属性，不向应用列表写入测试钱包或卡片。
+
+```sh
+adb -d shell am instrument -w -e suite isolatedAuth -e phase create "$RUNNER"
+# 将本次 create 返回的 fixture_id 填入下行。
+PROFILE_ID='<fixture_id>'
+adb -d shell am instrument -w -e suite isolatedAuth -e phase rename -e profile_id "$PROFILE_ID" "$RUNNER"
+adb -d shell am instrument -w -e suite isolatedAuth -e phase verify -e profile_id "$PROFILE_ID" "$RUNNER"
+```
+
+每次调用使用新进程，按顺序逐条执行并在手机上完成系统认证。核对每次的 `result=PASS`、`INSTRUMENTATION_CODE: -1` 和同一个 `fixture_id`。改名后核对密文发生变化，最后检查改名结果、账户、绑定、色槽和标识，确认临时目录与密钥已清理。中途失败先核对残留状态，不盲目重复创建。
+
+**写入应用列表的测试**。仅在获准保存公开夹具、钱包和卡片列表均为空的专用测试安装上，将上述三条命令中的套件名换为 `authfixture160`，使用该套件自己返回的标识。它会保存 `160-UI-TEST-Signet` 和关联模拟卡记录，改名后保留 `160-UI-TEST-Renamed` 与卡片记录。任一列表非空时，创建操作应在写入前拒绝，不清空原有数据。另用正常界面核对列表显示、前台管理不重复认证和有数据时的重锁。排序与多签配置见上方 `walletpersistenceu3` 的独立前置条件。
 
 ### 生命周期与跨进程返回
 

@@ -62,7 +62,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var walletDetailSuite = false
     private var walletActionsOnly = false
     private var walletPersistenceArgs: Bundle? = null
-    private var authFixtureSuite = false
+    private var profileChecks: Bundle? = null
     private var focusedUiScenario: String? = null
     private var languageState: TestLanguageState? = null
     private var requestedLanguage: String? = null
@@ -98,7 +98,9 @@ class BindingInstrumentation : HostInstrumentation() {
         walletDetailSuite = arguments?.getString("suite") == "walletdetailui"
         walletActionsOnly = arguments?.getString("wallet_actions_only") == "true"
         if (arguments?.getString("suite") == "walletpersistenceu3") walletPersistenceArgs = arguments
-        authFixtureSuite = arguments?.getString("suite") == "authfixture160"
+        when (arguments?.getString("suite")) {
+            "authfixture160", "isolatedAuth", "profileStorage" -> profileChecks = arguments
+        }
         if (arguments?.getString("suite") == "focused160") {
             focusedUiScenario = arguments.getString("scenario") ?: ""
         }
@@ -151,6 +153,14 @@ class BindingInstrumentation : HostInstrumentation() {
         val sessionProcess = processName.length >= 8 && processName.substring(processName.length - 8) == ":session"
         val result = Bundle()
         try {
+            profileChecks?.let { args ->
+                if (sessionProcess) return
+                check(targetContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                result.putString("result", if (args.getString("suite") == "profileStorage")
+                    checkIsolatedProfileStorage(this) else prepare160AuthFixture(this, args))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (!sessionProcess) {
                 val state = TestLanguageState(targetContext)
                 if (restoreLanguageSuite) {
@@ -450,7 +460,6 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
             if (languageCheckpointChecks) { result.putString("result", checkTestLanguageCheckpoint(targetContext)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder(targetContext)); finish(Activity.RESULT_OK, result); return }
             if (cardLanguageSuite) { result.putString("result", checkCardLanguageUi(this)); finish(Activity.RESULT_OK, result); return }

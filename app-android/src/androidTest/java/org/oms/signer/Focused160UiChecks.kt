@@ -16,37 +16,82 @@ import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.returnToSource
 import java.io.DataInputStream
 
-/** Creates one explicitly named public Signet fixture through the real authenticated registry. */
-internal fun prepare160AuthFixture(test: Instrumentation): String {
-    val activity = startEntryHome(test)
-    val profiles = MainActivity::class.java.getDeclaredField("walletProfiles").apply { isAccessible = true }
-        .get(activity) as WalletProfileHostCoordinator
-    val ui = UiActions(test)
-    ui.await { profiles.startup.state.value.stage != WalletProfileStage.Checking }
-    check(profiles.startup.state.value.stage == WalletProfileStage.Open) {
-        "a wallet registry already exists; refusing to create the fixture"
-    }
+internal fun publicSignetEnrollment(): WalletEnrollmentResult {
     val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WPKH, "m/84h/1h/0h", "64D6B690",
         "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null)
     val fixture = WalletEnrollmentResult(
         account,
-        WalletSignerBinding("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
+        WalletSignerBinding(TEST_CARD_PUBKEY_HEX, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
     )
     check(fixture.validate(AppNetwork.SIGNET))
-    test.runOnMainSync {
-        profiles.acceptEnrollment(fixture)
-        profiles.saveEnrollment("160-UI-TEST-Signet", "160-UI-TEST")
-    }
-    test.sendStatus(1, Bundle().apply { putString("auth_fixture", "Waiting for system authentication") })
+    return fixture
+}
+
+private const val TEST_WALLET = "160-UI-TEST-Signet"
+private const val RENAMED_WALLET = "160-UI-TEST-Renamed"
+
+/** Only the explicit create phase may add the public fixture to an empty, protected installation. */
+internal fun prepare160AuthFixture(test: Instrumentation, args: Bundle): String {
+    val phase = args.getString("phase")
+    require(phase == "create" || phase == "rename" || phase == "verify")
+    val expectedId = if (phase == "create") null else java.util.UUID.fromString(requireNotNull(args.getString("profile_id")))
+    val fixture = publicSignetEnrollment()
+    val activity = startEntryHome(test)
+    val profiles = MainActivity::class.java.getDeclaredField("walletProfiles").apply { isAccessible = true }
+        .get(activity) as WalletProfileHostCoordinator
+    val cards = MainActivity::class.java.getDeclaredField("cardRegistry").apply { isAccessible = true }
+        .get(activity) as org.oms.signer.session.CardIdentityRegistry
+    test.sendStatus(1, Bundle().apply { putString("auth_fixture", "Waiting for protected home") })
     val deadline = SystemClock.elapsedRealtime() + 240_000
-    while (SystemClock.elapsedRealtime() < deadline) {
-        if (profiles.startup.state.value.profiles.any { it.name == "160-UI-TEST-Signet" }) {
-            return "PASS: public Signet fixture saved with system authentication"
-        }
-        profiles.enrollmentSaveError?.let { error("fixture save failed: $it") }
+    while (true) {
+        val state = profiles.startup.state.value
+        check(state.stage != WalletProfileStage.Failed)
+        if (state.stage == WalletProfileStage.Open && activity.hasWindowFocus()) break
+        check(SystemClock.elapsedRealtime() < deadline) { "Protected home did not open" }
         SystemClock.sleep(200)
     }
-    error("system authentication did not complete")
+    test.waitForIdleSync()
+    val initial = profiles.startup.state.value
+    check(initial.stage == WalletProfileStage.Open && initial.passwordProtectionEnabled)
+    if (args.getString("suite") == "isolatedAuth") {
+        return checkIsolatedAuth(test, phase, expectedId, fixture)
+    }
+    val records = cards.readAll()
+    if (phase == "create") {
+        check(initial.profiles.isEmpty() && records.isEmpty()) { "Refusing nonempty wallet or card registry" }
+        test.runOnMainSync {
+            check(profiles.startup.state.value === initial && activity.hasWindowFocus())
+            profiles.acceptEnrollment(fixture)
+            profiles.saveEnrollment(TEST_WALLET, "160-UI-TEST")
+        }
+    } else {
+        val saved = initial.profiles.single()
+        check(saved.profileId == expectedId && saved.account == fixture.account && saved.signerBinding == fixture.binding)
+        check(saved.colorSlot == 0 && saved.name == if (phase == "rename") TEST_WALLET else RENAMED_WALLET)
+        check(records.single().keyHex.equals(TEST_CARD_PUBKEY_HEX, ignoreCase = true))
+        if (phase == "rename") test.runOnMainSync {
+            check(profiles.startup.state.value === initial && activity.hasWindowFocus())
+            profiles.editProfile(saved.profileId) { it.rename(saved.profileId, RENAMED_WALLET) }
+        }
+    }
+    val wanted = if (phase == "create") TEST_WALLET else RENAMED_WALLET
+    val end = SystemClock.elapsedRealtime() + 20_000
+    while (SystemClock.elapsedRealtime() < end) {
+        val state = profiles.startup.state.value
+        check(state.stage == WalletProfileStage.Open && state.passwordProtectionEnabled)
+        check(profiles.enrollmentSaveError == null && profiles.profileEditError == null)
+        val saved = state.profiles.singleOrNull()
+        if (saved?.name == wanted) {
+            check(saved.account == fixture.account && saved.signerBinding == fixture.binding && saved.colorSlot == 0)
+            check(expectedId == null || saved.profileId == expectedId)
+            val record = cards.readAll().single()
+            check(record.model == fixture.binding.cardModel && record.keyHex.equals(TEST_CARD_PUBKEY_HEX, ignoreCase = true))
+            test.sendStatus(1, Bundle().apply { putString("fixture_id", saved.profileId.toString()) })
+            return "PASS: protected public Signet fixture $phase, KEK=" + checkProfileWrappingKey()
+        }
+        SystemClock.sleep(100)
+    }
+    error("Fixture operation did not finish")
 }
 
 /** Exercises only the changed card-init word-entry, review, and PIN-management controls with public fixtures. */
