@@ -63,7 +63,9 @@ RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
 | `ci/check-host-process.py multisig 0` | 1 | 多签账户、策略确认、地址、交易审核到贴卡确认 |
 | `ci/check-card-exports.py` | 7 | 真机经 ADB 连接宿主机 Satochip 0.16 模拟卡。单输入和双输入导出通过离线 Bitcoin Core 合并、分析与最终化检查。五种单签各用三个输入，导出通过 Sparrow 和 Core 核验。损坏签名及未签名替换样本均被拒绝 |
 
-**仍待实测**。真实相机扫码、NFC 贴卡与断卡续签、观察钱包回传及原生 P2WSH 双签闭环。导出日志中的 `multi` 指双输入交易，不能据此判定多签完成。
+**可复用的桌面证据**。A 卡 Satochip 0.12 和 Keycard、B 卡 Satochip 0.16 的 [PC/SC 真卡签名记录](硬件卡验收.md#桌面真卡实测记录)已覆盖两版 Satochip 的 BIP84、B 卡和 Keycard 的 BIP86，以及 Keycard 原生 P2WSH 双签。A 卡已分别选中过两个 Applet，Keycard 续签通过脚本模拟中断。
+
+**手机仍待实测**。在 NFC 上核对双 Applet 选卡、真卡签名、移卡重贴与续签。使用相机和观察钱包核对扫码、签名回传及原生 P2WSH 光学双签。上表导出日志中的 `multi` 指双输入交易，不能据此判定手机多签完成。
 
 单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。
 
