@@ -65,7 +65,9 @@ RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
 
 **可复用的桌面证据**。A 卡 Satochip 0.12 和 Keycard、B 卡 Satochip 0.16 的 [PC/SC 真卡签名记录](硬件卡验收.md#桌面真卡实测记录)已覆盖两版 Satochip 的 BIP84、B 卡和 Keycard 的 BIP86，以及 Keycard 原生 P2WSH 双签。A 卡已分别选中过两个 Applet，Keycard 续签通过脚本模拟中断。
 
-**手机仍待实测**。在 NFC 上核对双 Applet 选卡、真卡签名、移卡重贴与续签。使用相机和观察钱包核对扫码、签名回传及原生 P2WSH 光学双签。上表导出日志中的 `multi` 指双输入交易，不能据此判定手机多签完成。
+**手机真卡人工实测已通过**。负责人确认 Seeker 与 Sparrow 完成四笔交易。A 卡分别选择 Satochip 0.12 完成 P2WPKH 单签、选择 Keycard 完成 P2TR 断卡续签和原生 P2WSH 2-of-2 多签。B 卡 Satochip 0.16 完成 P2TR 断卡续签。贴错卡拒签、取消授权后重新开始均通过。详见[手机贴卡人工验收记录](硬件卡验收.md#手机贴卡人工验收记录)。上表自动化日志中的 `multi` 仅指双输入交易，手机多签结论来自人工实测。
+
+**仍待实测**。Satochip 0.12 的 NFC 断卡续签、续签失败后的 PIN 清理、错卡时未发送 PIN 的协议核对，以及其他观察钱包和二维码传输边界。完整范围见[当前状态与待办](../../06-当前状态与待办.md#硬件卡与签名)。
 
 单签账户合同见 04 第 3.4 节，向量来源与摘要见 `test-vectors/bip/single-sig-sources.json`。
 
