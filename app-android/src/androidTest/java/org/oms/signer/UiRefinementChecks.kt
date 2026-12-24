@@ -30,7 +30,8 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     check(host.state.value.page == HostPage.HOME)
-    check(UiSnapshots.enabled) { "blank-state UI checks require Debug capture_ui=true" }
+    // Settings assertions run without screenshots on the non-debuggable test build.
+    if (!settingsOnly) check(UiSnapshots.enabled) { "blank-state UI checks require Debug capture_ui=true" }
     val original = host.state.value
     ui.clickTag("chrome_SETTINGS", activity.getString(R.string.common_settings))
     if (settingsOnly) {

@@ -150,7 +150,7 @@ def main():
                     ("keycardcredentials", "0"), ("keycardunknown", "0"), ("keycardmanage", "0"),
                     ("keycardmanage", "1"), ("keycardmanage", "2")):
                 run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case,
-                    slow.get(suite, 180))
+                    660 if (suite, case) == ("cardinit", "0") else slow.get(suite, 180))
             cases = [(phase, "retain") for phase in range(5)] + [(phase, event) for phase in (0, 1, 2, 4, 5, 6) for event in ("home", "shade", "recents", "screen-off", "recreate")]
             cases += [(phase, "kill") for phase in range(5)] + [(3, "sign-cancel"), (3, "sign-background")]
             cases += [(7, event) for event in ("home", "shade", "recents", "screen-off", "recreate", "kill")]

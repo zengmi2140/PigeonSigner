@@ -44,25 +44,6 @@ private class V016StatusChannel(private val legacy: Boolean = false) : CardChann
     override fun close() { closed = true }
 }
 
-/** A 0.12 / Applet 0.5 card that still needs setup: empty SELECT, 12-byte GET STATUS and zero-PIN handshake. */
-private class LegacyAppletStatusChannel : CardChannel {
-    val instructions = mutableListOf<Int>()
-    var closed = false
-    override fun transmit(apdu: ByteArray): ByteArray {
-        val instruction = apdu[1].toInt() and 0xff
-        instructions += instruction
-        return when (instruction) {
-            0xa4 -> byteArrayOf(0x90.toByte(), 0)
-            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0x90.toByte(), 0)
-            0x81 -> SATOCHIP_V012_HANDSHAKE.copyOf()
-            else -> error("an inspection must not send PIN or seed commands")
-        }
-    }
-    override fun isConnected() = !closed
-    override fun setTimeout(timeoutMs: UInt) = Unit
-    override fun close() { closed = true }
-}
-
 private class V016Setup(private val test: Instrumentation, private val scenario: Int) : CardSetupPort {
     var availability = when (scenario) {
         2, 6 -> CardRandomAvailability.COLLECTED
@@ -126,11 +107,11 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     if (scenario == 5) {
         // Late binding: the first tap takes the version from the card's own response shape, so a
         // legacy 0.12 applet is accepted as 0.12 instead of a mismatch.
-        val legacy = LegacyAppletStatusChannel()
+        val legacy = StatusOnlyChannel(seeded = 0, setup = 0)
         tap(legacy)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PIN }
         check(host.state.value.cardInit?.model == CardModel.SATOCHIP_V0_12)
-        check(legacy.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && legacy.closed)
+        check(legacy.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81, 0x81) && legacy.closes == 1)
         // A later tap must keep the settled version; a 0.16 applet is then a version mismatch.
         test.runOnMainSync { host.cardInit.identifyAgain() }
         ui.click(R.string.card_init_tap_identify)

@@ -123,7 +123,7 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 | 套件 | 交接动作 | `start_case` | 覆盖 |
 | --- | --- | --- | --- |
 | `exit`、`background` | 公开夹具临时钱包 | — | 检查首页和卡片工具后，在独立会话的临时钱包退出确认页点击退出或退至后台，核对进程退出和语言恢复 |
-| `cardinit` | 初始化会话 | 0 生成、1 导入、2–6 Satochip 0.16 | 2–4 卡熵已取得、关闭回退与获取失败重试，5 首贴定版本后拒绝另一版本的卡，6 取得卡熵后返回结束进程 |
+| `cardinit` | 初始化会话 | 0 生成、1 导入、2–6 Satochip 0.16 | 2–4 卡熵已取得、关闭回退与获取失败重试，5 首贴用两次握手识别未登记的 0.12 脚本卡，再拒绝换入的 0.16 卡，6 取得卡熵后返回结束进程 |
 | `cardreset` | `CARD_RESET` | 0–3 | 0.12 五轮与结果未知只读核对、通知栏失焦撤销授权并保留页面（2）、0.16 一次贴卡（3） |
 | `signing` | `PROFILE_CARD` | 0 单签、1 多签 | 交易审核与贴卡确认门禁 |
 | `singlesig` | `PROFILE_CARD` | 0–4 | P2PKH、P2SH-P2WPKH、P2WPKH、BIP86 P2TR DEFAULT／ALL |
@@ -139,6 +139,8 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 | `keycardentropy` | `KEYCARD_MANAGE` | — | 卡内取熵页面 |
 
 `keycardunknown` 与 `keycardentropy` 由脚本自动附加 `capture_ui=true`。会话套件不经过首页菜单：入口菜单由 `entryui`／`startupui` 覆盖，`entryui` 只检查入口菜单、卡片动作顺序、NFC 不可用状态和身份管理可见性；Satochip 识别页状态机由 `cardIdentityChecks` 覆盖。
+
+`cardinit 0` 包含回看、故意输错最后一词和完整重考。入口进程最多等待 600 秒接收会话结果，完整设备脚本给这个用例预留 660 秒，包含进程退出与语言恢复。单独运行 `python3 ci/check-host-process.py cardinit 0` 时避免用更短的外层超时截断操作。用 `python3 ci/check-host-process.py cardinit 5` 复验换卡拒绝，分别核对首贴进入 PIN 页和再次贴卡提示版本不匹配。
 
 普通功能套件在入口进程启动页面前统一选用英文，会话进程沿用该选择。界面断言从字符串和复数资源读取，动态无障碍文案按资源参数格式化。测试结束或断言失败时恢复原有的应用语言，保留“跟随系统”与显式选择的区别。会话套件、权限检查、生命周期用例和会主动结束进程的 `host` 用例请通过 `ci/check-host-process.py` 和 `ci/check-product-lifecycle.py` 执行。这两个脚本为每次运行生成专属语言检查点，在进程退出、崩溃、断言失败或超时后停止应用并恢复该检查点。测试进程未启动时不会读取旧检查点；恢复失败会报告，原测试错误仍保留。
 
@@ -228,6 +230,15 @@ python3 ci/test-android-test-language.py
 - **签名中断后的配置重建**：先准备 [Satochip 0.16 模拟卡](硬件卡验收.md#完整模拟器与同卡对照)，运行 `python3 ci/check-product-lifecycle.py --phase 3 --operation sign-recreate`，确认进度保留、PIN 和授权清除、旧会话退出、冷启动状态为空。
 
 ### 页面语言走查
+
+内部 Release Test 可在不截图的情况下核对设置、帮助、安全说明和许可页。安装同次构建的产品包与测试包，设 `LANG_TAG=en` 或 `zh-Hans` 后运行：
+
+```sh
+adb shell am instrument -w -e suite settings -e language "$LANG_TAG" "$RUNNER"
+adb shell am instrument -w -e suite cardlanguage -e language "$LANG_TAG" "$RUNNER"
+```
+
+以上入口不传 `capture_ui`。设置页交互断言不覆盖实际截图效果。若仅内部 Release Test 出现缺类、缺方法或缺字段，先核对配套 APK 和 `app-android/proguard-release-test.pro` 中独立测试包调用的接口。保留完整失败栈，复验时同时检查语言恢复。
 
 在隔离的 Debug 测试安装上分别设 `LANG_TAG=en` 和 `LANG_TAG=zh-Hans` 运行以下命令。普通套件省略 `-e language` 时默认英文。`cardlanguage` 省略该参数时沿用当前应用语言。`settings` 先检查跟随系统以及两种语言的双向切换，再按指定语言检查页面。`language` 只核对已有语言与预期是否相符，保留独立的中英文标题样例。
 

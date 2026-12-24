@@ -204,7 +204,7 @@ private val SATOCHIP_V012_SECOND_HANDSHAKE = decodeTestHex(
 )
 
 /** Answers SELECT, GET_STATUS and zero-PIN INIT_SECURE_CHANNEL only; every other instruction is refused and recorded. */
-private class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
+internal class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
     val instructions = java.util.ArrayList<Int>()
     var closes = 0
     override fun transmit(apdu: ByteArray): ByteArray {

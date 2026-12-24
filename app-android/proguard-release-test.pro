@@ -272,6 +272,57 @@
 -keep class org.oms.signer.i18n.AppLanguages { *; }
 -keep interface org.oms.signer.session.CardInitHost { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
-    public org.oms.signer.session.CardInitHost getCardInitHost();
-    public void setActiveCardInit(org.oms.signer.session.CardInitFlow);
+    public org.oms.signer.session.CardInitHost getCardInitHost*();
+    public void setActiveCardInit*(org.oms.signer.session.CardInitFlow);
+}
+
+# Calls made by the separately compiled language, navigation and Compose UI tests.
+-keep,allowobfuscation,allowaccessmodification class kotlin.text.Regex { *; }
+-keep class kotlin.TuplesKt { *; }
+-keep class kotlin.Pair { *; }
+-keep,allowobfuscation,allowaccessmodification class kotlin.collections.CollectionsKt
+-keep,allowobfuscation,allowaccessmodification class kotlin.collections.CollectionsKt__CollectionsKt {
+    public static java.util.List emptyList();
+    public static java.util.List listOf(java.lang.Object[]);
+}
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.SnapshotIntStateKt { *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.SnapshotIntStateKt__SnapshotIntStateKt { *; }
+-keep,allowobfuscation,allowaccessmodification interface androidx.compose.runtime.IntState { *; }
+-keep,allowobfuscation,allowaccessmodification interface androidx.compose.runtime.MutableIntState { *; }
+-keep,allowobfuscation,allowaccessmodification class kotlin.collections.CollectionsKt___CollectionsKt {
+    public static boolean contains(java.lang.Iterable, java.lang.Object);
+    public static java.lang.Object last(java.util.List);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitFlow {
+    public <init>(...);
+}
+
+# Compose calls emitted into the card-language fixture's standalone composition.
+-keep,allowobfuscation,allowaccessmodification class androidx.activity.compose.ComponentActivityKt { public static *** setContent*(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.foundation.ScrollKt { public static *** rememberScrollState(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.ComposablesKt { public static *** getCurrentCompositeKeyHashCode(...); public static *** invalidApplier(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.CompositionLocalKt { public static *** CompositionLocalProvider(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.Updater { public static *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.ComposerKt { public static *** *Trace*(...); public static *** trace*(...); public static *** sourceInformation*(...); }
+-keep,allowobfuscation,allowaccessmodification interface androidx.compose.runtime.Composer { public *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.Composer$Companion { public *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.ProvidableCompositionLocal { public *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.runtime.internal.ComposableLambdaKt { public static *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.ui.ComposedModifierKt { public static *** materializeModifier(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.ui.Alignment$Companion { public *** getTopStart(); }
+-keep,allowobfuscation,allowaccessmodification interface androidx.compose.ui.Alignment { public static ** Companion; }
+-keep,allowobfuscation,allowaccessmodification interface androidx.compose.ui.Modifier { public static ** Companion; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.ui.semantics.SemanticsProperties_androidKt { public static *** setTestTagsAsResourceId(...); }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.ui.node.ComposeUiNode$Companion { public *; }
+-keep,allowobfuscation,allowaccessmodification class androidx.compose.ui.semantics.SemanticsModifierKt { public static *** semantics*(...); }
+-keep,allowobfuscation,allowaccessmodification class kotlin.jvm.internal.Ref$ObjectRef { public *; }
+-keepclassmembers class androidx.compose.runtime.ProvidedValue { public static int $stable; }
+-keepclassmembers class org.oms.signer.card.NfcReaderState { public static int $stable; }
+
+# Restore the exact saved locale after the instrumented process has exited.
+-keep,allowobfuscation,allowaccessmodification class kotlin.text.StringsKt__StringsJVMKt {
+    public static boolean startsWith$default(java.lang.String, java.lang.String, boolean, int, java.lang.Object);
+}
+-keep,allowobfuscation,allowaccessmodification class kotlin.text.StringsKt__StringsKt {
+    public static java.lang.String removePrefix(java.lang.String, java.lang.CharSequence);
 }

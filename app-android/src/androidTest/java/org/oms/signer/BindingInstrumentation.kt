@@ -314,7 +314,11 @@ class BindingInstrumentation : HostInstrumentation() {
                 val home = startEntryHome(this)
                 launchSessionFromHome(home, SessionAction.CARD_INIT,
                     if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12)
-                result.putString("result", awaitSessionStatus(this, CARD_INIT_STATUS))
+                // The generated route types 50 words through the UI, including a full retry.
+                val summary = if (!cardInitPinOnly && cardInitScenario == 0)
+                    awaitSessionStatus(this, CARD_INIT_STATUS, 600_000)
+                else awaitSessionStatus(this, CARD_INIT_STATUS)
+                result.putString("result", summary)
                 finish(Activity.RESULT_OK, result)
                 return
             }
