@@ -161,6 +161,17 @@ internal fun exportQrSize(
     (viewportHeight - reservedHeight).coerceAtLeast(160.dp),
 ).coerceAtLeast(120.dp)
 
+internal fun scannerViewportSize(
+    availableWidth: Dp,
+    viewportHeight: Dp,
+    reservedHeight: Dp = 140.dp,
+    maxSide: Dp = 420.dp,
+): Dp = minOf(
+    availableWidth,
+    maxSide,
+    (viewportHeight - reservedHeight).coerceAtLeast(160.dp),
+).coerceAtLeast(120.dp)
+
 @Composable internal fun Title(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
     val centered = center || LocalSheet.current
     Text(
@@ -933,33 +944,39 @@ private fun HintKind.badgeTone(): HintTone = when (this) {
                 HintCard(scanError, kind = HintKind.DANGER)
             }
             visible && foreground -> {
-                Box(
-                    Modifier.fillMaxWidth().clip(AppShape.Large).background(DeepInk),
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    preview()
-                    Canvas(Modifier.matchParentSize()) {
-                        val inset = 20.dp.toPx()
-                        val length = 18.dp.toPx()
-                        val stroke = 2.dp.toPx()
-                        val color = ScannerCorner
-                        for (x in listOf(inset, size.width - inset)) {
-                            for (y in listOf(inset, size.height - inset)) {
-                                val corner = Offset(x, y)
-                                drawLine(color, corner, corner + Offset(if (x == inset) length else -length, 0f), stroke)
-                                drawLine(color, corner, corner + Offset(0f, if (y == inset) length else -length), stroke)
+                    val viewportSide = scannerViewportSize(maxWidth, LocalViewport.current)
+                    Box(
+                        Modifier.size(viewportSide).clip(AppShape.Large).background(DeepInk),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        preview()
+                        Canvas(Modifier.matchParentSize()) {
+                            val inset = 20.dp.toPx()
+                            val length = 18.dp.toPx()
+                            val stroke = 2.dp.toPx()
+                            val color = ScannerCorner
+                            for (x in listOf(inset, size.width - inset)) {
+                                for (y in listOf(inset, size.height - inset)) {
+                                    val corner = Offset(x, y)
+                                    drawLine(color, corner, corner + Offset(if (x == inset) length else -length, 0f), stroke)
+                                    drawLine(color, corner, corner + Offset(0f, if (y == inset) length else -length), stroke)
+                                }
                             }
                         }
-                    }
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
-                            .clip(AppShape.Pill)
-                            .background(ViewfinderScrim)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        Text(prompt, style = AppText.Caption, color = Color.White, textAlign = TextAlign.Center)
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
+                                .clip(AppShape.Pill)
+                                .background(ViewfinderScrim)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(prompt, style = AppText.Caption, color = Color.White, textAlign = TextAlign.Center)
+                        }
                     }
                 }
                 if (showProgress && scanPercent > 0) {

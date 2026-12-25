@@ -477,8 +477,7 @@ internal fun WalletDetail(
                         showProgress = scanPage == DetailPage.POLICY_SCAN,
                     ) {
                         QrScanPreview(
-                            Modifier.fillMaxWidth()
-                                .height(minOf(244.dp, LocalViewport.current - 120.dp).coerceAtLeast(160.dp)),
+                            Modifier.fillMaxSize(),
                             if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
                             scanRevision,
                             onPublic = { result ->

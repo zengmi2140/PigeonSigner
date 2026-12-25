@@ -295,5 +295,11 @@ fun main() {
     check(org.oms.signer.ui.exportQrSize(372.dp, 400.dp) == 260.dp)
     check(org.oms.signer.ui.exportQrSize(372.dp, 250.dp) == 160.dp)
     check(org.oms.signer.ui.exportQrSize(100.dp, 500.dp) == 120.dp)
+    check(org.oms.signer.ui.scannerViewportSize(320.dp, 520.dp) == 320.dp)
+    check(org.oms.signer.ui.scannerViewportSize(372.dp, 640.dp) == 372.dp)
+    check(org.oms.signer.ui.scannerViewportSize(600.dp, 900.dp) == 420.dp)
+    check(org.oms.signer.ui.scannerViewportSize(372.dp, 400.dp) == 260.dp)
+    check(org.oms.signer.ui.scannerViewportSize(372.dp, 250.dp) == 160.dp)
+    check(org.oms.signer.ui.scannerViewportSize(100.dp, 500.dp) == 120.dp)
     println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header, compression limits and ur:bytes interop")
 }
