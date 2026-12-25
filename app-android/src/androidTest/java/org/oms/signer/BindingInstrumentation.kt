@@ -412,11 +412,10 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            if (keycardRegistrySuite || keycardSetupSuite || keycardCredentialSuite || keycardWalletSuite ||
+            if (keycardSetupSuite || keycardCredentialSuite || keycardWalletSuite ||
                 keycardUnknownSuite || keycardManageSuite || keycardEntropySuite) {
                 // Keycard pages live in :session; the entry prepares the registry and starts the action.
                 val statusFile = when {
-                    keycardRegistrySuite -> KEYCARD_REGISTRY_STATUS
                     keycardSetupSuite -> KEYCARD_SETUP_STATUS
                     keycardCredentialSuite -> KEYCARD_CREDENTIALS_STATUS
                     keycardWalletSuite -> KEYCARD_WALLET_STATUS
@@ -427,7 +426,6 @@ class BindingInstrumentation : HostInstrumentation() {
                 if (sessionProcess) {
                     runInSession(this, statusFile) {
                         when {
-                            keycardRegistrySuite -> keycardRegistrySession(this)
                             keycardSetupSuite -> keycardSetupSession(this)
                             keycardCredentialSuite -> keycardCredentialsSession(this)
                             keycardWalletSuite -> keycardWalletSession(this)
@@ -440,7 +438,6 @@ class BindingInstrumentation : HostInstrumentation() {
                 }
                 clearSessionStatus(this, statusFile)
                 val summary = when {
-                    keycardRegistrySuite -> checkKeycardRegistryUi(this)
                     keycardSetupSuite -> checkKeycardSetupUi(this)
                     keycardCredentialSuite -> checkKeycardCredentialsUi(this)
                     keycardWalletSuite -> checkKeycardWalletUi(this)
@@ -472,6 +469,11 @@ class BindingInstrumentation : HostInstrumentation() {
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
+            if (keycardRegistrySuite) {
+                result.putString("result", checkKeycardRegistryUi(this))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (qrSuite) {

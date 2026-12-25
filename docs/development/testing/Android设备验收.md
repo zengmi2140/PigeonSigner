@@ -152,7 +152,7 @@ Core 入口用固定外部 bitcoinjs 生成账户，由 Core 派生地址并构�
 | `multisig` | `PROFILE_CARD` | — | 多签审核与贴卡入口 |
 | `review` | `PROFILE_CARD`（主网） | — | 审核页；地址详情返回以同一交易、地址仍可见、确认门禁不变为准，不比对节点像素位置 |
 | `camera`／`account` | `PROFILE_CARD`（Signet） | — | 相机与账户页面；账户套件核对扫码匹配收款与找零地址时的提示 |
-| `keycardregistry` | `KEYCARD_REGISTRY` | — | 登记列表、导出、删除、未完成标记、确认重建、恢复确认与协议错误拒绝 |
+| `keycardregistry` | 主进程「我的卡片」 | — | 主进程运行：登记列表、详情、关联钱包守卫下的本地移除与未完成标记拒绝，保留设备已有卡片 |
 | `keycardsetup` | `KEYCARD_SETUP` | — | 身份写入风险提示、写前确认与脚本卡拒绝 |
 | `keycardcredentials` | `KEYCARD_MANAGE` | — | PIN／PUK 风险页、两次键盘、PUK 抄写、核对结果与错卡拒绝 |
 | `keycardwallet` | `KEYCARD_MANAGE` | — | 备份入口、指纹、6 位 PIN、写入页与错卡拒绝；完成页由 `cardinitfinish` 检查 |
