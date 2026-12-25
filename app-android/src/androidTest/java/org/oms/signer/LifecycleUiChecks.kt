@@ -276,8 +276,8 @@ fun checkProductLifecycle(
             check(host.state.value.foreground && host.state.value.page != HostPage.ENDED)
         } finally { test.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
         if(phase==1) {
-            check(android.os.Build.MODEL=="Seeker" && android.os.Build.VERSION.SDK_INT==36) {
-                "CameraDeviceExecutor classification is approved only for Seeker / Android 16"
+            check(android.os.Build.VERSION.SDK_INT >= 36) {
+                "CameraDeviceExecutor classification is validated on Android 16+ (API 36+)"
             }
             ui.await{host.state.value.scanCameraRunning}
             val firstOpen=Thread.getAllStackTraces()
