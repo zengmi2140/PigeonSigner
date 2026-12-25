@@ -108,8 +108,9 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
  * Clean white card frame for QR codes.
- * INVARIANT: Inner padding is kept generous (>= 12.dp) on pure white background so borders
- * NEVER intrude into the 4-module quiet zone of QR codes.
+ * INVARIANT: Borders must NEVER intrude into the 4-module quiet zone of QR codes.
+ * `QrImage` already embeds the 4-module quiet zone (`MARGIN = 4`), so full-width export
+ * screens may pass `PaddingValues(0.dp)`; dialogs keep the default `14.dp` padding.
  */
 @Composable internal fun QrFrame(
     modifier: Modifier = Modifier,

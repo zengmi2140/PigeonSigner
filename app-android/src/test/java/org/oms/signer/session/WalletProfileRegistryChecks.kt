@@ -5,7 +5,6 @@ import org.oms.signer.i18n.englishString
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.PublicWallet
 import org.oms.signer.qr.accountCbor
-import org.oms.signer.qr.hdkeyCbor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -393,7 +392,6 @@ private suspend fun checkLanguageSwitch(
                 val restored = after.exportAccount()
                 check(source.text == restored.text)
                 check(accountCbor(source).contentEquals(accountCbor(restored)))
-                check(hdkeyCbor(source).contentEquals(hdkeyCbor(restored)))
             }
         }
     }

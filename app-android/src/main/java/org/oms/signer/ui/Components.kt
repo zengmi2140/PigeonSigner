@@ -150,6 +150,17 @@ private val LocalSheet = staticCompositionLocalOf { false }
 @Composable internal fun qrSize(reservedHeight: Dp = 40.dp): Dp =
     minOf(280.dp, LocalViewport.current - reservedHeight).coerceAtLeast(120.dp)
 
+internal fun exportQrSize(
+    availableWidth: Dp,
+    viewportHeight: Dp,
+    reservedHeight: Dp = 140.dp,
+    maxSide: Dp = 420.dp,
+): Dp = minOf(
+    availableWidth,
+    maxSide,
+    (viewportHeight - reservedHeight).coerceAtLeast(160.dp),
+).coerceAtLeast(120.dp)
+
 @Composable internal fun Title(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
     val centered = center || LocalSheet.current
     Text(

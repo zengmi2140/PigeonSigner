@@ -52,9 +52,9 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("account_text",account.text)
         putString("account_cbor",android.util.Base64.encodeToString(cbor,android.util.Base64.NO_WRAP))
     })
-    UiSnapshots.capture(test,"issue69-$name-account-ur")
+    UiSnapshots.capture(test,"issue69-$name-account-text")
     ui.click(activity.getString(R.string.account_export_formats_toggle))
-    ui.click(activity.getString(R.string.account_export_text_qr));UiSnapshots.capture(test,"issue69-$name-account-text")
+    ui.click("Crypto-Account");UiSnapshots.capture(test,"issue69-$name-account-ur")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
     ui.click(activity.getString(R.string.common_done));ui.await{host.state.value.page==HostPage.WALLET}

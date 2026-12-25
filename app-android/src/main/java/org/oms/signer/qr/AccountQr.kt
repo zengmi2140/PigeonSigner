@@ -42,9 +42,6 @@ private fun buildHdKey(account: AccountExportView): CryptoHDKey {
 }
 
 /** Registry mapping of already confirmed core account data, never an import path. */
-fun hdkeyCbor(account: AccountExportView): ByteArray = buildHdKey(account).toUR().cborBytes
-
-/** Registry mapping of already confirmed core account data, never an import path. */
 fun accountCbor(account: AccountExportView): ByteArray {
     val key = buildHdKey(account)
     val expressions = when (account.accountType) {

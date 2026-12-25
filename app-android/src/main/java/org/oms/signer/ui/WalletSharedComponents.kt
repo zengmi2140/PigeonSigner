@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +54,6 @@ import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
 import androidx.compose.ui.platform.testTag
-import org.oms.signer.qr.hdkeyCbor
 import org.oms.signer.qr.isMultisig
 import org.oms.signer.session.crossNetworkScanMessage
 import org.oms.signer.session.WalletProfile
@@ -700,21 +699,18 @@ internal enum class WalletManagementStage { MENU, RENAME, REMOVE }
     }
 }
 
-internal enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
+internal enum class AccountExportMode { UR_ACCOUNT, TEXT }
 
 internal val AccountExportMode.urType: String
     get() = when (this) {
         AccountExportMode.UR_ACCOUNT -> "crypto-account"
-        AccountExportMode.UR_HDKEY -> "crypto-hdkey"
         AccountExportMode.TEXT -> "crypto-account"
     }
 
-internal fun defaultAccountExportMode(accountType: AccountType): AccountExportMode =
-    if (accountType.isMultisig) AccountExportMode.UR_HDKEY else AccountExportMode.UR_ACCOUNT
+internal fun defaultAccountExportMode(accountType: AccountType): AccountExportMode = AccountExportMode.TEXT
 
 internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when (this) {
     AccountExportMode.UR_ACCOUNT -> accountCbor(data)
-    AccountExportMode.UR_HDKEY -> hdkeyCbor(data)
     AccountExportMode.TEXT -> null
 }
 
@@ -758,16 +754,12 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
     val urType = mode.urType
     val formatLabel = when (mode) {
         AccountExportMode.UR_ACCOUNT -> stringResource(R.string.account_export_mode_account)
-        AccountExportMode.UR_HDKEY -> stringResource(R.string.account_export_mode_hdkey)
         AccountExportMode.TEXT -> stringResource(R.string.account_export_mode_text)
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val height = minOf(204.dp, qrSize(280.dp * LocalDensity.current.fontScale))
         Sub(
             when (mode) {
                 AccountExportMode.TEXT -> stringResource(R.string.account_export_hint_text)
-                AccountExportMode.UR_HDKEY -> if (isMultisig) stringResource(R.string.account_export_hint_hdkey_multisig)
-                    else stringResource(R.string.account_export_hint_hdkey_single)
                 AccountExportMode.UR_ACCOUNT -> if (isMultisig) stringResource(R.string.account_export_hint_account_multisig)
                     else stringResource(R.string.account_export_hint_account_single)
             },
@@ -776,23 +768,26 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
         if (failed) {
             Sub(stringResource(R.string.account_export_failed), center = true)
         } else if (visible) {
-            QrFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                QrPlayer(
-                    description = stringResource(R.string.account_export_qr_description),
-                    type = urType,
-                    cbor = cbor,
-                    text = if (mode == AccountExportMode.TEXT) data.text else null,
-                    density = density,
-                    paused = paused,
-                    interval = interval,
-                    onFrame = {},
-                    onFailure = { failed = true },
-                    height = height,
-                    onFrameProgress = { current, total ->
-                        frameCurrent = current
-                        frameTotal = total
-                    },
-                )
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val qrSide = exportQrSize(maxWidth, LocalViewport.current)
+                QrFrame(Modifier.width(qrSide), innerPadding = PaddingValues(0.dp)) {
+                    QrPlayer(
+                        description = stringResource(R.string.account_export_qr_description),
+                        type = urType,
+                        cbor = cbor,
+                        text = if (mode == AccountExportMode.TEXT) data.text else null,
+                        density = density,
+                        paused = paused,
+                        interval = interval,
+                        onFrame = {},
+                        onFailure = { failed = true },
+                        height = qrSide,
+                        onFrameProgress = { current, total ->
+                            frameCurrent = current
+                            frameTotal = total
+                        },
+                    )
+                }
             }
             Tiny(
                 if (mode != AccountExportMode.TEXT && frameTotal > 1) {
@@ -819,7 +814,6 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                     color = TextSecondary,
                 )
             }
-            Hairline()
             StackedMonoValue(stringResource(R.string.account_extended_public_key_label), data.xpub)
         }
         SubtleCard {
@@ -846,18 +840,13 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Chip(if (isMultisig) "Crypto-Account" else stringResource(R.string.account_export_crypto_account_default), selected = mode == AccountExportMode.UR_ACCOUNT) {
-                        mode = AccountExportMode.UR_ACCOUNT
-                        paused = false
-                        failed = false
-                    }
-                    Chip(if (isMultisig) stringResource(R.string.account_export_crypto_hdkey_default) else stringResource(R.string.account_export_public_hdkey), selected = mode == AccountExportMode.UR_HDKEY) {
-                        mode = AccountExportMode.UR_HDKEY
-                        paused = false
-                        failed = false
-                    }
                     Chip(stringResource(R.string.account_export_text_qr), selected = mode == AccountExportMode.TEXT) {
                         mode = AccountExportMode.TEXT
+                        paused = false
+                        failed = false
+                    }
+                    Chip("Crypto-Account", selected = mode == AccountExportMode.UR_ACCOUNT) {
+                        mode = AccountExportMode.UR_ACCOUNT
                         paused = false
                         failed = false
                     }

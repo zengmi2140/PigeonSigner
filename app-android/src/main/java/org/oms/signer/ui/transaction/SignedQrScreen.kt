@@ -2,6 +2,7 @@ package org.oms.signer.ui.transaction
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
+import org.oms.signer.ui.exportQrSize
 
 private val signedQrReturnWalletLabel get() = TextResources.get(R.string.signed_qr_return_wallet)
 private val signedQrClearAndExitLabel get() = TextResources.get(R.string.signed_qr_clear_exit)
@@ -94,47 +96,49 @@ internal fun signedQrActionLabels(savedProfile: Boolean): List<String> =
             Ghost(signedQrClearAndExitLabel, tag = "signed_qr_clear_exit", onClick = session::endSession)
         }
     }) {
-        val height = minOf(232.dp, (LocalViewport.current - 12.dp).coerceAtLeast(120.dp))
         Title(TextResources.get(R.string.signed_qr_title), center = true)
         Sub(summaryText, center = true)
         multisigThresholdText(state.transaction.review, signingComplete = true)?.let { Tiny(it, center = true) }
         if (failed) {
             Sub(TextResources.get(R.string.signed_qr_failed), center = true)
         } else if (visible && state.foreground) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QrFrame(Modifier.width(height + 24.dp), innerPadding = PaddingValues(12.dp)) {
-                    QrPlayer(
-                        type = "crypto-psbt",
-                        cbor = payload,
-                        text = null,
-                        density = density,
-                        paused = paused,
-                        interval = interval,
-                        onFrame = {},
-                        onFailure = { failed = true; showQrControls = true },
-                        description = TextResources.get(R.string.signed_qr_description),
-                        height = height,
-                        onFrameProgress = { current, total ->
-                            frameCurrent = current
-                            frameTotal = total
-                        },
-                    )
-                }
-                Column(Modifier.width(height + 24.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(TextResources.get(R.string.signed_qr_animated_label), Modifier.weight(1f), style = AppText.Caption, color = TextSecondary)
-                        Text(
-                            if (frameTotal <= 1) formatQrFrameProgress(frameCurrent, frameTotal)
-                            else TextResources.get(R.string.signed_qr_frame_progress, frameCurrent, frameTotal),
-                            style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
-                            color = TextSecondary,
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val qrSide = exportQrSize(maxWidth, LocalViewport.current)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QrFrame(Modifier.width(qrSide), innerPadding = PaddingValues(0.dp)) {
+                        QrPlayer(
+                            type = "crypto-psbt",
+                            cbor = payload,
+                            text = null,
+                            density = density,
+                            paused = paused,
+                            interval = interval,
+                            onFrame = {},
+                            onFailure = { failed = true; showQrControls = true },
+                            description = TextResources.get(R.string.signed_qr_description),
+                            height = qrSide,
+                            onFrameProgress = { current, total ->
+                                frameCurrent = current
+                                frameTotal = total
+                            },
                         )
                     }
-                    Progress(if (frameTotal > 1) frameCurrent.toFloat() / frameTotal else 1f, color = BrandBlue)
+                    Column(Modifier.width(qrSide), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(TextResources.get(R.string.signed_qr_animated_label), Modifier.weight(1f), style = AppText.Caption, color = TextSecondary)
+                            Text(
+                                if (frameTotal <= 1) formatQrFrameProgress(frameCurrent, frameTotal)
+                                else TextResources.get(R.string.signed_qr_frame_progress, frameCurrent, frameTotal),
+                                style = AppText.Caption.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                                color = TextSecondary,
+                            )
+                        }
+                        Progress(if (frameTotal > 1) frameCurrent.toFloat() / frameTotal else 1f, color = BrandBlue)
+                    }
                 }
             }
         }

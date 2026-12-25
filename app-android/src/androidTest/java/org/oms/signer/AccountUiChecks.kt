@@ -46,7 +46,9 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         layout.find(test.uiAutomation.rootInActiveWindow,R.string.account_export_formats_toggle)!=null
     }
     layout.onScreen(R.string.account_export_qr_description)
+    layout.onScreen(R.string.account_export_mode_text)
     layout.clickTag("account_export_options", R.string.account_export_formats_toggle)
+    click("Crypto-Account")
     layout.seek(R.string.account_export_density_speed)
     layout.seek(R.string.account_export_pause)
     layout.onScreen(R.string.account_export_density_low);layout.onScreen(R.string.account_export_density_high)
@@ -85,8 +87,6 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click(activity.getString(R.string.account_export_public_hdkey))
-    click(activity.getString(R.string.account_export_crypto_account_default))
     click(activity.getString(R.string.common_done))
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}

@@ -29,7 +29,7 @@ import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.UrEncoder
 import org.oms.signer.qr.QrImage
 import org.oms.signer.qr.accountCbor
-import org.oms.signer.qr.hdkeyCbor
+import org.oms.signer.ui.AccountExportMode
 import org.oms.signer.ui.cbor
 import org.oms.signer.ui.defaultAccountExportMode
 import org.oms.signer.ui.urType
@@ -45,11 +45,22 @@ import org.oms.signer.session.WalletSignerBinding
 private const val ACCOUNT_CARD_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
-private fun checkDefaultAccountQr(data: AccountExportView, expectedType: String) {
+private fun checkDefaultAccountQr(data: AccountExportView) {
     val mode = defaultAccountExportMode(data.accountType)
-    val urDecoder = URDecoder()
+    check(mode == AccountExportMode.TEXT)
+    check(mode.cbor(data) == null)
     val qrReader = com.google.zxing.qrcode.QRCodeReader()
-    UrEncoder(mode.urType, checkNotNull(mode.cbor(data)), 30).use { encoder ->
+    val textMatrix = QrImage.matrix(data.text)
+    val textSide = textMatrix.width
+    val textPixels = IntArray(textSide * textSide) { i -> if (textMatrix[i % textSide, i / textSide]) 0x000000 else 0xffffff }
+    val textImage = com.google.zxing.RGBLuminanceSource(textSide, textSide, textPixels)
+    val textBitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(textImage))
+    val decodedText = qrReader.decode(textBitmap, mapOf(com.google.zxing.DecodeHintType.PURE_BARCODE to true)).text
+    check(decodedText == data.text)
+
+    val urMode = AccountExportMode.UR_ACCOUNT
+    val urDecoder = URDecoder()
+    UrEncoder(urMode.urType, checkNotNull(urMode.cbor(data)), 30).use { encoder ->
         repeat(encoder.partCount * 6) {
             if (urDecoder.result == null) {
                 val matrix = QrImage.matrix(encoder.nextPart())
@@ -63,12 +74,8 @@ private fun checkDefaultAccountQr(data: AccountExportView, expectedType: String)
         }
     }
     val ur = checkNotNull(urDecoder.result).ur
-    check(ur.type == expectedType)
-    val key = when (val decoded = ur.decodeFromRegistry()) {
-        is CryptoAccount -> decoded.outputDescriptors.single().hdKey
-        is CryptoHDKey -> decoded
-        else -> error("Unexpected account QR type")
-    }
+    check(ur.type == "crypto-account")
+    val key = (ur.decodeFromRegistry() as CryptoAccount).outputDescriptors.single().hdKey
     check(key.key.contentEquals(data.publicKey) && key.chainCode.contentEquals(data.chainCode))
     check(key.origin.path == data.origin.removePrefix("m/").replace('h', '\''))
 }
@@ -272,7 +279,6 @@ fun main() = runBlocking {
             PublicWallet.restore(session.confirmedProfileAccount()).use { public ->
                 val restoredExport = public.exportAccount()
                 check(restoredExport.text == expectedText && accountCbor(restoredExport).contentEquals(accountCbor(value)))
-                check(hdkeyCbor(restoredExport).contentEquals(hdkeyCbor(value)))
                 check(public.address(AddressChain.RECEIVE, 0u) == receiveList[0])
                 check(public.address(AddressChain.CHANGE, 0u) == changeList[0])
             }
@@ -287,9 +293,6 @@ fun main() = runBlocking {
             }
             check(recovered.outputDescriptors.single().scriptExpressions == expressions)
             check(recovered.outputDescriptors.single().hdKey.origin.path == "${purpose}'/${if (network == AppNetwork.BITCOIN) 0 else 1}'/${account}'")
-            val recoveredHdKey = com.sparrowwallet.hummingbird.UR("crypto-hdkey", hdkeyCbor(value)).decodeFromRegistry() as CryptoHDKey
-            check(!recoveredHdKey.isPrivateKey && hex(recoveredHdKey.key) == publicKey && hex(recoveredHdKey.chainCode) == chainCode)
-            check(recoveredHdKey.origin.path == "${purpose}'/${if (network == AppNetwork.BITCOIN) 0 else 1}'/${account}'")
             host.returnToWallet(); host.showAddress(); idle()
             check(host.state.value.addressBook.rows.take(3) == receiveList)
             host.showAddressPage(AddressChain.CHANGE, 0); idle()
@@ -358,7 +361,7 @@ fun main() = runBlocking {
     repeat(encoder.partCount) { decoder.receivePart(encoder.nextPart()) }; encoder.close()
     val mainKey = (decoder.result.ur.decodeFromRegistry() as CryptoAccount).outputDescriptors[0].hdKey
     check(mainKey.useInfo == null || mainKey.useInfo.network == CryptoCoinInfo.Network.MAINNET)
-    checkDefaultAccountQr(main, "crypto-account")
+    checkDefaultAccountQr(main)
 
     DataInputStream(FileInputStream("build/generated/qr-fixtures/multisig-account.bin")).use { fixture ->
         val descriptor = fixture.readUTF()
@@ -404,7 +407,7 @@ fun main() = runBlocking {
             check(!host.state.value.wallet?.descriptor.isNullOrEmpty()) { "wallet=${host.state.value.wallet}" }
             host.showAccountQr(); idle()
             val nativeExport = checkNotNull(host.state.value.accountExport)
-            checkDefaultAccountQr(nativeExport, "crypto-hdkey")
+            checkDefaultAccountQr(nativeExport)
             check(nativeExport.text == nativeCosigner)
             val wshAccount = com.sparrowwallet.hummingbird.UR("crypto-account", accountCbor(nativeExport)).decodeFromRegistry() as CryptoAccount
             check(wshAccount.outputDescriptors.single().scriptExpressions == listOf(ScriptExpression.WITNESS_SCRIPT_HASH, ScriptExpression.COSIGNER))
@@ -461,7 +464,6 @@ fun main() = runBlocking {
                 val restoredExport = public.exportAccount()
                 check(restoredExport.text == nativeCosigner)
                 check(accountCbor(restoredExport).contentEquals(accountCbor(nativeExport)))
-                check(hdkeyCbor(restoredExport).contentEquals(hdkeyCbor(nativeExport)))
                 check(public.address(AddressChain.RECEIVE, 0u) == inspected.firstAddress)
                 val chg = public.address(AddressChain.CHANGE, 199u)
                 check(public.findAddress("bitcoin:$chg?amount=1")?.let { it.chain == AddressChain.CHANGE && it.index == 199u } == true)

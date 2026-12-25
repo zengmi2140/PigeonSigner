@@ -1,5 +1,6 @@
 package org.oms.signer.qr
 
+import androidx.compose.ui.unit.dp
 import org.oms.signer.i18n.installCardLanguage
 import org.oms.signer.bindings.CodecResult
 import org.oms.signer.bindings.QrFormat
@@ -285,7 +286,14 @@ fun main() {
     installCardLanguage()
     val singleDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WPKH)
     val multisigDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WSH)
-    check(singleDefault == org.oms.signer.ui.AccountExportMode.UR_ACCOUNT)
-    check(multisigDefault == org.oms.signer.ui.AccountExportMode.UR_HDKEY)
+    check(singleDefault == org.oms.signer.ui.AccountExportMode.TEXT)
+    check(multisigDefault == org.oms.signer.ui.AccountExportMode.TEXT)
+    check(org.oms.signer.ui.exportQrSize(320.dp, 520.dp) == 320.dp)
+    check(org.oms.signer.ui.exportQrSize(372.dp, 640.dp) == 372.dp)
+    check(org.oms.signer.ui.exportQrSize(390.dp, 690.dp) == 390.dp)
+    check(org.oms.signer.ui.exportQrSize(600.dp, 900.dp) == 420.dp)
+    check(org.oms.signer.ui.exportQrSize(372.dp, 400.dp) == 260.dp)
+    check(org.oms.signer.ui.exportQrSize(372.dp, 250.dp) == 160.dp)
+    check(org.oms.signer.ui.exportQrSize(100.dp, 500.dp) == 120.dp)
     println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header, compression limits and ur:bytes interop")
 }
