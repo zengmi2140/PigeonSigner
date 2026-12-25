@@ -53,6 +53,14 @@ RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
 
 ## 2. 单签、多签与导出裁判
 
+**最终完整门禁与可重复构建记录（Seeker，Android 16 / API 36）**
+
+基于基线 `5940598`（测试侧修复提交 `551fd8d` 及 `keycardregistry` 主进程迁移提交 `9c6cc1f` 均不改动产品源码）：
+
+- `./ci/check-all.sh`（全部 Rust 检查、Clippy、测试、`cargo deny`、依赖与源码规则、本地化、文档、`regtest-e2e.sh` 与 `ci/check-android.sh`）通过。
+- `ci/check-reproducible.py` 两次独立干净重建与未签名候选 APK 逐字节一致，SHA-256 为 `99a45c155975248e8018a3978cf880fce7bd3786c5f0ca5e45f565de67332bb8`。
+- Seeker Debug 与内部 Release Test 完整真机门禁全部通过（双变体各 24 项套件 + 56 项 `lifecycle` 含物理 `screen-off` + 7 项 `check-card-exports`），另通过 `keycardsetup 0`（Release）与主进程 `keycardregistry 0`（Debug 与 Release，保留设备已有卡片）。原始日志归档于验收机 `build/reports/final-acceptance-bf651c1/`。
+
 **Seeker 实测记录（Android 16 / API 36，内部 Release Test）**
 
 此前已通过 `singlesig 0`（P2PKH）。在代码基线 `3ab429d` 上补验以下 12 项，全部通过。
