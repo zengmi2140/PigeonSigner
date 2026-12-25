@@ -340,6 +340,31 @@ fn seed_import_to_substituted_satochip_is_rejected_before_pin_or_seed() {
         bytes(&signer_vectors["identity"]["authentikey_public_key_compressed"])
             .try_into()
             .unwrap();
+    // A different 0.16 card with a PIN but no seed must also fail before authorization.
+    assert_ne!(v016_key, wrong_expected);
+    let substituted_016 = Arc::new(ScriptCard::new(vec![
+        Step::ok(0xA4, bytes(&vectors["status"]["setup_unseeded"])),
+        Step::ok(
+            0x81,
+            bytes(&signer_vectors["channels"]["first_tap"]["response_hex"]),
+        ),
+    ]));
+    let session = InitializationSession::new_for_profile_with_expected_identity(
+        Box::new(Zeroizing::new([0x42u8; 64])),
+        SecretPin::new(b"123456".to_vec()).unwrap(),
+        InitializationPinKind::Existing,
+        expected(),
+        crate::CardProfile::V0_16,
+        Some(wrong_expected),
+    )
+    .expect("valid expected key");
+    assert_eq!(
+        session.connect(substituted_016.clone()).unwrap_err(),
+        InitializationError::Backend(SatochipError::IdentityMismatch)
+    );
+    assert_eq!(substituted_016.commands().len(), 2);
+    assert!(!substituted_016.is_connected());
+
     let blank_v016 = ScriptCard::new(vec![
         Step::ok(0xA4, bytes(&vectors["status"]["blank"])),
         Step::ok(

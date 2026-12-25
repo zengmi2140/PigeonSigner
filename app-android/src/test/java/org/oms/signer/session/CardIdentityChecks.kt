@@ -1177,11 +1177,50 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             it.model == model && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
         })
 
+        val otherKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        check(!otherKey.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true))
+        // Verify-other-card must remain read-only for both known and unknown identities.
+        for (registered in listOf(false, true)) {
+            val verifyFile = MemoryRegistryFile()
+            val verifyRegistry = CardIdentityRegistry(verifyFile, TestCardIdentityCrypto())
+            verifyRegistry.addSatochipConfirmed(
+                model, decode(if (registered) binding.cardIdentityPublicKeyHex else otherKey), CardIdentityRecordSource.NFC_SETUP, "test card",
+            )
+            val before = checkNotNull(verifyFile.bytes).copyOf()
+            val verifyHost = SessionController(dispatcher, {}, keycardRegistry = verifyRegistry)
+            verifyHost.enterCardActions(model)
+            verifyHost.showKeycardRegistry()
+            verifyHost.beginKeycardVerify()
+            val commands = mutableListOf<Int>()
+            val base = simulator.tap()
+            val tap = object : CardChannel {
+                override fun transmit(apdu: ByteArray): ByteArray {
+                    commands += apdu[1].toInt() and 0xff
+                    return base.transmit(apdu)
+                }
+                override fun isConnected() = base.isConnected()
+                override fun setTimeout(timeoutMs: UInt) = base.setTimeout(timeoutMs)
+                override fun close() = base.close()
+            }
+            verifyHost.authorizeCardFirstUse(tap, verifyHost.state.value.cardSession.attemptToken)
+            idle(verifyHost)
+            val state = verifyHost.state.value
+            val expected = if (registered) SatochipIdentityStatus.REGISTERED
+                else if (model == CardModel.SATOCHIP_V0_12) SatochipIdentityStatus.UNREGISTERED_V0_12
+                else SatochipIdentityStatus.UNREGISTERED_V0_16
+            check(state.cardSession.verifyOnly && state.cardSession.satochipIdentityStatus == expected &&
+                !state.cardSession.canAcceptRisk && !state.cardSession.pinAllowed && state.wallet == null)
+            check(0x81 in commands && 0x82 !in commands && 0x42 !in commands) { "verify-only sent an encrypted command on $model: $commands" }
+            check(before.contentEquals(verifyFile.bytes))
+            verifyHost.acceptUnknownCardRisk()
+            check(!verifyHost.state.value.cardSession.pinAllowed && verifyHost.state.value.wallet == null)
+            check(before.contentEquals(verifyFile.bytes))
+            verifyHost.cancelCardIdentityFlow()
+        }
+
         val psbt = java.io.File("build/generated/binding-fixtures/single-sig-p2wpkh-3-ALL.psbt").readBytes()
 
         // 1. Saved profile wrong-card tap stops at Step 1 handshake with zero encrypted PIN APDU.
-        val otherKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        check(!otherKey.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true))
         registry.addFirstUseConfirmed(model, decode(otherKey))
         var wrongExited = false
         val wrongHost = SessionController(dispatcher, { wrongExited = true }, keycardRegistry = registry,
@@ -1279,6 +1318,48 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         }
         host.endSession()
         withTimeout(10000) { while (!hostExited) delay(1) }
+
+        // A different applet version on resume clears the retained PIN in the UI and Rust.
+        var resumeWrongExited = false
+        val resumeWrongHost = SessionController(dispatcher, { resumeWrongExited = true }, keycardRegistry = registry)
+        resumeWrongHost.selectHomeNetwork(AppNetwork.SIGNET)
+        resumeWrongHost.configureSelectedProfile(profile)
+        resumeWrongHost.openSavedCardProfile(); idle(resumeWrongHost)
+        resumeWrongHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle(resumeWrongHost)
+        val resumeWrongReview = checkNotNull(resumeWrongHost.state.value.transaction.review)
+        resumeWrongHost.confirmAndSign(resumeWrongReview.sessionId, resumeWrongReview.transactionId); idle(resumeWrongHost)
+        val resumeWrongWallet = checkNotNull(resumeWrongHost.wallet)
+        check(resumeWrongHost.submitCardPin("123456".toByteArray()))
+        resumeWrongHost.authorizeCardIdentity(disconnectAfterPinChannel(simulator.tap()),
+            resumeWrongHost.state.value.cardSession.attemptToken)
+        idle(resumeWrongHost)
+        check(resumeWrongHost.state.value.page == HostPage.INTERRUPTED &&
+            resumeWrongHost.state.value.cardSession.sessionPin && resumeWrongWallet.hasCardSessionPin())
+        resumeWrongHost.resumeSigning(resumeWrongReview.sessionId, resumeWrongReview.transactionId); idle(resumeWrongHost)
+        val otherVersionCommands = mutableListOf<Int>()
+        val otherVersion = object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray {
+                val ins = apdu[1].toInt() and 0xff
+                otherVersionCommands += ins
+                // Seeded status responses from the 0.12 signer and 0.16 initialization vectors.
+                return if (model == CardModel.SATOCHIP_V0_16) {
+                    if (ins == 0xa4) decode("9000") else decode("000c000504040400000101019000")
+                } else {
+                    decode("0010000105010000000101010000000000009000")
+                }
+            }
+            override fun isConnected() = true
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+        resumeWrongHost.authorizeCardIdentity(otherVersion, resumeWrongHost.state.value.cardSession.attemptToken)
+        idle(resumeWrongHost)
+        check(!resumeWrongHost.state.value.cardSession.sessionPin && !resumeWrongWallet.hasCardSessionPin()) {
+            "$model wrong-version resume must clear both PIN flags"
+        }
+        check(otherVersionCommands.isNotEmpty() && otherVersionCommands.all { it == 0xa4 || it == 0x3c })
+        resumeWrongHost.endSession()
+        withTimeout(10000) { while (!resumeWrongExited) delay(1) }
 
         // A card authorization refusal after the first signature is terminal, unlike a dropped tap.
         var rejectedExited = false
