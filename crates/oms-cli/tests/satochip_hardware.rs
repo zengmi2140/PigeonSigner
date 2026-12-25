@@ -211,7 +211,7 @@ fn same_file(path: &std::path::Path, legacy: &std::path::Path) -> Result<bool, B
         use std::os::unix::fs::MetadataExt;
         let left = fs::metadata(selected)?;
         let right = fs::metadata(legacy)?;
-        return Ok(left.dev() == right.dev() && left.ino() == right.ino());
+        Ok(left.dev() == right.dev() && left.ino() == right.ino())
     }
     #[cfg(not(unix))]
     Ok(false)
