@@ -18,14 +18,14 @@
 设备证据记录设备、系统、应用版本、实际命令与未覆盖范围。除另行说明外，`am instrument` 入口都在离线、无真实资金的 Debug 测试安装上运行，使用与产品 APK 匹配的测试 APK，并只使用公开夹具。下文命令中的 `$RUNNER` 为：
 
 ```sh
-RUNNER=org.oms.signer.test/org.oms.signer.BindingInstrumentation
+RUNNER=com.pigeonsigner.app.test/org.oms.signer.BindingInstrumentation
 ```
 
 ## 1. 设备准备与完整回归
 
 ### 安装与测试包约定
 
-只安装 Pigeon Signer：包名由 `ci/android-package-id.txt` 配置为 `org.oms.signer`，测试包为 `org.oms.signer.test`。设备脚本读取该配置，安装前校验产品包、测试包及 instrumentation 目标。
+只安装 Pigeon Signer：包名由 `ci/android-package-id.txt` 配置为 `com.pigeonsigner.app`，测试包为 `com.pigeonsigner.app.test`。代码命名空间仍为 `org.oms.signer`。旧应用 `org.oms.signer` 可并存，数据不共享。设备脚本读取该配置，安装前校验产品包、测试包及 instrumentation 目标。
 
 内部设备测试使用 `-Poms.releaseTest=true assembleRelease`：开发机调试密钥签名，版本带 `-release-test` 后缀，加载独立的测试保留规则。普通 `assembleRelease` 生成未签名候选，加载产品保留规则。安装前记录两个 APK 的 SHA-256，核对清单仅差版本后缀，并比对除签名、DEX 和 R8 基准配置文件以外的 ZIP 内容。签名不一致时先确认原因，避免误卸载当前产品。版本切换不迁移秘密或钱包状态。
 

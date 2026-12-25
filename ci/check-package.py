@@ -223,7 +223,8 @@ def check(apk, release_cert_sha256=None):
     require(re.search(r"android:fullBackupContent[^\n]*\(type 0x12\)0x0", attributes), "Full backup must be disabled")
     require(not re.search(r"android:debuggable[^\n]*\(type 0x12\)0xffffffff", attributes), "Release is debuggable")
     require(re.search(r"android:dataExtractionRules\b", attributes), "Data extraction rules must be configured")
-    session_name_pattern = rf'android:name[^\n]*"(?:{re.escape(application_id)})?\.SessionActivity"'
+    # The component class belongs to the Kotlin namespace, not the install ID.
+    session_name_pattern = r'android:name\([^)]*\)="org\.oms\.signer\.SessionActivity"'
     session_activities = [
         block
         for _, block in re.findall(r"(?m)^( *)E: activity[^\n]*\n((?:\1  [^\n]*\n)*)", manifest)

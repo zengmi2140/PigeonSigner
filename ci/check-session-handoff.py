@@ -7,9 +7,11 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from android_device_config import application_ids
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--serial", required=True, help="Authorized Android device serial")
-parser.add_argument("--package", default="org.oms.signer", help="Installed application ID")
+parser.add_argument("--package", default=application_ids()[0], help="Installed application ID")
 parser.add_argument("--kill-session", action="store_true", help="Also check unexpected session death on a debuggable build")
 parser.add_argument("--freeze-seconds", type=int, default=0, help="Wait in a session to exercise a cached home process")
 args = parser.parse_args()

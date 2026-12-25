@@ -73,8 +73,8 @@ class LanguageCheckpointChecks(unittest.TestCase):
     def setUp(self):
         self.device = FakeDevice()
         self.adb = ["adb", "-s", "fixture"]
-        self.component = "org.oms.signer.test/org.oms.signer.BindingInstrumentation"
-        self.application = "org.oms.signer"
+        self.component = config.instrumentation_component()
+        self.application, _ = config.application_ids()
         self.runner = patch.object(config.subprocess, "run", side_effect=self.device.run)
         self.runner.start()
         self.addCleanup(self.runner.stop)

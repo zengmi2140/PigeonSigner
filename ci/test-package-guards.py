@@ -182,6 +182,7 @@ def main():
                 raise AssertionError("Violation accepted: " + label)
 
         for label, package_name, permission, backup, nfc_required, expected in [
+            ("legacy-package", "org.oms.signer", "", "false", "false", "Unexpected release application ID"),
             ("retired-package", "org.oms.signer.redesign", "", "false", "false", "Unexpected release application ID"),
             ("missing-overlay-protection", application_id, None, "false", "false", "Unexpected release permissions"),
             ("draw-overlays", application_id, '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>', "false", "false", "Unexpected release permissions"),
@@ -237,7 +238,7 @@ def main():
             '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
             '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
             '<application android:allowBackup="false" android:fullBackupContent="false">'
-            '<activity android:name=".SessionActivity" android:exported="false"/>'
+            '<activity android:name="org.oms.signer.SessionActivity" android:exported="false"/>'
             '</application></manifest>'
         )
         missing_rules_apk = work / "missing-rules-manifest.apk"
@@ -262,16 +263,25 @@ def main():
             '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
             '<uses-feature android:name="android.hardware.nfc" android:required="false"/>'
             '<application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules">'
-            '<activity android:name=".SessionActivity" android:exported="true"/>'
+            '<activity android:name="org.oms.signer.SessionActivity" android:exported="true"/>'
             '</application></manifest>'
         )
-        exported_session_apk = work / "exported-session-manifest.apk"
-        subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
-                        "-R", str(rules_flat), "--manifest", str(exported_session_manifest), "-o", str(exported_session_apk),
-                        "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
-        with zipfile.ZipFile(exported_session_apk) as bundle:
-            reject("exported-session-activity", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
-                   "SessionActivity must not be exported")
+        session_template = exported_session_manifest.read_text()
+        for label, activity, exported in [
+            ("exported-session-activity", "org.oms.signer.SessionActivity", "true"),
+            ("wrong-session-class", application_id + ".SessionActivity", "false"),
+        ]:
+            exported_session_manifest.write_text(
+                session_template.replace("org.oms.signer.SessionActivity", activity)
+                .replace('android:exported="true"', f'android:exported="{exported}"')
+            )
+            candidate = work / (label + "-manifest.apk")
+            subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
+                            "-R", str(rules_flat), "--manifest", str(exported_session_manifest), "-o", str(candidate),
+                            "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+            with zipfile.ZipFile(candidate) as bundle:
+                reject(label, {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
+                       "SessionActivity must not be exported")
         reject("fixture", {"assets/reviews.bin": b"public test fixture"}, "Unapproved asset/fixture")
         reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
         library = "lib/arm64-v8a/liboms_ffi.so"

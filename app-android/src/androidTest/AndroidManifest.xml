@@ -3,6 +3,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <instrumentation
         android:name="org.oms.signer.BindingInstrumentation"
-        android:targetPackage="org.oms.signer"
         android:targetProcesses="*" />
 </manifest>
