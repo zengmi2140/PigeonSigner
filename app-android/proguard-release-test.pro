@@ -107,8 +107,9 @@
 # Lifecycle acceptance observes the production camera and dispatches normal owner actions.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public boolean getScanCameraRunning();
-    public java.lang.String getScanError();
+    public org.oms.signer.session.ScanFailure getScanError();
 }
+-keep,allowobfuscation class org.oms.signer.session.ScanFailure** { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void leaveScanner();
     public void background();
@@ -325,4 +326,9 @@
 }
 -keep,allowobfuscation,allowaccessmodification class kotlin.text.StringsKt__StringsKt {
     public static java.lang.String removePrefix(java.lang.String, java.lang.CharSequence);
+}
+
+# Review UI instrumentation checks localized warning text produced by ReviewScreenKt.
+-keep class org.oms.signer.ui.transaction.ReviewScreenKt {
+    public static java.lang.String reviewWarningText*(...);
 }

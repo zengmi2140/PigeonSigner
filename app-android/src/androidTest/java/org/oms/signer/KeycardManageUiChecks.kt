@@ -63,7 +63,11 @@ private fun tapManage(test: Instrumentation, ui: UiActions, host: SessionControl
     ui.await { host.state.value.keycardManage?.waitingForTap == true }
     ui.await { managePlatform.discover != null }
     test.runOnMainSync { checkNotNull(managePlatform.discover).invoke(ResetTestTag(channel)) }
-    ui.await { !host.state.value.busy && host.state.value.keycardManage?.waitingForTap == false }
+    ui.await {
+        val current = host.state.value.keycardManage
+        !host.state.value.busy && current?.waitingForTap == false &&
+            current.stage != org.oms.signer.session.KeycardManageStage.IDENTIFY
+    }
 }
 
 private fun tapResetIdentify(test: Instrumentation, ui: UiActions, host: SessionController, channel: CardChannel) {

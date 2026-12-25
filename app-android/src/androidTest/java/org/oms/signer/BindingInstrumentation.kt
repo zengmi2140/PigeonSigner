@@ -479,6 +479,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK,result);return
             }
             if (cardSuite) {
+                org.oms.signer.i18n.CardText.bind(org.oms.signer.i18n.AppLanguages.wrap(targetContext).resources)
                 checkCardDeviceFfi()
                 result.putString("result", "PASS: card FFI error mapping, PIN, first-use rejection and channel close")
                 finish(Activity.RESULT_OK,result);return

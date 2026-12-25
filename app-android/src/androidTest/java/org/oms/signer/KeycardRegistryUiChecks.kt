@@ -11,8 +11,7 @@ private const val REGISTRY_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
 private fun decodeRegistryKey(hex: String = REGISTRY_KEY_HEX): ByteArray =
-    ByteArray(hex.length / 2) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
-        .also(::validateCardIdentityKey)
+    decodeTestHex(hex).also(::validateCardIdentityKey)
 
 /** Test APK only: synthetic public record and verify-other-card route, no physical card. */
 fun checkKeycardRegistryUi(test: Instrumentation): String {
