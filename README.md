@@ -9,7 +9,7 @@
 Review transactions on the phone’s screen, tap your card to sign, and exchange transactions with your watch-only wallet using QR codes.
 
 > [!WARNING]
-> **Internal testing only. Do not use real funds.** Testing is limited to the project owner and designated testers using unfunded wallets. End-to-end testing with phone cameras and physical cards is still pending. The project has not had an independent security audit, and most of its code was written by AI. No public APK is available.
+> **Internal testing only. Do not use real funds.** Testing is limited to the project owner and designated testers using unfunded wallets. Core camera-to-card signing flows have passed internal testing on Seeker (Android 16) with Sparrow, but results only cover tested combinations. The project has not had an independent security audit, and most of its code was written by AI. No public APK is available.
 
 ## Why Pigeon Signer?
 
@@ -58,9 +58,9 @@ The signing workflow requires a dedicated Android phone with NFC and a camera. P
 
 | Card and target version | Evidence to date |
 | --- | --- |
-| Satochip 0.12 | Simulator tests and a physical 24-word setup and write on Seeker |
-| Satochip 0.16 | Simulator tests. Physical validation pending |
-| Keycard 4.0 | Selected phone workflows and desktop ECDSA tests with a physical development card. Full multisig QR testing pending |
+| Satochip 0.12 | Simulator tests, desktop PC/SC BIP84 cross-checks, and Seeker physical tests covering 24-word setup/write, P2WPKH single-sig, and multi-input tap-resume |
+| Satochip 0.16 | Simulator tests, desktop PC/SC BIP84/BIP86 cross-checks, and Seeker physical P2TR multi-input tap-resume (blank-card PIN setup and factory reset untested) |
+| Keycard 4.0 | Desktop PC/SC and Seeker physical tests covering setup, P2TR tap-resume, native P2WSH 2-of-2 optical multisig, multisig error checks, large BBQr/UR round-trips, and offline Bitcoin Core 31.1 verification (self-signed card; official production cards untested) |
 
 Check [test coverage and limitations](docs/06-当前状态与待办.md) for the specific operations tested. Results for one applet or device do not establish compatibility with other versions.
 
@@ -91,9 +91,9 @@ See the [testing guide](docs/development/测试与验收.md) for additional chec
 
 ## Roadmap
 
-- Complete camera-to-card signing tests, including multisig, and check QR exchange with Sparrow, BlueWallet, and Nunchuk.
-- Test more Android devices and card versions, including recovery after an interrupted NFC session.
-- Invite external security review after the source is public.
+- Expand QR exchange testing to BlueWallet and Nunchuk.
+- Test additional Android devices, older Android versions, and official production cards.
+- Complete formal release signing, enable public vulnerability reporting, and invite external security review after the source is public.
 
 Follow [project status](docs/06-当前状态与待办.md) for results and outstanding work.
 
