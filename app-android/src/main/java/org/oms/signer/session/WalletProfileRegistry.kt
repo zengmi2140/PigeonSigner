@@ -130,10 +130,6 @@ internal class WalletProfileRegistry(
         } else {
             val (profiles, bytes) = loaded
             val protectedOnDisk = crypto.isProtected(bytes)
-            // Transparently migrate legacy OMSW\x01 to OMSW\x02\x01 wrapped session key format.
-            if (WalletProfileEnvelope.isLegacyV1(bytes)) {
-                save(profiles, protected = true, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
-            }
             activateProtection(protectedOnDisk)
             setPreferenceProtected(protectedOnDisk)
             WalletProfileOpenResult(profiles, passwordProtectionEnabled = protectedOnDisk)

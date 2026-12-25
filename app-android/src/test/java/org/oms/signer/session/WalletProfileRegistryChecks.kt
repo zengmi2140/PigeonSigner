@@ -76,8 +76,6 @@ private class ProfileCrypto : WalletProfileCrypto {
     var keyChecks = 0
     var openAes: SecretKey? = null
     var openMac: SecretKey? = null
-    var legacyAes: SecretKey? = null
-    var legacyMac: SecretKey? = null
     var kek: SecretKey? = null
     var dek: ByteArray? = null
     var mak: ByteArray? = null
@@ -85,7 +83,7 @@ private class ProfileCrypto : WalletProfileCrypto {
     override fun isProtected(bytes: ByteArray): Boolean = WalletProfileEnvelope.isProtected(bytes)
     override fun hasKeys(): Boolean {
         keyChecks++
-        return openAes != null || openMac != null || kek != null || legacyAes != null
+        return openAes != null || openMac != null || kek != null
     }
     override fun open(bytes: ByteArray): ByteArray {
         openCalls++
@@ -99,8 +97,6 @@ private class ProfileCrypto : WalletProfileCrypto {
                 wrappedBlock = opened.wrappedBlock
                 opened.plaintext
             }
-            WalletProfileEnvelope.isLegacyV1(bytes) ->
-                WalletProfileEnvelope.openLegacyV1(bytes, checkNotNull(legacyAes), checkNotNull(legacyMac))
             else -> error("Unknown wallet profile header")
         }
     }
@@ -131,11 +127,6 @@ private class ProfileCrypto : WalletProfileCrypto {
             }
             WalletProfileEnvelope.sealV2Open(plaintext, checkNotNull(openAes), checkNotNull(openMac))
         }
-    }
-    fun sealLegacyV1(plaintext: ByteArray): ByteArray {
-        legacyAes = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        legacyMac = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey()
-        return WalletProfileEnvelope.sealLegacyV1(plaintext, checkNotNull(legacyAes), checkNotNull(legacyMac))
     }
     override fun lock() {
         dek?.fill(0)
@@ -632,18 +623,10 @@ fun main() {
         !cold.state.value.passwordProtectionEnabled && !preferenceProtected)
     check(registry.openIfUnprotected()?.profiles?.isEmpty() == true)
 
-    // Legacy OMSW\x01 transparent migration to OMSW\x02\x01 on unlock.
     auth.result = DeviceAuthResult.AUTHENTICATED
     file.failWrite = false
     registry.add(first)
-    val payloadBytes = WalletProfileEnvelope.openV2Open(checkNotNull(file.bytes), checkNotNull(crypto.openAes), checkNotNull(crypto.openMac))
-    file.bytes = crypto.sealLegacyV1(payloadBytes)
-    preferenceProtected = true
-    check(WalletProfileEnvelope.isLegacyV1(checkNotNull(file.bytes)) && WalletProfileEnvelope.isProtected(checkNotNull(file.bytes)))
-    check(registry.openIfUnprotected() == null)
-    val migrated = registry.unlock()
-    check(migrated.profiles == listOf(first) && migrated.passwordProtectionEnabled)
-    check(WalletProfileEnvelope.isV2Protected(checkNotNull(file.bytes)))
+    registry.setPasswordProtection(true)
 
     crypto.kek = null
     expectFailure<Exception> { registry.unlock() }
@@ -675,6 +658,20 @@ fun main() {
     val kek = SecretKeySpec(ByteArray(32) { 9 }, "AES")
     val otherAes = SecretKeySpec(ByteArray(32) { 3 }, "AES")
     val payload = byteArrayOf(4, 5, 6)
+    // Captured from WalletProfileEnvelope at 194dc4f using the public test keys and payload above.
+    fun hex(value: String) = value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val fixedOpen = hex(
+        "4f4d535702005cb4222575e922622604afe5abf2a2bb7f74f9e6a6a358e8969dd25b93348d5217fc28056218693676d8" +
+            "7c3e86f356867b062265afa1b8493d5654acd2a0d4",
+    )
+    val fixedProtected = hex(
+        "4f4d535702019a5eb05d643e75e711e67733f836ab81565f57f4cbbe3e979bc1fae9bf4b541f09246e5ca0d6d8c7b06a" +
+            "d64822f3bc14772e99ad190c8fc2225a46fc86461bc850d37ca29cf3b1857af01c880212c56293ed2e4c1302caad5f5c" +
+            "933e524bfc81b7ac4f3d6a926805fb62fa7f3bd04a64549345665c5611275c110f92871fef9a3cba8c266509ef3d8e24" +
+            "abb6ea942c1d80129b816eb2e0a67e0a77",
+    )
+    check(WalletProfileEnvelope.openV2Open(fixedOpen, aes, hmac).contentEquals(payload))
+    check(WalletProfileEnvelope.openV2Protected(fixedProtected, kek).plaintext.contentEquals(payload))
     val firstOpen = WalletProfileEnvelope.sealV2Open(payload, aes, hmac)
     val secondOpen = WalletProfileEnvelope.sealV2Open(payload, aes, hmac)
     check(WalletProfileEnvelope.isV2Open(firstOpen) && !WalletProfileEnvelope.isProtected(firstOpen))

@@ -137,8 +137,7 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
         val store = keyStore()
         if (cardRecords) return store.containsAlias(authAlias)
         return store.containsAlias(OPEN_AES_ALIAS) || store.containsAlias(OPEN_MAC_ALIAS) ||
-            store.containsAlias(AUTH_KEK_ALIAS) || store.containsAlias(LEGACY_AES_ALIAS) ||
-            store.containsAlias(LEGACY_MAC_ALIAS)
+            store.containsAlias(AUTH_KEK_ALIAS)
     }
 
     override fun lock() {
@@ -182,17 +181,7 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
                 opened.plaintext
             }
         }
-        else -> {
-            check(!cardRecords && WalletProfileEnvelope.isLegacyV1(bytes))
-            val store = keyStore()
-            val plaintext = WalletProfileEnvelope.openLegacyV1(
-                bytes,
-                existingKey(store, LEGACY_AES_ALIAS, requireAuth = true),
-                existingKey(store, LEGACY_MAC_ALIAS, requireAuth = true),
-            )
-            // Keep the migration unlocked only after legacy auth-required read succeeds; callers re-seal on write.
-            plaintext
-        }
+        else -> error("Unknown wallet profile header")
     }
 
     override fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray =
@@ -262,7 +251,7 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
     }
 
     private fun deleteAllAliases(store: KeyStore) {
-        for (alias in if (cardRecords) listOf(authAlias) else listOf(OPEN_AES_ALIAS, OPEN_MAC_ALIAS, authAlias, LEGACY_AES_ALIAS, LEGACY_MAC_ALIAS)) {
+        for (alias in if (cardRecords) listOf(authAlias) else listOf(OPEN_AES_ALIAS, OPEN_MAC_ALIAS, authAlias)) {
             if (store.containsAlias(alias)) store.deleteEntry(alias)
         }
     }
@@ -274,8 +263,6 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
             store.deleteEntry(OPEN_AES_ALIAS)
             store.deleteEntry(OPEN_MAC_ALIAS)
         } else store.deleteEntry(authAlias)
-        store.deleteEntry(LEGACY_AES_ALIAS)
-        store.deleteEntry(LEGACY_MAC_ALIAS)
     }
 
     fun retireCardKey() {
@@ -328,8 +315,6 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
         const val OPEN_AES_ALIAS = "oms_wallet_profiles_open_aes_v2"
         const val OPEN_MAC_ALIAS = "oms_wallet_profiles_open_hmac_v2"
         const val AUTH_KEK_ALIAS = "oms_wallet_profiles_auth_kek_v2"
-        const val LEGACY_AES_ALIAS = "oms_wallet_profiles_aes_v1"
-        const val LEGACY_MAC_ALIAS = "oms_wallet_profiles_hmac_v1"
         const val AUTH_SECONDS = 30
     }
 }
@@ -341,7 +326,6 @@ internal object WalletProfileEnvelope {
     private const val GCM_TAG_BYTES = GCM_TAG_BITS / 8
     private const val KEY_MATERIAL_BYTES = 64 // 32B AES-256 DEK || 32B HMAC-SHA256 MAK
     private const val WRAPPED_BLOCK_SIZE = IV_SIZE + KEY_MATERIAL_BYTES + GCM_TAG_BYTES
-    private val headerV1 = byteArrayOf(0x4F, 0x4D, 0x53, 0x57, 1) // "OMSW\x01"
     private val headerV2Open = byteArrayOf(0x4F, 0x4D, 0x53, 0x57, 2, 0) // "OMSW\x02\x00"
     private val headerV2Protected = byteArrayOf(0x4F, 0x4D, 0x53, 0x57, 2, 1) // "OMSW\x02\x01"
 
@@ -354,20 +338,11 @@ internal object WalletProfileEnvelope {
     fun isV2Protected(bytes: ByteArray): Boolean =
         bytes.size >= headerV2Protected.size && bytes.copyOfRange(0, headerV2Protected.size).contentEquals(headerV2Protected)
 
-    fun isLegacyV1(bytes: ByteArray): Boolean =
-        bytes.size >= headerV1.size && bytes.copyOfRange(0, headerV1.size).contentEquals(headerV1)
-
     fun isProtected(bytes: ByteArray): Boolean = when {
         isV2Open(bytes) -> false
-        isV2Protected(bytes) || isLegacyV1(bytes) -> true
+        isV2Protected(bytes) -> true
         else -> error("Unknown wallet profile header")
     }
-
-    fun openLegacyV1(bytes: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray =
-        openAuthenticated(bytes, headerV1, aesKey, macKey)
-
-    fun sealLegacyV1(plaintext: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray =
-        sealAuthenticated(plaintext, headerV1, aesKey, macKey)
 
     fun openV2Open(bytes: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray =
         openAuthenticated(bytes, headerV2Open, aesKey, macKey)

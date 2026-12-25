@@ -55,7 +55,6 @@ private class IsolatedCrypto(private val aes: SecretKey, private val mac: Secret
     }
 
     override fun open(bytes: ByteArray): ByteArray = when {
-        codec.isLegacyV1(bytes) -> codec.openLegacyV1(bytes, aes, mac)
         codec.isV2Open(bytes) -> codec.openV2Open(bytes, aes, mac)
         else -> {
             val result = codec.openV2Protected(bytes, aes)
@@ -123,12 +122,7 @@ internal fun checkIsolatedProfileStorage(test: Instrumentation): String = runBlo
         val expected = listOf(second, first)
         check(registry().openIfUnprotected()?.profiles == expected)
         val open = checkNotNull(file.read())
-        val payload = codec.openV2Open(open, aes, mac)
-        val legacy = codec.sealLegacyV1(payload, aes, mac)
-        replace(legacy)
-        val migrating = registry()
-        check(migrating.openIfUnprotected() == null && checkNotNull(file.read()).contentEquals(legacy))
-        check(migrating.unlock().profiles == expected)
+        check(initial.setPasswordProtection(true).profiles == expected)
         val protected = checkNotNull(file.read())
         check(codec.isV2Protected(protected) && registry().unlock().profiles == expected)
         fun flip(bytes: ByteArray, index: Int) = bytes.copyOf().also { it[index] = (it[index].toInt() xor 1).toByte() }
@@ -146,7 +140,7 @@ internal fun checkIsolatedProfileStorage(test: Instrumentation): String = runBlo
         check(registry().openIfUnprotected()?.profiles?.isEmpty() == true)
         registry().add(first)
         check(registry().openIfUnprotected()?.profiles == listOf(first))
-        "PASS: isolated $levels; reorder, V1 migration, MAC/body/header rejection, mode downgrade rejection, rebuild; simulated auth"
+        "PASS: isolated $levels; reorder, protection toggle, MAC/body/header rejection, mode downgrade rejection, rebuild; simulated auth"
     } finally {
         try {
             store.deleteEntry(aesAlias)
