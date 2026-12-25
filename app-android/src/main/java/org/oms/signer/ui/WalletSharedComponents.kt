@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,8 +52,6 @@ import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
-import androidx.compose.ui.platform.testTag
-import org.oms.signer.qr.isMultisig
 import org.oms.signer.session.crossNetworkScanMessage
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileKind
@@ -739,32 +736,24 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
 }
 
 @Composable internal fun AccountExportContent(data: AccountExportView, visible: Boolean) {
-    val isMultisig = data.accountType.isMultisig
     var mode by remember(data) {
         mutableStateOf(defaultAccountExportMode(data.accountType))
     }
-    var density by remember(data) { mutableIntStateOf(30) }
-    var interval by remember(data) { mutableStateOf(200L) }
-    var paused by remember(data) { mutableStateOf(false) }
     var failed by remember(data) { mutableStateOf(false) }
-    var showFallbackControls by remember(data) { mutableStateOf(false) }
-    var frameCurrent by remember(data, mode, density) { mutableIntStateOf(1) }
-    var frameTotal by remember(data, mode, density) { mutableIntStateOf(1) }
     val cbor = remember(data, mode) { mode.cbor(data) }
     val urType = mode.urType
-    val formatLabel = when (mode) {
-        AccountExportMode.UR_ACCOUNT -> stringResource(R.string.account_export_mode_account)
-        AccountExportMode.TEXT -> stringResource(R.string.account_export_mode_text)
-    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Sub(
-            when (mode) {
-                AccountExportMode.TEXT -> stringResource(R.string.account_export_hint_text)
-                AccountExportMode.UR_ACCOUNT -> if (isMultisig) stringResource(R.string.account_export_hint_account_multisig)
-                    else stringResource(R.string.account_export_hint_account_single)
-            },
-            center = true,
-        )
+        Sub(stringResource(R.string.account_export_hint), center = true)
+        Segmented(
+            options = listOf(
+                stringResource(R.string.account_export_mode_text),
+                stringResource(R.string.account_export_mode_account),
+            ),
+            selected = if (mode == AccountExportMode.TEXT) 0 else 1,
+        ) { index ->
+            mode = if (index == 0) AccountExportMode.TEXT else AccountExportMode.UR_ACCOUNT
+            failed = false
+        }
         if (failed) {
             Sub(stringResource(R.string.account_export_failed), center = true)
         } else if (visible) {
@@ -776,30 +765,15 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                         type = urType,
                         cbor = cbor,
                         text = if (mode == AccountExportMode.TEXT) data.text else null,
-                        density = density,
-                        paused = paused,
-                        interval = interval,
+                        density = 30,
+                        paused = false,
+                        interval = 250L,
                         onFrame = {},
                         onFailure = { failed = true },
                         height = qrSide,
-                        onFrameProgress = { current, total ->
-                            frameCurrent = current
-                            frameTotal = total
-                        },
                     )
                 }
             }
-            Tiny(
-                if (mode != AccountExportMode.TEXT && frameTotal > 1) {
-                    stringResource(
-                        R.string.account_export_frame_progress,
-                        formatLabel, frameCurrent.coerceIn(1, frameTotal), frameTotal,
-                    )
-                } else {
-                    formatLabel
-                },
-                center = true,
-            )
         }
         SubtleCard(spacing = 8.dp) {
             Row(
@@ -815,52 +789,6 @@ internal fun AccountExportMode.cbor(data: AccountExportView): ByteArray? = when 
                 )
             }
             StackedMonoValue(stringResource(R.string.account_extended_public_key_label), data.xpub)
-        }
-        SubtleCard {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("account_export_options")
-                    .clickable(role = Role.Button) { showFallbackControls = !showFallbackControls }
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.account_export_formats_toggle), Modifier.weight(1f),
-                    style = AppText.BodyStrong,
-                    color = DeepInk,
-                )
-                DisclosureChevron(showFallbackControls)
-            }
-            if (showFallbackControls) {
-                Text(stringResource(R.string.account_export_format_label), style = AppText.Caption, color = TextTertiary)
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Chip(stringResource(R.string.account_export_text_qr), selected = mode == AccountExportMode.TEXT) {
-                        mode = AccountExportMode.TEXT
-                        paused = false
-                        failed = false
-                    }
-                    Chip("Crypto-Account", selected = mode == AccountExportMode.UR_ACCOUNT) {
-                        mode = AccountExportMode.UR_ACCOUNT
-                        paused = false
-                        failed = false
-                    }
-                }
-                if (mode != AccountExportMode.TEXT) {
-                    Text(stringResource(R.string.account_export_density_speed), style = AppText.Caption, color = TextTertiary)
-                    QrControls(
-                        density, paused, interval,
-                        onDensity = { density = it; failed = false },
-                        onPause = { paused = !paused },
-                        onInterval = { interval = if (interval == 200L) 500L else 200L },
-                    )
-                }
-            }
         }
     }
 }

@@ -113,10 +113,10 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
         ui.seek(activity.getString(R.string.account_wallet_verify_address))
         ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
         ui.clickTag("wallet_detail_export_account", activity.getString(R.string.common_export_account))
+        ui.seek(activity.getString(R.string.account_export_hint))
         ui.seek(activity.getString(R.string.account_export_qr_description))
-        ui.clickTag("account_export_options", activity.getString(R.string.account_export_formats_toggle))
-        ui.click("Crypto-Account")
-        ui.seek(activity.getString(R.string.account_export_density_speed))
+        ui.click(activity.getString(R.string.account_export_mode_account))
+        ui.click(activity.getString(R.string.account_export_mode_text))
         ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
         ui.clickTag("wallet_detail_manage", activity.getString(R.string.wallet_manage))
         ui.seek(activity.getString(R.string.account_wallet_management_rename))
@@ -241,11 +241,10 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
 
     ui.click(R.string.common_export_account)
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_text)) }
-    ui.seek(R.string.account_export_formats_toggle)
-    tapWithoutPressOverlay(test, ui, ui.string(R.string.account_export_formats_toggle))
-    tapWithoutPressOverlay(test, ui, "Crypto-Account")
+    ui.seek(R.string.account_export_hint)
+    tapWithoutPressOverlay(test, ui, ui.string(R.string.account_export_mode_account))
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_account)) }
-    ui.click(R.string.account_export_text_qr)
+    ui.click(R.string.account_export_mode_text)
     ui.seek(R.string.account_export_mode_text)
     UiSnapshots.capture(test, "186-single-account-export")
     ui.click(R.string.common_done)
@@ -298,6 +297,7 @@ internal fun checkWalletDetailUi(test: Instrumentation, actionsOnly: Boolean = f
     ui.click(R.string.common_back)
     ui.click(R.string.wallet_export_multisig_key)
     ui.await { hasTextContaining(test.uiAutomation.rootInActiveWindow, ui.string(R.string.account_export_mode_text)) }
+    ui.seek(R.string.account_export_hint)
     ui.seek(R.string.account_export_reuse_key)
     ui.click(R.string.account_export_reuse_key)
     ui.seek(R.string.wallet_detail_scan_multisig_title)

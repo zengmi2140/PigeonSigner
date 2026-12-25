@@ -440,20 +440,6 @@ private fun spacedFingerprint(value: String): String =
     }
 }
 
-/** Density, pause and speed presets shared by every animated QR page. */
-@Composable internal fun QrControls(density: Int, paused: Boolean, interval: Long,
-    onDensity: (Int) -> Unit, onPause: () -> Unit, onInterval: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((value, label) in listOf(10 to stringResource(R.string.account_export_density_low), 30 to stringResource(R.string.account_export_density_medium), 120 to stringResource(R.string.account_export_density_high))) {
-            Chip(label, Modifier.weight(1f), selected = density == value) { onDensity(value) }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip(if (paused) stringResource(R.string.account_export_resume) else stringResource(R.string.account_export_pause), Modifier.weight(1f), onClick = onPause)
-        Chip(if (interval == 200L) stringResource(R.string.account_export_speed_fast) else stringResource(R.string.account_export_speed_slow), Modifier.weight(1f), onClick = onInterval)
-    }
-}
-
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
     AccountExportPage(

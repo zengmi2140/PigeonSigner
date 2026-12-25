@@ -109,23 +109,10 @@
     <string name="account_wallet_name_placeholder">Enter wallet name</string>
     <string name="account_wallet_description_remove_local">Remove this wallet record from this device only. The hardware card’s keys are unchanged.</string>
     <string name="account_export_reuse_key">Create another multisig wallet with this public key</string>
-    <string name="account_export_mode_account">UR Crypto-Account animated QR</string>
-    <string name="account_export_mode_text">Static text QR</string>
-    <string name="account_export_hint_text">A single static text QR works well with cameras that need more time to focus.</string>
-    <string name="account_export_hint_account_multisig">Full account format, as a fallback for some watch-only wallets.</string>
-    <string name="account_export_hint_account_single">Scan this QR code with a watch-only wallet to import the account.</string>
+    <string name="account_export_mode_account">UR animated</string>
+    <string name="account_export_mode_text">Static text</string>
+    <string name="account_export_hint">Scan this QR code with a watch-only wallet to import the account.</string>
     <string name="account_export_failed">Could not create QR code. Return to the wallet and try again.</string>
-    <string name="account_export_formats_toggle">Change export format and speed</string>
-    <string name="account_export_format_label">Export format</string>
-    <string name="account_export_text_qr">Single text QR</string>
-    <string name="account_export_density_speed">Animated QR density and speed</string>
-    <string name="account_export_pause">Pause</string>
-    <string name="account_export_resume">Resume</string>
-    <string name="account_export_speed_fast">Fast · 200 ms</string>
-    <string name="account_export_speed_slow">Slow · 500 ms</string>
-    <string name="account_export_density_low">Low</string>
-    <string name="account_export_density_medium">Medium</string>
-    <string name="account_export_density_high">High</string>
 
     <string name="account_wallet_label">Wallet</string>
     <string name="account_wallet_card_record_error">Could not read the card record. Go back and try again.</string>
@@ -147,7 +134,6 @@
     <string name="account_choice_nested_multisig">Nested multisig P2SH-P2WSH</string>
     <string name="account_choice_native_multisig">Native SegWit P2WSH</string>
     <string name="account_export_qr_description">Account QR code</string>
-    <string name="account_export_frame_progress">%1$s · Frame %2$d / %3$d</string>
     <string name="account_wallet_range">%1$d – %2$d</string>
     <string name="account_policy_threshold">%1$s-of-%2$d</string>
     <string name="account_signer_identity">%1$s · %2$s</string>

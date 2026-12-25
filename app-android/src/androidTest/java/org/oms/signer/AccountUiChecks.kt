@@ -43,16 +43,13 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,R.string.account_export_formats_toggle)!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,R.string.account_export_hint)!=null &&
+            layout.find(test.uiAutomation.rootInActiveWindow,R.string.account_export_mode_text)!=null
     }
     layout.onScreen(R.string.account_export_qr_description)
     layout.onScreen(R.string.account_export_mode_text)
-    layout.clickTag("account_export_options", R.string.account_export_formats_toggle)
-    click("Crypto-Account")
-    layout.seek(R.string.account_export_density_speed)
-    layout.seek(R.string.account_export_pause)
-    layout.onScreen(R.string.account_export_density_low);layout.onScreen(R.string.account_export_density_high)
-    layout.onScreen(R.string.account_export_pause);layout.seek(R.string.account_export_speed_fast)
+    layout.onScreen(R.string.account_export_mode_account)
+    click(activity.getString(R.string.account_export_mode_account))
     layout.centeredTitle(R.string.common_export_account)
     UiSnapshots.capture(test,"21-account-export")
     check(activity.session.state.value.accountExport?.text==expected.text)
@@ -63,24 +60,16 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         val live=org.oms.signer.qr.UrEncoder("crypto-account",payload,density)
         try {repeat(live.partCount*2+5) {QrImage.matrix(live.nextPart())}} finally {live.close()}
     }
-    test.sendStatus(1,Bundle().apply {putString("account_stage","pause/resume")})
-    click(activity.getString(R.string.account_export_pause))
-    SystemClock.sleep(250)
-    val paused=checkNotNull(caption());check(!java.util.regex.Pattern.matches("qr-frame-0",paused))
-    SystemClock.sleep(600);check(caption()==paused) {"paused account QR advanced"}
-    click(activity.getString(R.string.account_export_resume))
-    SystemClock.sleep(800)
-    click(activity.getString(R.string.account_export_pause))
-    SystemClock.sleep(250)
-    val resumed=checkNotNull(caption())
     fun frameNumber(value:String):Int {
         val match=java.util.regex.Pattern.compile("qr-frame-([0-9]+)").matcher(value)
         check(match.matches());return Integer.parseInt(checkNotNull(match.group(1)))
     }
-    check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
-    click(activity.getString(R.string.account_export_resume))
-    click(activity.getString(R.string.account_export_density_low));click(activity.getString(R.string.account_export_density_high));click(activity.getString(R.string.account_export_density_medium));click(activity.getString(R.string.account_export_speed_fast));click(activity.getString(R.string.account_export_speed_slow))
-    click(activity.getString(R.string.account_export_text_qr))
+    test.sendStatus(1,Bundle().apply {putString("account_stage","animated playback")})
+    val initialFrame=frameNumber(checkNotNull(caption()))
+    SystemClock.sleep(700)
+    val laterFrame=frameNumber(checkNotNull(caption()))
+    check(laterFrame>initialFrame) {"animated account QR did not advance: $initialFrame -> $laterFrame"}
+    click(activity.getString(R.string.account_export_mode_text))
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
@@ -167,5 +156,5 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     } finally {expired.close();expired.close()}
     click(activity.getString(R.string.common_back))
     await { state().page == HostPage.WALLET }
-    test.sendStatus(1,Bundle().apply {putString("account_checks","PASS: external account goldens; UR/text switch and pause; paged address list, QR sheet, bounded scan lookup found/not-found; account/network invalidation; optical untested")})
+    test.sendStatus(1,Bundle().apply {putString("account_checks","PASS: external account goldens; UR/text switch; paged address list, QR sheet, bounded scan lookup found/not-found; account/network invalidation; optical untested")})
 }
