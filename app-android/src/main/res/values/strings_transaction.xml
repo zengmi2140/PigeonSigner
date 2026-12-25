@@ -23,7 +23,7 @@
     <string name="tx_already_finalized">%1$s has already been finalized.</string>
     <string name="tx_nonzero_op_return">%1$s sends bitcoin to OP_RETURN.</string>
     <string name="tx_undisplayable_output">%1$s has a script that cannot be displayed as an address.</string>
-    <string name="tx_policy_required">Confirm the multisig wallet setup first.</string>
+    <string name="tx_policy_required">Confirm the multisig configuration first.</string>
     <string name="tx_no_signable_inputs">This device has no more signatures to add.</string>
     <string name="tx_invalid_partial_signature">%1$s contains a partial signature that is invalid or does not match this wallet policy.</string>
     <string name="tx_not_owned">This transaction does not belong to the selected wallet.</string>
@@ -31,7 +31,7 @@
     <string name="tx_output">Output %1$s</string>
     <string name="tx_unlocated">An input or output</string>
     <string name="tx_rejected">Transaction rejected. Check the PSBT in your watch-only wallet.</string>
-    <string name="tx_wrong_policy">This QR code does not contain a multisig setup. Scan the wallet setup again.</string>
+    <string name="tx_wrong_policy">This QR code does not contain a multisig configuration. Scan the multisig configuration again.</string>
     <string name="tx_signet">This QR code is for Signet. You’re on Bitcoin mainnet. To switch networks, go back to the home screen and open Settings.</string>
     <string name="tx_mainnet">This QR code is for Bitcoin mainnet. You’re on Signet. To switch networks, go back to the home screen and open Settings.</string>
     <string name="tx_session_ended">The signing session has ended.</string>

@@ -34,7 +34,7 @@
   <string name="card_error_title_puk_locked">Card PUK is locked</string>
   <string name="card_error_title_pin_unlocked">Card PIN is not locked</string>
   <string name="card_error_title_same_pin">New and current PIN must differ</string>
-  <string name="card_error_title_pin_conflict">New PIN unavailable</string>
+  <string name="card_error_title_pin_conflict">PIN not allowed</string>
   <string name="card_error_title_puk_format">Invalid PUK format</string>
   <string name="card_error_title_unknown_write">Write result unconfirmed</string>
   <string name="card_error_title_reauthorization">Card verification required</string>
@@ -45,7 +45,7 @@
   <string name="card_error_title_ended">Session ended</string>
   <string name="card_error_title_internal">Operation could not be completed</string>
   <string name="card_error_message_reset_pending">The previous card reset has not been verified.\nYour recovery phrase backup can still restore the wallet.\nFirst open Card tools → Initialize new card or Reset card and tap the card for a read-only check.</string>
-  <string name="card_error_message_word">The selected word is outside the word list or the word count is full.\nPreviously entered words are unaffected.\nSelect the correct word again.</string>
+  <string name="card_error_message_word">The selected word is not in the word list, or all words have already been entered.\nPreviously entered words are unaffected.\nSelect the correct word again.</string>
   <string name="card_error_message_checksum">The recovery phrase checksum failed.\nThis device has not stored any private keys. You can correct the words.\nCheck each word against your paper backup and try again.</string>
   <string name="card_error_message_passphrase">The passphrase format is unsupported.\nYour recovery phrase remains on this screen.\nRe-enter the passphrase using the built-in keyboard.</string>
   <string name="card_error_message_codepoint">The character number is invalid.\nPrevious input is unaffected.\nEnter a valid number again.</string>
@@ -63,13 +63,13 @@
   <string name="card_error_message_nfc">NFC on this card is disabled or unavailable.\nYour wallet and funds are unaffected.\nUse a card reader connected to a computer to check the card.</string>
   <string name="card_error_message_2fa">This card has two-factor authentication (2FA) enabled, which is unsupported.\nThe connection was safely closed and no PIN was sent.\nUse a card without 2FA or restore from backup.</string>
   <string name="card_error_message_wrong_pin">The card rejected the incorrect PIN.\nYour funds are unaffected. Avoid repeated guesses.\nCheck the PIN before entering it again.</string>
-  <string name="card_error_message_pin_locked_keycard">The card PIN is locked.\nYour card wallet and on-chain funds are unaffected.\nIf this card is saved on this device, open Card tools → My cards and its details to reset the PIN with the 12-digit PUK. A locked card not saved here cannot be unlocked from that entry. Without the PUK, use your recovery phrase backup to restore after Reset card.</string>
+  <string name="card_error_message_pin_locked_keycard">The card PIN is locked.\nYour card wallet and on-chain funds are unaffected.\nIf this card is saved on this device, open Card tools → My cards and its details to reset the PIN with the 12-digit PUK. A locked card not saved here cannot be unlocked from that screen. Without the PUK, use your recovery phrase backup to restore after Reset card.</string>
   <string name="card_error_message_pin_locked_other">The card PIN is locked.\nYour card wallet and on-chain funds are unaffected.\nThis card protocol does not support PUK unlock. With your recovery phrase ready, open Card tools → Reset card, then import it again.</string>
   <string name="card_error_message_wrong_puk">The 12-digit PUK is incorrect.\nYour card wallet is unaffected, but repeated incorrect PUK entries will permanently lock it.\nCheck your paper backup carefully before retrying.</string>
   <string name="card_error_message_puk_locked">All PUK attempts are exhausted and the PUK is permanently locked.\nThe card wallet can no longer be unlocked with the PUK. On-chain funds are unaffected.\nHave your recovery phrase ready, then open Card tools → Reset card.</string>
   <string name="card_error_message_pin_unlocked">The card PIN is not locked.\nYour card wallet and settings are unaffected.\nYou do not need PUK unlock. You can change the card PIN directly.</string>
   <string name="card_error_message_same_pin">The new PIN matches the current PIN.\nCard settings were not modified.\nChoose a different PIN.</string>
-  <string name="card_error_message_pin_conflict">This new 6-digit PIN conflicts with the default segment derived from the card PUK.\nCard settings were not modified.\nChoose another 6-digit PIN.</string>
+  <string name="card_error_message_pin_conflict">This 6-digit PIN cannot match the first 6 digits of the card’s PUK.\nCard settings were not modified.\nChoose another 6-digit PIN.</string>
   <string name="card_error_message_puk_format">The PUK length is invalid.\nNo card attempts will be used.\nEnter the complete 12-digit PUK.</string>
   <string name="card_error_message_unknown_write">The connection was lost while changing the PIN. The card state is unknown.\nYour recovery phrase and funds are unaffected. The app won’t send the change again automatically.\nStart with a read-only check or perform one verification with the new PIN.</string>
   <string name="card_error_message_reauthorization">Verify the card again to continue.\nYour verified signing progress is unchanged.\nTap the card again and enter your PIN.</string>

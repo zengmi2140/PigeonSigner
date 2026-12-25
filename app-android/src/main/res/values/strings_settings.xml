@@ -5,7 +5,7 @@
     <string name="settings_page_about">About Pigeon Signer</string>
     <string name="settings_page_licenses">Open-source licenses</string>
     <string name="settings_group_security">Security and preferences</string>
-    <string name="settings_password_protection">Password protection</string>
+    <string name="settings_password_protection">App lock</string>
     <string name="settings_password_protection_summary">Verify the screen lock at startup or when returning from the background</string>
     <string name="settings_strict_fee">Strict fee verification</string>
     <string name="settings_strict_fee_summary">Reject signing a multi-input transaction when previous-transaction data is missing</string>

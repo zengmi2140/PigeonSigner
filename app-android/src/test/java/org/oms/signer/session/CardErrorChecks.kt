@@ -93,7 +93,7 @@ fun main() {
             }
         }
         val locked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
-        check("12-digit PUK" in locked && "cannot be unlocked from that entry" in locked)
+        check("12-digit PUK" in locked && "cannot be unlocked from that screen" in locked)
         val otherLocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.SATOCHIP_V0_16)
         check("does not support PUK unlock" in otherLocked && "Reset card" in otherLocked)
         val unknown = hostErrorMessage(HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN, CardModel.KEYCARD4)

@@ -16,7 +16,7 @@
     <string name="account_type_hint_taproot">Addresses start with %1$s. Newer format with stronger multi-input verification.</string>
     <string name="account_type_hint_nested_single">Addresses start with %1$s. Compatible with older watch-only wallets.</string>
     <string name="account_type_hint_legacy_single">Addresses start with %1$s. Use only when required by an older wallet.</string>
-    <string name="account_type_hint_native_multisig">Addresses start with %1$s. Mainstream multisig format.</string>
+    <string name="account_type_hint_native_multisig">Addresses start with %1$s. Standard multisig format.</string>
     <string name="account_type_hint_nested_multisig">Addresses start with %1$s. Compatible with nested SegWit multisig wallets.</string>
     <string name="account_type_hint_legacy_multisig">Legacy multisig format (m/45h).</string>
     <string name="account_network_bitcoin">Bitcoin mainnet</string>
@@ -39,7 +39,7 @@
     <string name="account_multisig_pending_title">Multisignature policy not imported</string>
     <string name="account_multisig_pending_body">Until you import the multisig configuration, this device cannot verify the other cosigners or determine which change outputs belong to this wallet.</string>
     <string name="account_multisig_import">Import multisig configuration</string>
-    <string name="account_multisig_continue_risk">Understand the risk and continue scanning</string>
+    <string name="account_multisig_continue_risk">Accept risk and continue scanning</string>
     <string name="account_multisig_receive_pending">A multisig receive address is available after you save and import the other cosigners’ policy.</string>
     <string name="account_multisig_import_exported">Scan the BSMS or descriptor from a watch-only wallet</string>
     <string name="account_multisig_receive_after_import">View and verify after importing the configuration</string>
@@ -110,7 +110,7 @@
     <string name="account_wallet_description_remove_local">Remove this wallet record from this device only. The hardware card’s keys are unchanged.</string>
     <string name="account_export_reuse_key">Create another multisig wallet with this public key</string>
     <string name="account_export_mode_account">Animated UR</string>
-    <string name="account_export_mode_text">Static text</string>
+    <string name="account_export_mode_text">Static QR</string>
     <string name="account_export_hint">Scan this QR code with a watch-only wallet to import the account.</string>
     <string name="account_export_failed">Could not create QR code. Return to the wallet and try again.</string>
 
@@ -119,7 +119,7 @@
     <string name="account_address_format_native_witness">Native SegWit</string>
     <string name="account_extended_public_key_label">Extended public key</string>
     <string name="account_wallet_card_name_hint">This name identifies the card on your phone. It does not change any data on the card.</string>
-    <string name="account_wallet_card_name_label">Card name (first save)</string>
+    <string name="account_wallet_card_name_label">Card name (new card)</string>
     <string name="account_wallet_save">Save wallet</string>
     <string name="account_wallet_save_policy_and_continue">Save wallet and continue</string>
     <string name="account_apply_card">Apply and tap card</string>

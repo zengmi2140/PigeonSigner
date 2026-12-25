@@ -49,7 +49,7 @@
         <item quantity="other">This device signed %1$d inputs. Check the remaining inputs in your watch-only wallet.</item>
     </plurals>
     <plurals name="signing_threshold_count">
-        <item quantity="one">%1$d / %2$d input</item>
-        <item quantity="other">%1$d / %2$d inputs</item>
+        <item quantity="one">%1$d of %2$d input</item>
+        <item quantity="other">%1$d of %2$d inputs</item>
     </plurals>
 </resources>

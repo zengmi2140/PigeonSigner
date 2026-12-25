@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_manage_puk_remaining">%1$s · PUK attempts remaining: %2$s</string>
+    <string name="card_manage_puk_remaining">%1$s · PUK remaining: %2$s</string>
     <string name="card_manage_unsaved_model">%1$s · Not yet saved in My cards</string>
     <string name="card_manage_saved_model">%1$s · Saved in My cards</string>
     <string name="card_manage_wallet_count">%1$s</string>
@@ -27,7 +27,7 @@
     <string name="card_manage_pin_status">PIN status</string>
     <string name="card_manage_pin_complete">PIN management ended</string>
     <string name="card_manage_invalid_pin_length">Invalid PIN length for this card. Enter it again.</string>
-    <string name="card_manage_puk_once">The PUK is shown only once. Copy it to paper now and store it separately from the PIN. You will need it to unlock the card if repeated incorrect PINs lock it.</string>
+    <string name="card_manage_puk_once">The PUK is shown only once. Write it down on paper now and store it separately from the PIN. You will need it to unlock the card if repeated incorrect PINs lock it.</string>
     <string name="card_manage_puk_length">PUK length: %1$s digits</string>
     <string name="card_manage_puk_attempts">PUK attempts remaining</string>
     <string name="card_manage_puk_reset">Unlock and reset with PUK · %1$s</string>
@@ -50,7 +50,7 @@
     <string name="card_manage_name_example">Example: Satochip #1</string>
     <string name="card_manage_save">Save</string>
     <string name="card_manage_save_incomplete">The card record was not fully saved. Tap the card again for a read-only check.</string>
-    <string name="card_manage_saved_source">Saved via %1$s. The app uses this record to check that you tap the same card.</string>
+    <string name="card_manage_saved_source">Source: %1$s. The app uses this record to check that you tap the same card.</string>
     <string name="card_manage_change_pin">Change PIN / Unlock with PUK</string>
     <string name="card_manage_change_effect">Changing your PIN won’t affect the wallet on the card or your recovery phrase backup.</string>
     <string name="card_manage_change_card_pin">Change card PIN</string>
@@ -76,14 +76,14 @@
     <string name="card_manage_initialize_card">Initialize this card</string>
     <string name="card_manage_linked_wallets">View linked wallets</string>
     <string name="card_manage_reset_action">Reset card</string>
-    <string name="card_manage_attempts_unread">Attempts remaining: not yet read</string>
+    <string name="card_manage_attempts_unread">Remaining attempts not yet read</string>
     <string name="card_manage_low_attempts">Few attempts remain. Check carefully before entering credentials to avoid locking the card.</string>
     <string name="card_manage_singlesig">Singlesig</string>
     <string name="card_manage_applet">Unsupported card applet version.</string>
     <string name="card_manage_pin_label">Card PIN updated</string>
     <string name="card_manage_pin_invalid">Card PIN locked</string>
-    <string name="card_manage_still_configured">The card still reports as set up. Reset is unverified. Check again read-only or end and identify the card again. Erasure will not resume automatically.</string>
-    <string name="card_manage_configured_after_reset">The card still reports as set up. Reset is unverified. Identify and confirm again before another reset. No automatic resend.</string>
+    <string name="card_manage_still_configured">The card still reports that it is initialized. The reset could not be verified. Run another read-only check, or exit and identify the card again. The reset will not resume automatically.</string>
+    <string name="card_manage_configured_after_reset">The card still reports that it is initialized. The reset could not be verified. Identify and confirm the card again before trying another reset. Commands will not be resent automatically.</string>
     <string name="card_manage_no_pin">The card still has no PIN. Nothing was resent. To continue, start again and verify the card.</string>
     <string name="card_manage_already_blank">The card was already uninitialized. No reset was performed.</string>
     <string name="card_manage_blank_no_reset">Card already uninitialized</string>
@@ -122,8 +122,8 @@
     <string name="card_manage_connection_lost">Card connection interrupted or timed out. The result may be unknown. Check card status first; do not repeat erasure.</string>
     <string name="card_manage_reset_connection_lost">Card connection interrupted or timed out. Check card status.</string>
     <string name="card_manage_channel_lost">Card connection interrupted or timed out. Remove the card and retry.</string>
-    <string name="card_manage_imported">Import history</string>
-    <string name="card_manage_imported_record">Import history</string>
+    <string name="card_manage_imported">Imported backup</string>
+    <string name="card_manage_imported_record">Imported backup</string>
     <string name="card_manage_cancel">Cancel</string>
     <string name="card_manage_cancel_change">Cancel change</string>
     <string name="card_manage_cancel_remove">Cancel removal</string>
@@ -145,7 +145,7 @@
     <string name="card_manage_round_complete">Tap %1$s complete. This card requires %2$s separate taps to prevent accidental resets. Move the card away from the phone before tapping again.</string>
     <string name="card_manage_countdown_started">The card reset count has started. Ending will not undo actions already performed. Keep your backup and check card status.</string>
     <string name="card_manage_verification_used">A single verification of the new PIN has already been performed. Repeated attempts are not allowed on this page.</string>
-    <string name="card_manage_backup_done">Copied; tap card to set up</string>
+    <string name="card_manage_backup_done">Written down, tap card to set up</string>
     <string name="card_manage_exists">Existing</string>
     <string name="card_manage_remembered">Card remembered</string>
     <string name="card_manage_configured_label">Set</string>
@@ -164,7 +164,7 @@
     <string name="card_manage_unread">To be read</string>
     <string name="card_manage_backup_ack">I’ve backed up my recovery phrase and understand that resetting the card cannot be undone.</string>
     <string name="card_manage_previous_cleared">Your previous PIN entry was cleared from this phone. Enter it again, then tap the same card for a single verification.</string>
-    <string name="card_manage_copy_puk">Copy the 12-digit PUK</string>
+    <string name="card_manage_copy_puk">Write down the 12-digit PUK</string>
     <string name="card_manage_reset_keycard_steps">Tap the same card to reset it. The app will then perform a read-only check.</string>
     <string name="card_manage_reset_single_steps">Tap the same card to reset it and check its status.</string>
     <string name="card_manage_reset_legacy_steps">Tap the same card five times to reset it and check its status.</string>
@@ -231,9 +231,9 @@
     <string name="card_manage_unsupported_config">This card version or configuration is not supported. Reset did not start.</string>
     <string name="card_manage_no_nfc">This phone has no NFC hardware.</string>
     <string name="card_manage_no_pin_sent">No PIN was sent. This isn’t the card just identified, or its state has changed. Tap the same card again.</string>
-    <string name="card_manage_missing_applet">No compatible Keycard chip application detected. Connection closed.</string>
-    <string name="card_manage_missing_satochip">No compatible Satochip or Keycard chip application detected. Connection closed.</string>
-    <string name="card_manage_missing_keycard">No compatible Satochip chip application detected. Connection closed.</string>
+    <string name="card_manage_missing_applet">No compatible Keycard applet detected. Connection closed.</string>
+    <string name="card_manage_missing_satochip">No compatible Satochip or Keycard applet detected. Connection closed.</string>
+    <string name="card_manage_missing_keycard">No compatible Satochip applet detected. Connection closed.</string>
     <string name="card_manage_keycard_not_found">Keycard applet not recognized.</string>
     <string name="card_manage_status_missing">Card status could not be read.</string>
     <plurals name="card_manage_low_puk">
@@ -331,7 +331,7 @@
     <string name="card_manage_empty_pending_badge">Not saved</string>
     <string name="card_manage_wrong_card">This isn’t “%1$s”. No credentials were sent. Use the corresponding card and retry.</string>
     <string name="card_manage_different_card">This isn’t the card identified for this operation, or identity verification failed. No credentials were sent.</string>
-    <string name="card_manage_no_certificate">This card does not declare support for reset.</string>
+    <string name="card_manage_no_certificate">This card does not report reset support.</string>
     <string name="card_manage_wrong_reset_card">This isn’t “%1$s”. Reset was refused. Tap the target card again.</string>
     <string name="card_manage_connection_failed">Connection failed. Remove the card and retry.</string>
     <string name="card_manage_lockout_warning">Repeated incorrect entries will permanently lock the PUK. Check your paper backup before entering it.</string>
@@ -351,7 +351,7 @@
     <string name="card_manage_reset_backup">The reset result is unknown. Keep your recovery phrase backup.</string>
     <string name="card_manage_retry_read">Retry reading</string>
     <string name="card_manage_wallet">Wallet</string>
-    <string name="card_manage_verified_source">Verify and save on first use</string>
+    <string name="card_manage_verified_source">Verified on first use</string>
     <string name="card_manage_verify_pin_once">Verify PIN (uses one attempt)</string>
     <string name="card_manage_verification_cancelled">Verification canceled. The PIN may already have been sent once. No further attempt will be made.</string>
     <string name="card_manage_verify_new_once">Verify new PIN (one attempt only)</string>

@@ -3,7 +3,7 @@
     <string name="review_slide_to_sign">Slide to confirm</string>
     <string name="review_scroll_full_transaction">Scroll to the bottom to confirm.</string>
     <string name="review_zero_payments_change_only">No outgoing payments · change only</string>
-    <string name="review_unverified_multisig_change">Multisig setup missing · change cannot be verified</string>
+    <string name="review_unverified_multisig_change">Multisig configuration missing · change cannot be verified</string>
     <string name="review_no_change">No change outputs</string>
     <string name="review_total_outflow_including_fee">Total sent (including fee)</string>
     <string name="review_total_payments_excluding_fee">Total payments (excluding fee)</string>
@@ -25,9 +25,9 @@
     <string name="review_wallet_payment_temporary">Temporary wallet</string>
     <string name="review_signing_with_card">Signing with %1$s</string>
     <string name="review_card_cleared_when_leaving">%1$s · Wallet cleared on exit</string>
-    <string name="review_multisig_limited_notice">Limited verification: the multisig setup has not been imported, so this device cannot identify change. All outputs are shown as payments. Check each one carefully.</string>
-    <string name="review_multisig_notice_title">About the missing multisig setup</string>
-    <string name="review_multisig_notice_detail">Multisig addresses are derived from all cosigners’ public keys. This device currently has only this card’s public account.\n\nImport the multisig setup on the wallet details page to identify change and verify inputs automatically. If you continue signing now, identify change in your watch-only wallet and compare it with information from an independent, trusted source.</string>
+    <string name="review_multisig_limited_notice">Limited verification: the multisig configuration has not been imported, so this device cannot identify change. All outputs are shown as payments. Check each one carefully.</string>
+    <string name="review_multisig_notice_title">About the missing multisig configuration</string>
+    <string name="review_multisig_notice_detail">Multisig addresses are derived from all cosigners’ public keys. This device currently has only this card’s public account.\n\nImport the multisig configuration on the wallet details page to identify change and verify inputs automatically. If you continue signing now, identify change in your watch-only wallet and compare it with information from an independent, trusted source.</string>
     <string name="review_multisig_policy_verified">Multisig policy verified</string>
     <string name="review_signing_input_threshold">This device will sign %1$s. Each input requires %2$s.</string>
     <string name="review_payment_heading">Payment · Output #%1$d</string>

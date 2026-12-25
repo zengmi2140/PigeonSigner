@@ -60,7 +60,7 @@
 | 简体中文 | English | 使用边界 |
 | --- | --- | --- |
 | 我的钱包／我的卡片 | My wallets / My cards | 钱包档案用 wallet profile，操作卡片时指明目标卡 |
-| 密码保护／PIN／PUK | Password protection / PIN / PUK | 区分系统认证、卡片 PIN 和解锁凭据 |
+| 密码保护／PIN／PUK | App lock / PIN / PUK | 区分系统认证、卡片 PIN 和解锁凭据 |
 | 助记词／密码短语／种子 | recovery phrase / passphrase / seed | 单个词用 word，备份用 recovery phrase backup，BIP39 密码短语不同于 PIN |
 | 钱包指纹 | Wallet fingerprint | 账户核对页使用此标签，与卡片硬件公钥、系统指纹认证区分 |
 | 单签／多签 | Single-signature / Multisignature | 账户类型用完整名称，门限摘要可用 multisig，保留门限与参与者总数 |

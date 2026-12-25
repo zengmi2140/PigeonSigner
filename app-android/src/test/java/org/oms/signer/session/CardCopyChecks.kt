@@ -140,7 +140,7 @@ fun main() {
         val key = "help_safety_topic${index}_title"
         check("R.string.$key" in safetySource && key in safetyCopy && key in englishCopy)
     }
-    check("A locked card not saved on this phone cannot be unlocked from that entry." in englishCopy)
+    check("A locked card not saved on this phone cannot be unlocked from that screen." in englishCopy)
     check("Satochip does not support PUK unlock." in englishCopy)
     check("exits the current secret-bearing session process and shows a completion screen, then returns home" in englishCopy)
     check(safetyCopy.contains("8 · 使用风险与责任")) { "safety copy must keep all eight sections" }

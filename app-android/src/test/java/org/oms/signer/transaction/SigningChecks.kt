@@ -235,11 +235,11 @@ fun main() = runBlocking {
     check(signingInterruptedText("unexpected", 1u).startsWith("Signing was interrupted. 1 signature remains."))
     val englishThreshold = sampleReview.copy(thresholdMetAfterSigning = 1u)
     check(multisigThresholdText(englishThreshold, false) ==
-        "After this device signs, 1 / 2 inputs should meet the multisig threshold")
+        "After this device signs, 1 of 2 inputs should meet the multisig threshold")
     check(multisigThresholdText(englishThreshold, true) ==
-        "The multisig threshold has been met for 1 / 2 inputs")
+        "The multisig threshold has been met for 1 of 2 inputs")
     check(multisigThresholdText(sampleReview.copy(inputCount = 1u, thresholdMetAfterSigning = 1u), true) ==
-        "The multisig threshold has been met for 1 / 1 input")
+        "The multisig threshold has been met for 1 of 1 input")
     check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("Return to wallet"))
     check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("Return to wallet", "Clear and exit"))
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null) ==

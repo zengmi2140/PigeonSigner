@@ -12,10 +12,10 @@
     <string name="wallet_home_learn_how">Read the User Guide</string>
     <string name="wallet_card_tools_detail">Manage, initialize or reset cards</string>
     <string name="wallet_card_tools_accessibility">%1$s. %2$s</string>
-    <string name="wallet_password_prompt_title">Protect your wallets with a password</string>
+    <string name="wallet_password_prompt_title">Turn on app lock</string>
     <string name="wallet_password_prompt_learn">Learn more</string>
     <string name="wallet_password_prompt_body">Verify your device screen lock to protect wallet information on this phone.</string>
-    <string name="wallet_password_prompt_close">Dismiss password protection suggestion</string>
+    <string name="wallet_password_prompt_close">Dismiss app lock suggestion</string>
     <string name="wallet_row_manage">Manage wallet %1$s</string>
     <string name="wallet_profile_manage_rename">Rename</string>
     <string name="wallet_detail_title">Wallet details</string>

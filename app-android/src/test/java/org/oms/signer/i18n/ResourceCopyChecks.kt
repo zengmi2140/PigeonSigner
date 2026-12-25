@@ -62,7 +62,7 @@ fun checkPublicCopy() {
     formatted(R.string.account_wallet_show_address_qr, "显示地址 199 二维码", "Show QR code for address 199", 199)
     formatted(R.string.account_mode_multisig_threshold, "2-of-3 多签", "2-of-3 multisig", 2, 3)
     expect(R.string.account_export_hint, "请用观察钱包扫描二维码导入账户。", "Scan this QR code with a watch-only wallet to import the account.")
-    expect(R.string.account_export_mode_text, "静态文本", "Static text")
+    expect(R.string.account_export_mode_text, "静态文本", "Static QR")
     expect(R.string.account_export_mode_account, "UR 动态码", "Animated UR")
     expect(R.string.account_export_qr_description, "账户二维码", "Account QR code")
     expect(R.string.common_my_wallets, "我的钱包", "My wallets")
@@ -70,7 +70,7 @@ fun checkPublicCopy() {
     expect(R.string.common_saved, "钱包已保存。", "Wallet saved.")
     expect(R.string.common_temporary_wallet, "临时钱包", "Temporary wallet")
     expect(R.string.common_list_view, "列表视图", "List view")
-    expect(R.string.common_policy_invalid, "多签配置无效，请重新扫描。", "Invalid multisig setup. Scan again.")
+    expect(R.string.common_policy_invalid, "多签配置无效，请重新扫描。", "Invalid multisig configuration. Scan again.")
     expect(R.string.review_suspected_change_unverified, "疑似找零（未验证，仍按对外付款展示）",
         "Possible change (unverified, shown as an outgoing payment)")
     formatted(R.string.review_own_receive_not_change, "这是本钱包的收款地址，不是找零，仍按付款展示。地址索引 #27",
