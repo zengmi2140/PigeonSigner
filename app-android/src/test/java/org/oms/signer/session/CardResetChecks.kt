@@ -172,6 +172,27 @@ fun main() {
     tap(durableFlow, durableHost)
     check(!durableHost.marker)
 
+    // A lost Keycard reset reply keeps the recovery marker until read-only verification succeeds.
+    val lostHost = ResetHost()
+    val lostPort = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4).also {
+        it.failure = CardResetException.ChannelFailed()
+        it.blank = false
+    }
+    val lostFlow = CardResetFlow({ lostPort }, lostHost, { org.oms.signer.bindings.CardModel.KEYCARD4 })
+    identified(lostFlow, lostHost)
+    lostFlow.setBackupConfirmed(true); lostFlow.confirm(); lostHost.drain()
+    tap(lostFlow, lostHost)
+    check(lostFlow.view.stage == CardResetStage.VERIFY && lostFlow.view.outcome == CardResetOutcome.RESULT_UNKNOWN)
+    check(lostHost.marker && lostPort.writes == 1 && lostPort.verifications == 0)
+    tap(lostFlow, lostHost)
+    check(lostFlow.view.stage == CardResetStage.VERIFY && lostHost.marker)
+    check(lostPort.writes == 1 && lostPort.verifications == 1)
+    lostPort.blank = true
+    tap(lostFlow, lostHost)
+    check(lostFlow.view.stage == CardResetStage.RESULT && !lostHost.marker)
+    check(lostPort.writes == 1 && lostPort.verifications == 2)
+    lostFlow.close()?.cancel()
+
     // A pending card must never be overwritten by a reset of another card.
     val blockedHost = ResetHost().also { it.marker = true }
     val blockedPort = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)

@@ -418,6 +418,18 @@ fun main() {
         val revBefore = flow.view.pinRevision
         check(flow.submitConfirmNewPin("654321".toByteArray()))
         check(flow.hasPendingCredentials())
+        val cancelledTap = flow.view.tapToken
+        flow.onTapCancelled()
+        check(!flow.hasPendingCredentials())
+        check(flow.view.stage == CardPinManageStage.CARD_OVERVIEW && !flow.view.waitingForTap)
+        val staleChannel = ScriptPinChannel()
+        flow.onChannel(staleChannel, cancelledTap)
+        check(staleChannel.closed && port.submitCount == 0)
+
+        flow.startChangePin()
+        flow.submitOldPin("123456".toByteArray())
+        flow.submitNewPin("654321".toByteArray())
+        check(flow.submitConfirmNewPin("654321".toByteArray()))
         flow.clearPendingCredentialsOnBackground()
         check(!flow.hasPendingCredentials())
         check(port.clearedCount > 0)
