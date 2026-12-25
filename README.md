@@ -101,6 +101,12 @@ Follow [project status](docs/06-当前状态与待办.md) for results and outsta
 
 You can contribute without hardware. Start with a transaction test vector, review a wallet policy check, or document a QR compatibility issue. We also welcome work on card protocols, Android accessibility, and translations. Read the [contribution guide](CONTRIBUTING.md) before submitting changes.
 
+## Terms and privacy
+
+Pigeon Signer is a non-custodial, offline Bitcoin signer. The Android app requires no account and does not request internet access.
+
+Before using it, review the [Terms of Use](TERMS.md), [Privacy Policy](PRIVACY.md), and [security model](docs/02-威胁模型与安全边界.md).
+
 ## Security
 
 Report suspected vulnerabilities through the [security policy](SECURITY.md). Keep sensitive details out of public issues and pull requests.
