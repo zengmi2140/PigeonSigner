@@ -55,6 +55,20 @@ class FakeDevice:
         return subprocess.CompletedProcess(command, 0, "", "")
 
 
+class OfflineLossChecks(unittest.TestCase):
+    def test_restores_airplane_mode_on_failure_and_success(self):
+        for initial in ("0", "1"):
+            with self.subTest(initial=initial), patch.object(subprocess, "run") as run, \
+                    patch.object(subprocess, "check_output", side_effect=[initial, "1"]), \
+                    patch.object(lifecycle, "process_ids", return_value=set()):
+                if initial == "0":
+                    lifecycle.interrupt_connectivity(["adb"], "session", 123)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "did not turn off"):
+                        lifecycle.interrupt_connectivity(["adb"], "session", 123)
+                self.assertEqual([call.args[0][-1] for call in run.call_args_list], ["disable", "enable"])
+
+
 class LanguageCheckpointChecks(unittest.TestCase):
     def setUp(self):
         self.device = FakeDevice()

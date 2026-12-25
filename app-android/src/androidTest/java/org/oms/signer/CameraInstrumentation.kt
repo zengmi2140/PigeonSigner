@@ -5,7 +5,17 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import org.oms.signer.R
+import org.oms.signer.camera.PublicQrScanner
+import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.HostPage
+
+private fun checkNoBackupText(node: AccessibilityNodeInfo, marker: java.util.regex.Pattern) {
+    val fields = arrayOf(node.text, node.contentDescription, node.hintText, node.error)
+    check(fields.none { it != null && marker.matcher(it).find() }) { "Rejected QR payload in accessibility tree" }
+    for (index in 0 until node.childCount) {
+        node.getChild(index)?.let { checkNoBackupText(it, marker) }
+    }
+}
 
 /** No screenshots; injected native fixtures do not count as optical acceptance. */
 fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
@@ -65,12 +75,34 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     val keepUsing = activity.getString(R.string.common_keep_using)
     click(scanTransaction)
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && activity.session.state.value.scanCameraRunning}
+    // Synthetic 12-index backup format. Exercise the real decoder after frame extraction.
+    if (!accountSuite) {
+        val marker = "01230456"
+        val frame = ByteArray(48) { marker[it % marker.length].code.toByte() }
+        val rejected = try {
+            val scanner = PublicQrScanner()
+            try { scanner.receive(frame) } finally { scanner.close() }
+        } finally {
+            java.util.Arrays.fill(frame, 0.toByte())
+        }
+        val pattern = java.util.regex.Pattern.compile(marker)
+        check(rejected is PublicScanResult.Error && !pattern.matcher(rejected.message).find())
+        test.runOnMainSync { activity.session.publicScanResult(rejected) }
+        await { node(rejected.message) != null && node(scanAgain) != null }
+        checkNoBackupText(checkNotNull(test.uiAutomation.rootInActiveWindow), pattern)
+        check(activity.session.state.value.transaction.review == null)
+        click(scanAgain)
+        await { activity.session.state.value.scanCameraRunning && node(rejected.message) == null }
+        test.sendStatus(1, Bundle().apply {
+            putString("backup_rejection", "PASS: backup-like numeric frame rejected, no marker in accessibility tree, scan restarted")
+        })
+    }
     check(node(scanAgain) == null && node("重新开始") == null && node("Start over") == null)
     val scanMessage = activity.getString(R.string.scan_error_address_not_found)
     test.runOnMainSync { activity.session.scanFailed(scanMessage) }
-    await {activity.session.state.value.scanError != null && node(scanMessage) != null && node(scanAgain) != null}
+    await {activity.session.state.value.page == HostPage.PSBT_SCAN && node(scanMessage) != null && node(scanAgain) != null}
     click(scanAgain)
-    await {activity.session.state.value.scanCameraRunning && activity.session.state.value.scanError == null}
+    await {activity.session.state.value.scanCameraRunning && node(scanMessage) == null}
     click(back)
     await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")

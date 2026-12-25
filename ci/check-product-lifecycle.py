@@ -68,18 +68,35 @@ def check_lifecycle(adb, application_id, component, phase, operation, card_args=
         run_lifecycle(adb, application_id, component, phase, operation, card_args, checkpoint)
 
 
+def interrupt_connectivity(adb, process_name, pid):
+    # The device-side kill fixture waits for an external event after one verified signature.
+    command = adb + ["shell", "cmd", "connectivity", "airplane-mode"]
+    setting = adb + ["shell", "settings", "get", "global", "airplane_mode_on"]
+    try:
+        subprocess.run(command + ["disable"], check=True)
+        assert subprocess.check_output(setting, text=True).strip() == "0", "airplane mode did not turn off"
+        deadline = time.monotonic() + 8
+        while pid in process_ids(adb, process_name):
+            if time.monotonic() >= deadline:
+                raise AssertionError("session survived offline loss")
+            time.sleep(0.1)
+    finally:
+        subprocess.run(command + ["enable"], check=True)
+        assert subprocess.check_output(setting, text=True).strip() == "1", "airplane mode not restored"
+
+
 def run_lifecycle(adb, application_id, component, phase, operation, card_args, checkpoint):
     retain = expects_retention(phase, operation)
     process_name = application_id if operation == "entry" else application_id + ":session"
     command = adb + ["shell", "am", "instrument", "-w", "-e", "suite", "lifecycle",
-                     "-e", "phase", str(phase), "-e", "operation", operation,
+                     "-e", "phase", str(phase), "-e", "operation", "kill" if operation == "offline-loss" else operation,
                      "-e", "language_checkpoint", checkpoint, *card_args, component]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
         timer = threading.Timer(390 if operation == "screen-off" else 180, process.kill)
         timer.start()
         lines = []
         pid = retained_pid = ready = cleanup_started = None
-        killed = woke = False
+        interrupted = woke = False
         try:
             for line in process.stdout:
                 print(line, end="", flush=True)
@@ -96,10 +113,13 @@ def run_lifecycle(adb, application_id, component, phase, operation, card_args, c
                 if retain and operation == "screen-off" and status == "lifecycle_screen_off=READY" and not woke:
                     wake_device(adb, wait_for_unlock=True)
                     woke = True
-                if operation == "kill" and pid is not None and ready is not None and not killed:
-                    assert pid in process_ids(adb, process_name), "the requested target was not alive before force-stop"
-                    subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
-                    killed = True
+                if operation in ("kill", "offline-loss") and pid is not None and ready is not None and not interrupted:
+                    assert pid in process_ids(adb, process_name), "the requested target was not alive before interruption"
+                    if operation == "offline-loss":
+                        interrupt_connectivity(adb, process_name, pid)
+                    else:
+                        subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
+                    interrupted = True
             process.wait(timeout=5)
             assert not timer.finished.is_set(), "instrumentation reached the host timeout"
         finally:
@@ -114,7 +134,7 @@ def run_lifecycle(adb, application_id, component, phase, operation, card_args, c
         assert operation != "screen-off" or woke, "screen-off transition was not observed"
     else:
         assert retained_pid is None, "session unexpectedly retained"
-        assert operation != "kill" or killed, "force-stop did not run"
+        assert operation not in ("kill", "offline-loss") or interrupted, "interruption did not run"
         cleanup_started = ready
     if retain or operation in ("retain", "permissions", "entry", "sign-cancel", "sign-recreate"):
         assert any(line.startswith("lifecycle_checks=PASS:") for line in lines), "missing device assertions"
@@ -148,33 +168,34 @@ def main():
     parser.add_argument("--phase", type=int, choices=range(8), required=True)
     parser.add_argument("--operation", choices=("retain", "permissions", "entry", "quick-return", "home", "shade",
                                                 "recents", "screen-off", "recreate", "kill", "sign-cancel",
-                                                "sign-background", "sign-recreate", "card-pending"), required=True)
+                                                "offline-loss", "sign-background", "sign-recreate", "card-pending"), required=True)
     args = parser.parse_args()
     if args.operation in ("permissions", "card-pending") and args.phase != 0:
         parser.error(f"{args.operation} requires phase 0")
-    if args.operation in ("sign-cancel", "sign-background", "sign-recreate") and args.phase != 3:
+    if args.operation in ("sign-cancel", "offline-loss", "sign-background", "sign-recreate") and args.phase != 3:
         parser.error("signing interruption requires phase 3")
     application_id, _ = application_ids()
     component = instrumentation_component()
     serial = os.environ.get("OMS_ADB_SERIAL")
     adb = ["adb", "-s", serial] if serial else ["adb", "-d"]
+    if args.operation == "offline-loss":
+        if not re.fullmatch(r"emulator-[0-9]+", serial or "") or subprocess.check_output(
+                adb + ["shell", "getprop", "ro.kernel.qemu"], text=True).strip() != "1":
+            parser.error("offline-loss requires an explicitly selected disposable emulator")
+        if subprocess.check_output(adb + ["shell", "settings", "get", "global", "airplane_mode_on"], text=True).strip() != "1":
+            parser.error("enable airplane mode first")
     subprocess.run(adb + ["shell", "cmd", "statusbar", "collapse"], check=True)
     subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
     try:
         if args.operation == "permissions":
             check_permissions(adb, application_id, component)
-        signing = args.phase == 3 and args.operation in ("kill", "sign-cancel", "sign-background", "sign-recreate")
+        signing = args.phase == 3 and args.operation in ("kill", "sign-cancel", "offline-loss", "sign-background", "sign-recreate")
         if signing:
             mnemonic = signing_fixture_mnemonic()
             with tempfile.TemporaryFile(mode="w+") as diagnostics, simulator_classpath() as classpath:
-                try:
-                    with disposable_card(adb, classpath, mnemonic, diagnostics) as (endpoint, identity, _):
-                        card_args = ("-e", "lifecycle_card_endpoint", endpoint, "-e", "lifecycle_card_identity", identity)
-                        check_lifecycle(adb, application_id, component, args.phase, args.operation, card_args)
-                except Exception:
-                    diagnostics.seek(0)
-                    print(diagnostics.read(), end="", flush=True)
-                    raise
+                with disposable_card(adb, classpath, mnemonic, diagnostics) as (endpoint, identity, _):
+                    card_args = ("-e", "lifecycle_card_endpoint", endpoint, "-e", "lifecycle_card_identity", identity)
+                    check_lifecycle(adb, application_id, component, args.phase, args.operation, card_args)
         else:
             check_lifecycle(adb, application_id, component, args.phase, args.operation)
     finally:

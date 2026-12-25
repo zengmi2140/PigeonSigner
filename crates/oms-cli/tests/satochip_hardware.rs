@@ -101,7 +101,13 @@ fn satochip_pysatochip_independent_judge() -> Result<(), Box<dyn Error>> {
 #[test]
 #[ignore = "manual CLI account leg of ci/satochip-regtest-e2e.py; requires the test card"]
 fn satochip_cli_account_for_regtest() -> Result<(), Box<dyn Error>> {
-    run_card_cli(&["account", "--network", "regtest", "--path", "m/84h/1h/0h"])
+    let (_, account_type) = regtest_options()?;
+    let path = if account_type == "p2tr" {
+        "m/86h/1h/0h"
+    } else {
+        "m/84h/1h/0h"
+    };
+    run_card_cli(&["account", "--network", "regtest", "--path", path])
 }
 
 #[test]
@@ -109,8 +115,11 @@ fn satochip_cli_account_for_regtest() -> Result<(), Box<dyn Error>> {
 fn satochip_cli_sign_for_regtest() -> Result<(), Box<dyn Error>> {
     let input = std::env::var("OMS_CARD_PSBT")?;
     let output = std::env::var("OMS_CARD_SIGNED_PSBT")?;
+    let (_, account_type) = regtest_options()?;
     run_card_cli(&[
         "sign",
+        "--type",
+        &account_type,
         "--network",
         "regtest",
         "--psbt",
@@ -123,7 +132,18 @@ fn satochip_cli_sign_for_regtest() -> Result<(), Box<dyn Error>> {
 // macOS script supplies the PTY required by the production CLI. PIN bytes stay
 // in Rust-owned zeroizing buffers and are sent only after echo is disabled.
 fn run_card_cli(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
-    let document = Zeroizing::new(fs::read(local_card_file())?);
+    let (profile, _) = regtest_options()?;
+    let path = match std::env::var_os("OMS_CARD_FILE") {
+        Some(path) => PathBuf::from(path),
+        None if profile == "0.12" => local_card_file(),
+        None => return Err("0.16 requires an independent OMS_CARD_FILE".into()),
+    };
+    if profile == "0.16" && same_file(&path, &local_card_file())? {
+        return Err("0.16 cannot use the legacy 0.12 card file".into());
+    }
+    verify_regtest_file(&path)?;
+    let document = Zeroizing::new(fs::read(&path)?);
+    verify_regtest_file(&path)?;
     let pin = read_local_pin(&document)?;
     let key = text_value(&document, AUTHENTIKEY_LABEL)?;
     let fingerprint = text_value(&document, MASTER_FINGERPRINT_LABEL)?;
@@ -132,6 +152,8 @@ fn run_card_cli(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         .args(arguments)
         .args([
             "--card",
+            "--card-profile",
+            &profile,
             "--authentikey",
             key,
             "--master-fingerprint",
@@ -174,6 +196,57 @@ fn run_card_cli(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     let log = std::env::var("OMS_CARD_CLI_OUTPUT")?;
     fs::write(log, &captured)?;
     Ok(())
+}
+
+fn same_file(path: &std::path::Path, legacy: &std::path::Path) -> Result<bool, Box<dyn Error>> {
+    let selected = fs::canonicalize(path)?;
+    let Ok(legacy) = fs::canonicalize(legacy) else {
+        return Ok(false);
+    };
+    if selected == legacy {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let left = fs::metadata(selected)?;
+        let right = fs::metadata(legacy)?;
+        return Ok(left.dev() == right.dev() && left.ino() == right.ino());
+    }
+    #[cfg(not(unix))]
+    Ok(false)
+}
+
+fn verify_regtest_file(path: &std::path::Path) -> Result<(), Box<dyn Error>> {
+    let size: u64 = std::env::var("OMS_CARD_FILE_SIZE")?.parse()?;
+    let mtime: u128 = std::env::var("OMS_CARD_FILE_MTIME_NS")?.parse()?;
+    let metadata = fs::metadata(path)?;
+    let modified = metadata
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    if metadata.len() != size || modified != mtime {
+        return Err("test card file changed during regtest".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let device: u64 = std::env::var("OMS_CARD_FILE_DEVICE")?.parse()?;
+        let inode: u64 = std::env::var("OMS_CARD_FILE_INODE")?.parse()?;
+        if metadata.dev() != device || metadata.ino() != inode {
+            return Err("test card file changed during regtest".into());
+        }
+    }
+    Ok(())
+}
+
+fn regtest_options() -> Result<(String, String), Box<dyn Error>> {
+    let profile = std::env::var("OMS_CARD_PROFILE").unwrap_or_else(|_| "0.12".into());
+    let account = std::env::var("OMS_CARD_ACCOUNT_TYPE").unwrap_or_else(|_| "p2wpkh".into());
+    match (profile.as_str(), account.as_str()) {
+        ("0.12", "p2wpkh") | ("0.16", "p2wpkh" | "p2tr") => Ok((profile, account)),
+        _ => Err("invalid regtest card profile or account type".into()),
+    }
 }
 
 #[test]

@@ -341,7 +341,10 @@ fun checkProductLifecycle(
 }
 
 internal fun isRealLifecycleSigning(phase: Int, operation: String) =
-    phase == 3 && operation in setOf("kill", "sign-cancel", "sign-background", "sign-recreate")
+    phase == 3 && when (operation) {
+        "kill", "sign-cancel", "sign-background", "sign-recreate" -> true
+        else -> false
+    }
 
 private fun isBackgroundEvent(operation: String) = when (operation) {
     "home", "shade", "recents", "screen-off" -> true

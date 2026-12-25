@@ -14,12 +14,22 @@ import os
 from pathlib import Path
 
 import hashlib
+import inspect
 import logging
 import subprocess
 import sys
 import time
 
 logging.disable(logging.CRITICAL)
+
+
+def create_satochip_connector(connector_type):
+    """Create the pinned client without passing options absent from old releases."""
+    parameters = inspect.signature(connector_type).parameters
+    options = {"loglevel": logging.CRITICAL}
+    if "card_filter" in parameters:
+        options["card_filter"] = "satochip"
+    return connector_type(**options)
 
 
 def select_source(profile):
@@ -123,7 +133,7 @@ def reset_public_test_card(trusted):
     if len(trusted) != 33:
         raise RuntimeError("expected test-card identity required")
     guard_pin_entry(CardConnector)
-    cc = CardConnector(loglevel=logging.CRITICAL, card_filter="satochip")
+    cc = create_satochip_connector(CardConnector)
     try:
         cc.parser.authentikey = ECPubkey(trusted)
         cc.parser.authentikey_from_storage = cc.parser.authentikey
@@ -140,16 +150,45 @@ def reset_public_test_card(trusted):
         cc.card_disconnect()
 
 
+def load_public_account(path):
+    """Read the independent public account used by the card judge."""
+    with Path(path).open(encoding="utf-8") as stream:
+        account = json.load(stream)
+    if not isinstance(account, dict) or account.get("path") not in ("m/84'/1'/0'", "m/84h/1h/0h"):
+        raise ValueError("invalid public account")
+    trusted = account.get("authentikey")
+    fingerprint = account.get("master_fingerprint")
+    xpub = account.get("tpub")
+    if not all(isinstance(value, str) for value in (trusted, fingerprint, xpub)):
+        raise ValueError("invalid public account")
+    try:
+        key_bytes = bytes.fromhex(trusted)
+        fingerprint_bytes = bytes.fromhex(fingerprint)
+    except ValueError:
+        raise ValueError("invalid public account") from None
+    if (len(key_bytes) != 33 or key_bytes[0] not in (2, 3)
+            or len(fingerprint_bytes) != 4 or not xpub.startswith("tpub")
+            or not xpub.isascii() or not xpub.isalnum()):
+        raise ValueError("invalid public account")
+    return trusted, fingerprint, xpub
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("0.12", "0.16"), default="0.12")
     parser.add_argument("--check-runtime", action="store_true", help="verify pinned runtime files without importing or accessing a card")
     parser.add_argument("--verify-signatures", action="store_true", help="independently verify public Rust signature records from stdin; no card access")
-    parser.add_argument("--reset-public-test-card", action="store_true", help="DESTRUCTIVE: owner-authorized 0.16 ACR39U test-card cleanup, requires OMS_P8_PHYSICAL_CARD consent")
+    account_or_reset = parser.add_mutually_exclusive_group()
+    account_or_reset.add_argument("--account-file", help="read the independent public account JSON for the card judge")
+    account_or_reset.add_argument("--reset-public-test-card", action="store_true", help="DESTRUCTIVE: owner-authorized 0.16 ACR39U test-card cleanup, requires OMS_P8_PHYSICAL_CARD consent")
     parser.add_argument("trusted", nargs="?")
     parser.add_argument("fingerprint", nargs="?")
     parser.add_argument("xpub", nargs="?")
     args = parser.parse_args()
+    if args.account_file:
+        if args.check_runtime or args.verify_signatures or any((args.trusted, args.fingerprint, args.xpub)):
+            parser.error("--account-file is only valid for the card judge without positional account values")
+        args.trusted, args.fingerprint, args.xpub = load_public_account(args.account_file)
     version = select_runtime(args.profile)
     if args.check_runtime:
         print(f"REFERENCE_RUNTIME_PASS {args.profile} {version}")
@@ -189,7 +228,7 @@ def main():
         del pin[-1:]
     cc = None
     try:
-        cc = CardConnector(loglevel=logging.CRITICAL, card_filter="satochip")
+        cc = create_satochip_connector(CardConnector)
         wait_for_channel(cc, args.profile)
         _, sw1, sw2, status = cc.card_get_status()
         expected = (0, 12, 0, 5) if args.profile == "0.12" else (0, 16, 0, 1)

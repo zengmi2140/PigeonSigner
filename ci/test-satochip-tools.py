@@ -24,6 +24,39 @@ class Tools(unittest.TestCase):
             raise AssertionError(f"expected one pysatochip source for {profile}")
         return sources[0]
 
+    def test_public_account_file_and_invalid_inputs(self):
+        spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
+        reference = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reference)
+        account = {
+            "authentikey": "02" + "11" * 32,
+            "master_fingerprint": "12345678",
+            "path": "m/84h/1h/0h",
+            "tpub": "tpub1234",
+        }
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "account.json"
+            path.write_text(json.dumps(account))
+            self.assertEqual(reference.load_public_account(path),
+                             (account["authentikey"], account["master_fingerprint"], account["tpub"]))
+            for key, value in (("path", "m/86h/1h/0h"), ("authentikey", "zz"),
+                               ("authentikey", "04" + "11" * 32),
+                               ("master_fingerprint", "1234"), ("tpub", "xpub123"),
+                               ("tpub", None)):
+                path.write_text(json.dumps({**account, key: value}))
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    reference.load_public_account(path)
+            path.write_text("{")
+            with self.assertRaises(ValueError):
+                reference.load_public_account(path)
+            script = ROOT / "ci/satochip-reference.py"
+            for options in (("--reset-public-test-card",), ("--check-runtime",),
+                            ("--verify-signatures",), ("positional",)):
+                result = subprocess.run([sys.executable, str(script), "--account-file", str(path), *options],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("tpub1234", result.stdout + result.stderr)
+
     def test_cleanup_binds_identity_and_never_replays_unknown_reset(self):
         spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
         reference = importlib.util.module_from_spec(spec)
@@ -55,6 +88,29 @@ class Tools(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             reference.reset_once(cc, expected)
         self.assertEqual(cc.resets, 1)
+
+    def test_connector_options_match_both_pinned_client_generations(self):
+        spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
+        reference = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reference)
+
+        class LegacyConnector:
+            def __init__(self, client=None, loglevel=None):
+                self.client = client
+                self.loglevel = loglevel
+
+        class CurrentConnector:
+            def __init__(self, client=None, loglevel=None, card_filter=None):
+                self.client = client
+                self.loglevel = loglevel
+                self.card_filter = card_filter
+
+        legacy = reference.create_satochip_connector(LegacyConnector)
+        current = reference.create_satochip_connector(CurrentConnector)
+        self.assertEqual(legacy.loglevel, reference.logging.CRITICAL)
+        self.assertEqual(current.loglevel, reference.logging.CRITICAL)
+        self.assertFalse(hasattr(legacy, "card_filter"))
+        self.assertEqual(current.card_filter, "satochip")
 
     def test_lazy_and_eager_channel_bootstrap_before_pin(self):
         spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")

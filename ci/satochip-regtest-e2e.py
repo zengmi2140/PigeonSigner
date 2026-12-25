@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Manual dedicated-card CLI/Core judge. PIN handling stays in ignored Rust tests.
 
-Run after recording the owner-authorized test identity and Sparrow references
-in docs/local/stage4-test-card.md. Requires macOS script, Core, and the ACR39U.
+Run with an owner-authorized test-card file. The default is the legacy 0.12
+file; 0.16 requires --card-file. Requires macOS script, Core, and the ACR39U.
 No card initialization, network peers, real assets, or secret command arguments.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,36 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
+LEGACY_CARD = ROOT / "docs/local/stage4-test-card.md"
+
+
+def options(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=("0.12", "0.16"), default="0.12")
+    parser.add_argument("--card-file", type=Path)
+    parser.add_argument("--account-type", choices=("p2wpkh", "p2tr"), default="p2wpkh")
+    args = parser.parse_args(argv)
+    if args.profile == "0.16" and args.card_file is None:
+        parser.error("0.16 requires an independent --card-file")
+    if args.profile == "0.12" and args.account_type != "p2wpkh":
+        parser.error("0.12 supports only p2wpkh in this runner")
+    args.card_file = (args.card_file or LEGACY_CARD).resolve(strict=True)
+    if args.profile == "0.16" and (args.card_file == LEGACY_CARD.resolve()
+                                   or (LEGACY_CARD.exists() and args.card_file.samefile(LEGACY_CARD))):
+        parser.error("0.16 cannot use the legacy 0.12 card file")
+    return args
+
+
+def signature_for_input(item, account_type):
+    if account_type == "p2tr":
+        value = item.get("taproot_key_path_sig")
+        if not value or item.get("partial_signatures"):
+            raise RuntimeError("expected one Taproot key-path signature")
+        return bytes.fromhex(value)
+    values = item.get("partial_signatures", {})
+    if len(values) != 1 or item.get("taproot_key_path_sig"):
+        raise RuntimeError("expected one ECDSA signature")
+    return bytes.fromhex(next(iter(values.values())))
 
 
 def check(condition, message):
@@ -23,8 +54,12 @@ def check(condition, message):
 
 
 def main():
+    args = options()
     subprocess.run(["cargo", "build", "--locked", "-q", "-p", "oms-cli"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(prefix="oms-card-regtest-") as work:
+        # Detect changes without reading or copying the PIN in Python.
+        original = args.card_file.stat()
+        identity = (original.st_dev, original.st_ino, original.st_size, original.st_mtime_ns)
         data = Path(work) / "node"
         data.mkdir()
         with socket.socket() as sock:
@@ -42,12 +77,24 @@ def main():
 
         def card_test(name, **extra):
             log = Path(work) / (name + ".txt")
-            env = dict(os.environ, OMS_CARD_CLI_OUTPUT=str(log), **extra)
+            current = args.card_file.stat()
+            check((current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) == identity,
+                  "test card file unchanged")
+            env = dict(os.environ, OMS_CARD_CLI_OUTPUT=str(log),
+                       OMS_CARD_FILE=str(args.card_file), OMS_CARD_PROFILE=args.profile,
+                       OMS_CARD_FILE_SIZE=str(original.st_size),
+                       OMS_CARD_FILE_MTIME_NS=str(original.st_mtime_ns),
+                       OMS_CARD_FILE_DEVICE=str(original.st_dev),
+                       OMS_CARD_FILE_INODE=str(original.st_ino),
+                       OMS_CARD_ACCOUNT_TYPE=args.account_type, **extra)
             result = subprocess.run(
                 ["cargo", "test", "--locked", "-p", "oms-cli", "--test", "satochip_hardware",
                  name, "--", "--ignored", "--exact"], cwd=ROOT, env=env,
                 capture_output=True, timeout=180)
             check(result.returncode == 0, name + " succeeded (wallet output withheld)")
+            current = args.card_file.stat()
+            check((current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) == identity,
+                  "test card file remained unchanged")
             return log.read_text()
 
         node = subprocess.Popen(
@@ -69,7 +116,9 @@ def main():
             descriptor = next(line.split(": ", 1)[1] for line in account.splitlines()
                               if line.startswith("descriptor: "))
             body = descriptor.split("#")[0]
-            check(body.endswith("/<0;1>/*)"), "CLI returns multipath BIP84 descriptor")
+            prefix = "tr(" if args.account_type == "p2tr" else "wpkh("
+            check(body.startswith(prefix) and body.endswith("/<0;1>/*)"),
+                  "CLI returns expected multipath descriptor")
             rpc("createwallet", "wallet_name=watch", "disable_private_keys=true", "blank=true")
             requests = []
             for chain, internal in (("0", False), ("1", True)):
@@ -106,8 +155,8 @@ def main():
                       "CLI signs all inputs and independently proves change")
                 signatures = signed.read_text().strip()
                 decoded = rpc("decodepsbt", "psbt=" + signatures)
-                check(all(len(item.get("partial_signatures", {})) == 1 for item in decoded["inputs"]),
-                      "each input has one card signature")
+                card_signatures = [signature_for_input(item, args.account_type) for item in decoded["inputs"]]
+                check(len(card_signatures) == inputs, "each input has one card signature")
                 combined = rpc("combinepsbt", "txs=" + json.dumps([funded["psbt"], signatures]))
                 final_psbt = rpc("finalizepsbt", "psbt=" + combined, "extract=false")
                 analysis = rpc("analyzepsbt", "psbt=" + final_psbt["psbt"])
@@ -117,7 +166,7 @@ def main():
                 check(final["complete"], "Core finalizepsbt completes")
                 accepted = rpc("testmempoolaccept", "rawtxs=" + json.dumps([final["hex"]]))
                 check(accepted[0]["allowed"], "Core testmempoolaccept accepts all card signatures")
-                signature = bytes.fromhex(next(iter(decoded["inputs"][0]["partial_signatures"].values())))
+                signature = card_signatures[0]
                 damaged = bytearray(signature)
                 damaged[10] ^= 1
                 raw = bytes.fromhex(final["hex"])
