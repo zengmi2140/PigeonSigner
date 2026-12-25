@@ -63,7 +63,7 @@ fun checkPublicCopy() {
     formatted(R.string.account_mode_multisig_threshold, "2-of-3 多签", "2-of-3 multisig", 2, 3)
     expect(R.string.account_export_hint, "请用观察钱包扫描二维码导入账户。", "Scan this QR code with a watch-only wallet to import the account.")
     expect(R.string.account_export_mode_text, "静态文本", "Static text")
-    expect(R.string.account_export_mode_account, "UR 动态码", "UR animated")
+    expect(R.string.account_export_mode_account, "UR 动态码", "Animated UR")
     expect(R.string.account_export_qr_description, "账户二维码", "Account QR code")
     expect(R.string.common_my_wallets, "我的钱包", "My wallets")
     expect(R.string.common_offline_ready, "离线设置符合要求", "Offline settings meet requirements")

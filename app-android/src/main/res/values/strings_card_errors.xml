@@ -16,7 +16,7 @@
   <string name="card_error_title_word">Invalid recovery phrase input</string>
   <string name="card_error_title_checksum">Recovery phrase checksum error</string>
   <string name="card_error_title_passphrase">Invalid passphrase format</string>
-  <string name="card_error_title_codepoint">Invalid character number</string>
+  <string name="card_error_title_codepoint">Invalid Unicode code point</string>
   <string name="card_error_title_account">Invalid account number</string>
   <string name="card_error_title_identity">Card identity mismatch</string>
   <string name="card_error_title_pin">Invalid PIN format</string>
@@ -60,7 +60,7 @@
   <string name="card_error_message_uninitialized_other">This card has not been initialized.\nNo PIN was sent and the card was not modified.\nOpen Card tools → Initialize new card to set a PIN and write the recovery phrase.</string>
   <string name="card_error_message_version">This card chip version or configuration is unsupported.\nThe connection was safely closed and card data is unaffected.\nUse a supported hardware card.</string>
   <string name="card_error_message_model">The card model differs from the selected version.\nThe connection was safely closed. No PIN was sent and the card is unaffected.\nGo back and select or automatically identify the card model.</string>
-  <string name="card_error_message_nfc">NFC on this card is disabled or unavailable.\nThe wallet and funds on the card are unaffected.\nCheck or address this with a computer card reader.</string>
+  <string name="card_error_message_nfc">NFC on this card is disabled or unavailable.\nYour wallet and funds are unaffected.\nUse a card reader connected to a computer to check the card.</string>
   <string name="card_error_message_2fa">This card has two-factor authentication (2FA) enabled, which is unsupported.\nThe connection was safely closed and no PIN was sent.\nUse a card without 2FA or restore from backup.</string>
   <string name="card_error_message_wrong_pin">The card rejected the incorrect PIN.\nYour funds are unaffected. Avoid repeated guesses.\nCheck the PIN before entering it again.</string>
   <string name="card_error_message_pin_locked_keycard">The card PIN is locked.\nYour card wallet and on-chain funds are unaffected.\nIf this card is saved on this device, open Card tools → My cards and its details to reset the PIN with the 12-digit PUK. A locked card not saved here cannot be unlocked from that entry. Without the PUK, use your recovery phrase backup to restore after Reset card.</string>

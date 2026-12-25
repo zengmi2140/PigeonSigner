@@ -12,7 +12,7 @@
     <string name="account_type_legacy_multisig">Legacy multisig · P2SH</string>
     <string name="account_type_nested_multisig">Nested multisig · P2SH-P2WSH</string>
     <string name="account_type_native_multisig">Native SegWit · P2WSH</string>
-    <string name="account_type_hint_native_single">Addresses start with %1$s. Lower fees and the mainstream default.</string>
+    <string name="account_type_hint_native_single">Addresses start with %1$s. A widely used default with lower fees.</string>
     <string name="account_type_hint_taproot">Addresses start with %1$s. Newer format with stronger multi-input verification.</string>
     <string name="account_type_hint_nested_single">Addresses start with %1$s. Compatible with older watch-only wallets.</string>
     <string name="account_type_hint_legacy_single">Addresses start with %1$s. Use only when required by an older wallet.</string>
@@ -37,7 +37,7 @@
     <string name="account_descriptor_toggle">View multisig wallet descriptor</string>
     <string name="account_multisig_threshold_label">Signing threshold</string>
     <string name="account_multisig_pending_title">Multisignature policy not imported</string>
-    <string name="account_multisig_pending_body">This device cannot verify the other cosigners or change ownership until a multisig policy is imported.</string>
+    <string name="account_multisig_pending_body">Until you import the multisig configuration, this device cannot verify the other cosigners or determine which change outputs belong to this wallet.</string>
     <string name="account_multisig_import">Import multisig configuration</string>
     <string name="account_multisig_continue_risk">Understand the risk and continue scanning</string>
     <string name="account_multisig_receive_pending">A multisig receive address is available after you save and import the other cosigners’ policy.</string>
@@ -56,8 +56,8 @@
     <string name="account_wallet_temporary_cleared">Temporary · cleared when you leave</string>
     <string name="account_wallet_temporary_use">Use temporarily</string>
     <string name="account_wallet_saved_to_profiles">Save to My wallets</string>
-    <string name="account_wallet_saved_policy_continue">Save as pending to continue without tapping next time</string>
-    <string name="account_wallet_saved_review_without_card">Review transactions without tapping next time</string>
+    <string name="account_wallet_saved_policy_continue">Save now and finish setup later without tapping your card again</string>
+    <string name="account_wallet_saved_review_without_card">Review transactions without tapping your card again</string>
     <string name="account_wallet_change_account_notice">Changing the account on a card requires re-entering the PIN and tapping the card again.</string>
     <string name="account_wallet_session_save">Saving…</string>
     <string name="account_wallet_export_local_cosigner">Export this device’s multisig public key</string>
@@ -81,7 +81,7 @@
     <string name="account_address_verification">Address verification</string>
     <string name="account_address_searching">Searching…</string>
     <string name="account_address_invalid_title">This is not a valid Bitcoin address</string>
-    <string name="account_address_invalid_body">Scan a valid Bitcoin address or bitcoin: payment code.</string>
+    <string name="account_address_invalid_body">Scan a QR code containing a valid Bitcoin address or bitcoin: URI.</string>
     <string name="account_address_failed_title">Could not verify address</string>
     <string name="account_address_failed_body">Verification failed. Scan again.</string>
     <string name="account_address_match_title">Address belongs to this wallet</string>
@@ -109,7 +109,7 @@
     <string name="account_wallet_name_placeholder">Enter wallet name</string>
     <string name="account_wallet_description_remove_local">Remove this wallet record from this device only. The hardware card’s keys are unchanged.</string>
     <string name="account_export_reuse_key">Create another multisig wallet with this public key</string>
-    <string name="account_export_mode_account">UR animated</string>
+    <string name="account_export_mode_account">Animated UR</string>
     <string name="account_export_mode_text">Static text</string>
     <string name="account_export_hint">Scan this QR code with a watch-only wallet to import the account.</string>
     <string name="account_export_failed">Could not create QR code. Return to the wallet and try again.</string>

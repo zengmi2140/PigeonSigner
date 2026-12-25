@@ -16,10 +16,10 @@
     <string name="settings_group_help_about">Help and about</string>
     <string name="settings_usage_summary">From setting up your card to signing and broadcasting a transaction</string>
     <string name="settings_safety_summary">Device requirements, backup storage, and risks</string>
-    <string name="settings_about_version_summary">Version %1$s · installer certificate fingerprint check</string>
+    <string name="settings_about_version_summary">Version %1$s · app signing certificate fingerprint check</string>
     <string name="settings_about_tagline">Use with a watch-only wallet to transfer accounts and transactions offline by QR code.</string>
     <string name="settings_version_label">Version</string>
-    <string name="settings_certificate_fingerprint_title">Installer signing certificate fingerprint (SHA-256)</string>
+    <string name="settings_certificate_fingerprint_title">App signing certificate fingerprint (SHA-256)</string>
     <string name="settings_license_summary">Third-party components and brand notices</string>
     <string name="settings_certificate_unavailable">Could not read the signing certificate</string>
     <string name="settings_mpl_source">MPL source code</string>

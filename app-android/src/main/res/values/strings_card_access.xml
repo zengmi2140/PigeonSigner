@@ -1,6 +1,6 @@
 <resources>
     <string name="card_access_unsupported_account">This card does not support the selected account type. Select another account.</string>
-    <string name="card_access_read_incomplete">The account read did not finish. Enter the PIN again and tap the card.</string>
+    <string name="card_access_read_incomplete">Couldn’t finish reading the account. Enter the PIN again and tap the card.</string>
     <string name="card_access_signing_ended">This signing session has ended. Import the transaction again.</string>
     <string name="card_access_resume_authorization">Authorization or signing was interrupted. Check the card and tap it again. The verified PIN is retained only for this interrupted transaction.</string>
     <string name="card_access_repeat_authorization">Authorization or signing was interrupted. Check the card and enter the PIN again.</string>
@@ -63,7 +63,7 @@
     <string name="card_access_leave_title">Clear and leave?</string>
     <string name="card_access_leave_body">This clears the temporary wallet and transaction records. The wallet on the card and funds on the blockchain are unaffected.</string>
     <string name="card_access_leave_clear">Clear and leave</string>
-    <string name="card_access_exit_title">Exit this process?</string>
+    <string name="card_access_exit_title">End this session?</string>
     <string name="card_access_exit_body">This clears the current session and returns home. The wallet on the card is unaffected.</string>
     <string name="card_access_stopping">Stopping. Wait for the card connection to close.</string>
     <string name="card_access_steps">%1$s: step %2$s of %3$s. %4$s.</string>

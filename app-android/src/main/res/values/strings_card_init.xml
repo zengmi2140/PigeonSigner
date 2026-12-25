@@ -121,7 +121,7 @@
     <string name="card_init_verify_reason">This card has no wallet yet. Verify the existing PIN before choosing whether to create or import a recovery phrase.</string>
     <string name="card_init_tap_verify">Tap card to verify</string>
     <string name="card_init_verifying_pin">Verifying PIN</string>
-    <string name="card_init_unregistered_warning">Set the everyday PIN on a card whose identity is not saved. Work in a private, secure environment.</string>
+    <string name="card_init_unregistered_warning">Set your card PIN. This card’s identity hasn’t been saved. Work in a private, secure environment.</string>
     <string name="card_init_setup_only">Only the PIN will be set. No wallet will be written.</string>
     <string name="card_init_pin_loss">A forgotten or locked PIN cannot be unlocked. Keep your backup safe.</string>
     <string name="card_init_why_setup">Why set the PIN first?</string>

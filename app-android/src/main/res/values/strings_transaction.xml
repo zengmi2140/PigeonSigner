@@ -15,7 +15,7 @@
     <string name="tx_repeated_unverified_tx">You already signed this transaction in this session. The input amounts were unverified. To protect you from fee manipulation, this device won’t sign it again. If you need to start over, end this session first.</string>
     <string name="tx_amount_out_of_range">The amount exceeds the total supply of bitcoin.</string>
     <string name="tx_negative_fee">Total outputs exceed total inputs.</string>
-    <string name="tx_unsupported_sighash">%1$s requests an unsupported sighash type. ECDSA supports only ALL. Taproot supports DEFAULT and ALL.</string>
+    <string name="tx_unsupported_sighash">%1$s requests an unsupported sighash type. This signer only supports ALL for ECDSA and DEFAULT or ALL for Taproot.</string>
     <string name="tx_path_outside_wallet">%1$s is marked as belonging to this wallet, but its derivation path is outside this account’s receive and change branches.</string>
     <string name="tx_forged_claim">%1$s is marked as belonging to this wallet, but it does not match the wallet descriptor.</string>
     <string name="tx_duplicate_claim">%1$s lists more than one derivation path for this wallet.</string>

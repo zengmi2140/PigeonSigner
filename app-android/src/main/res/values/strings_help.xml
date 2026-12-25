@@ -94,7 +94,7 @@
   <string name="help_safety_topic8_p2">The app provides no custody, compensation, or recovery guarantee. Developers and contributors cannot restore lost recovery materials or reverse a confirmed on-chain transaction.</string>
   <string name="help_safety_topic8_p3">You assume the risks of using this software. Developers and contributors are not responsible for loss of funds or other damage caused by its use. Do not use it if you cannot accept these terms.</string>
   <string name="help_startup_title">Before you begin</string>
-  <string name="help_startup_details_title">Use risks and responsibilities</string>
+  <string name="help_startup_details_title">Risks and responsibilities</string>
   <string name="help_startup_details_action">Read the full risks and responsibilities</string>
   <string name="help_startup_back">Back to the notice</string>
   <string name="help_startup_save_error">Could not save your acknowledgment. Please try again.</string>

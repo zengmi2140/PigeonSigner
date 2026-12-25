@@ -123,7 +123,7 @@
     <string name="card_manage_reset_connection_lost">Card connection interrupted or timed out. Check card status.</string>
     <string name="card_manage_channel_lost">Card connection interrupted or timed out. Remove the card and retry.</string>
     <string name="card_manage_imported">Import history</string>
-    <string name="card_manage_imported_record">Historical import records</string>
+    <string name="card_manage_imported_record">Import history</string>
     <string name="card_manage_cancel">Cancel</string>
     <string name="card_manage_cancel_change">Cancel change</string>
     <string name="card_manage_cancel_remove">Cancel removal</string>
