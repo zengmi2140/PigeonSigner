@@ -63,6 +63,7 @@ internal enum class SettingsPage(val titleRes: Int) {
     USAGE(R.string.settings_page_usage),
     BACKUP(R.string.help_usage_backup),
     SAFETY(R.string.settings_page_safety),
+    TERMS(R.string.settings_page_terms),
     ABOUT(R.string.settings_page_about),
     LICENSES(R.string.settings_page_licenses),
 }
@@ -164,6 +165,12 @@ internal enum class SettingsPage(val titleRes: Int) {
                         onClick = { open(SettingsPage.SAFETY) },
                     )
                     ListRow(
+                        icon = IconKind.DOCUMENT,
+                        title = stringResource(R.string.settings_page_terms),
+                        tag = "settings_terms",
+                        onClick = { open(SettingsPage.TERMS) },
+                    )
+                    ListRow(
                         icon = IconKind.PIGEON,
                         title = stringResource(R.string.settings_page_about),
                         subtitle = stringResource(R.string.settings_about_version_summary, version),
@@ -194,6 +201,7 @@ internal enum class SettingsPage(val titleRes: Int) {
                     )
                 }
             }
+            SettingsPage.TERMS -> TermsAndPrivacy()
             SettingsPage.ABOUT -> {
                 val context = LocalContext.current
                 val certFingerprint = remember(context) { apkSigningSha256(context) }
@@ -235,6 +243,32 @@ internal enum class SettingsPage(val titleRes: Int) {
             SettingsPage.LICENSES -> LicenseContents()
         }
     }
+}
+
+@Composable private fun TermsAndPrivacy() {
+    Sub(stringResource(R.string.help_terms_intro))
+    Text(stringResource(R.string.help_terms_heading), style = AppText.H1, color = DeepInk)
+    Text(stringResource(R.string.help_terms_custody_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_terms_custody))
+    Text(stringResource(R.string.help_terms_risk_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_terms_risk))
+    Text(stringResource(R.string.help_terms_third_party_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_terms_third_party))
+    Text(stringResource(R.string.help_terms_warranty_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_terms_warranty))
+    Text(stringResource(R.string.help_terms_license_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_terms_license))
+    Text(stringResource(R.string.help_privacy_heading), style = AppText.H1, color = DeepInk)
+    Text(stringResource(R.string.help_privacy_collection_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_privacy_collection))
+    Text(stringResource(R.string.help_privacy_local_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_privacy_local))
+    Text(stringResource(R.string.help_privacy_permissions_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_privacy_permissions))
+    Text(stringResource(R.string.help_privacy_exchange_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_privacy_exchange))
+    Text(stringResource(R.string.help_privacy_delete_title), style = AppText.Body.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+    Sub(stringResource(R.string.help_privacy_delete))
 }
 
 @Composable private fun GroupLabel(text: String) {

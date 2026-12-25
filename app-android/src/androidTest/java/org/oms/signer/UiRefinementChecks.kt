@@ -44,6 +44,13 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ui.clickTag("settings_usage", activity.getString(R.string.settings_page_usage))
         checkUserGuide(test, ui)
         ui.seek(R.string.settings_group_help_about)
+        ui.seek(R.string.settings_page_terms)
+        ui.clickTag("settings_terms", activity.getString(R.string.settings_page_terms))
+        ui.seek(R.string.help_terms_heading)
+        ui.seek(R.string.help_privacy_heading)
+        ui.seek(R.string.help_privacy_delete_title)
+        ui.clickTag("chrome_BACK", activity.getString(R.string.common_back))
+        ui.seek(R.string.settings_page_about)
         ui.clickTag("settings_about", activity.getString(R.string.settings_page_about))
         ui.seek(activity.getString(R.string.settings_certificate_fingerprint_title))
         // The same title also appears in a non-clickable row above the actual link.

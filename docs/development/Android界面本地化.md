@@ -32,7 +32,7 @@
 | 文案归属 | 模块 |
 | --- | --- |
 | 顶栏、共享动作、离线门禁与通用无障碍描述 | `common` |
-| 语言菜单、设置与关于、用前须知与安全说明 | `language`、`settings`、`help` |
+| 语言菜单、设置与关于、用前须知、安全说明与使用条款及隐私政策 | `language`、`settings`、`help` |
 | 钱包工作台与详情、账户导出、地址与多签配置 | `wallet`、`account` |
 | 卡片识别与信任、开卡与恢复、记录与凭据管理、共用错误 | `card_access`、`card_init`、`card_manage`、`card_errors` |
 | 扫码与播放、交易拒绝、审核与警告、签名与回传 | `scan`、`transaction`、`review`、`signing` |
