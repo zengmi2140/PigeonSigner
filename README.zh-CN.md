@@ -58,9 +58,9 @@ Pigeon Signer 根据事先独立登记的钱包核验交易。收到的 PSBT 不
 
 | 卡片与适配目标版本 | 已有验证记录 |
 | --- | --- |
-| Satochip 0.12 | 模拟器测试、桌面 PC/SC BIP84 交叉验证，以及 Android 16 实体测试机 24 词初始化写卡、P2WPKH 单签与多输入移卡续签实测通过 |
-| Satochip 0.16 | 模拟器测试、桌面 PC/SC BIP84/BIP86 交叉验证，以及 Android 16 实体测试机 P2TR 多输入移卡续签实测通过（空白卡设 PIN 与恢复出厂未测） |
-| Keycard 4.0 | 桌面 PC/SC 与 Android 16 实体测试机开卡、P2TR 移卡续签、原生 P2WSH 2-of-2 光学双签、多签异常核验、大容量 BBQr／UR 回传及离线 Bitcoin Core 31.1 独立核验均已通过（自签测试卡，未覆盖官方生产卡） |
+| Satochip 0.12 | 真卡初始化、P2WPKH 单签与移卡续签 |
+| Satochip 0.16 | 真卡 P2TR 单签与移卡续签，未测空白卡设 PIN 和恢复出厂 |
+| Keycard 4.0 | 自签测试卡开卡、P2TR 移卡续签及 P2WSH 2-of-2 多签，未覆盖官方生产卡 |
 
 各项操作的实测范围见[当前状态与待办](docs/06-当前状态与待办.md)。某个 Applet 或设备的测试结果不能推及其他版本。
 
@@ -79,7 +79,8 @@ Pigeon Signer 根据事先独立登记的钱包核验交易。收到的 PSBT 不
 
 ## 从源码构建
 
-按照 [macOS 快速开始指南](docs/development/快速开始.md)配置开发环境并构建 Android 应用。构建本身不需要手机、智能卡或读卡器。
+- 首次开发请按[快速开始](docs/development/快速开始.md)在 macOS 或 Linux 上构建，无需手机、智能卡或读卡器。
+- 使用 Docker 复现构建或独立核验 APK，请看[固定环境与可重复构建](docs/development/固定环境与可重复构建.md)。
 
 安装项目指定的 [Rust 工具链](rust-toolchain.toml)后，可在仓库根目录单独运行交易核心测试。
 

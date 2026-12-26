@@ -58,9 +58,9 @@ The signing workflow requires a dedicated Android phone with NFC and a camera. P
 
 | Card and target version | Evidence to date |
 | --- | --- |
-| Satochip 0.12 | Simulator tests, desktop PC/SC BIP84 cross-checks, and Android 16 physical tests covering 24-word setup/write, P2WPKH single-sig, and multi-input tap-resume |
-| Satochip 0.16 | Simulator tests, desktop PC/SC BIP84/BIP86 cross-checks, and Android 16 physical P2TR multi-input tap-resume (blank-card PIN setup and factory reset untested) |
-| Keycard 4.0 | Desktop PC/SC and Android 16 physical tests covering setup, P2TR tap-resume, native P2WSH 2-of-2 optical multisig, multisig error checks, large BBQr/UR round-trips, and offline Bitcoin Core 31.1 verification (self-signed card; official production cards untested) |
+| Satochip 0.12 | Physical card setup, P2WPKH signing and resuming after card removal |
+| Satochip 0.16 | P2TR signing and resuming after card removal on a physical card. Blank-card PIN setup and factory reset remain untested. |
+| Keycard 4.0 | Setup, P2TR signing with tap-resume and P2WSH 2-of-2 multisig on a self-signed test card. Official production cards remain untested. |
 
 Check [test coverage and limitations](docs/06-当前状态与待办.md) for the specific operations tested. Results for one applet or device do not establish compatibility with other versions.
 
@@ -79,7 +79,10 @@ See the [architecture](docs/03-架构设计.md) and [code map](docs/development/
 
 ## Getting started
 
-The linked guides are currently in Chinese. Follow the [macOS build guide](docs/development/快速开始.md) to build the Android app. You can build it without a phone, card, or reader.
+The build guides are in Chinese.
+
+- To develop on macOS or Linux, follow the [quick start](docs/development/快速开始.md). No phone, card, or reader is required.
+- To reproduce a build in Docker or independently verify an APK, see [reproducible builds](docs/development/固定环境与可重复构建.md).
 
 With the pinned [Rust toolchain](rust-toolchain.toml), run the transaction core tests from the repository root.
 

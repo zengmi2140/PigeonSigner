@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from urllib.parse import unquote
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -92,6 +93,65 @@ def extract_section(text: str, heading: str) -> str:
     return "\n".join(out)
 
 
+PUBLIC_LINKS = (
+    "TERMS.md", "PRIVACY.md", "SECURITY.md", "CONTRIBUTING.md",
+    "docs/06-当前状态与待办.md", "docs/development/快速开始.md",
+    "docs/development/固定环境与可重复构建.md",
+)
+WARNINGS = {
+    "README.md": ("Internal testing only", "Do not use real funds", "not had an independent security audit", "written by AI"),
+    "README.zh-CN.md": ("仅供内部测试", "禁止用于真实资产", "未经独立安全审计", "主要由 AI 编写"),
+}
+
+
+def check_readme(name, text, errors):
+    warning = " ".join(line for line in text.splitlines() if line.startswith(">"))
+    for phrase in WARNINGS[name]:
+        if phrase not in warning:
+            errors.append(f"{name}: review safety warning: missing {phrase!r}")
+    links = {unquote(link.split("#")[0]) for link in LINK_RE.findall(text)}
+    for target in PUBLIC_LINKS:
+        if target not in links:
+            errors.append(f"{name}: missing navigation to {target}")
+
+
+def check_policy(name, xml, errors):
+    try:
+        resources = ET.fromstring(xml)
+    except ET.ParseError as exc:
+        errors.append(f"{name}: {exc}")
+        return
+    for key in ("help_terms_risk", "help_privacy_collection"):
+        if not resources.findtext(f"string[@name='{key}']", "").strip():
+            errors.append(f"{name}: missing policy resource {key}")
+
+
+def check_evidence(text, errors):
+    # Shallow CI checkouts can validate syntax but lack historical commits.
+    shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip()
+    for oid in sorted(set(re.findall(r"(?:基线|提交)\s*`([^`]+)`", text))):
+        if not re.fullmatch(r"[0-9a-f]{7,40}", oid):
+            errors.append(f"验收证据.md: invalid commit ID {oid}")
+        elif shallow == b"false" and subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{oid}^{{commit}}"],
+            cwd=ROOT, stdout=subprocess.DEVNULL,
+        ).returncode:
+            errors.append(f"验收证据.md: unknown commit {oid}")
+
+
+def check_apks(project, gradle, guide, errors):
+    versions = re.search(r'versionName\s*=\s*if\s*\([^)]+\)\s*"([^"]+)"\s*else\s*"([^"]+)"', gradle)
+    suffix = re.search(r'versionNameSuffix\s*=\s*"([^"]+)"', gradle)
+    if not project or not versions or not suffix:
+        errors.append("cannot determine APK name or build variants from Gradle")
+        return
+    special, base = versions.groups()
+    for value in (f"debug/{project}-debug.apk", f"release/{project}-release-unsigned.apk",
+                  f"{project}-release.apk", special, base + suffix.group(1)):
+        if value not in guide:
+            errors.append(f"发布验收.md: missing Gradle artifact or version {value}")
+
+
 def check_key_facts(errors: list[str]) -> int:
     checked = 0
 
@@ -159,7 +219,21 @@ def check_key_facts(errors: list[str]) -> int:
             if expected not in text:
                 errors.append(f"{rel}: missing package id `{expected}` from ci/android-package-id.txt")
 
-    return checked
+    for name in WARNINGS:
+        check_readme(name, (ROOT / name).read_text(encoding="utf-8"), errors)
+    for tag in sorted(loc_mod.EXPECTED_PRODUCT_LOCALES):
+        folder = loc_mod.locale_folder_for_tag(tag)
+        path = ROOT / "app-android/src/main/res" / folder / "strings_help.xml"
+        check_policy(path.relative_to(ROOT), path.read_text(encoding="utf-8"), errors)
+
+    testing = ROOT / "docs/development/testing"
+    check_evidence((testing / "验收证据.md").read_text(encoding="utf-8"), errors)
+    settings = (ROOT / "app-android/settings.gradle.kts").read_text(encoding="utf-8")
+    project = re.search(r'rootProject[.]name\s*=\s*"([^"]+)"', settings)
+    check_apks(project.group(1) if project else None,
+               (ROOT / "app-android/build.gradle.kts").read_text(encoding="utf-8"),
+               (testing / "发布验收.md").read_text(encoding="utf-8"), errors)
+    return checked + 4
 
 
 def main() -> int:
