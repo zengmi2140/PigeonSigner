@@ -1,90 +1,77 @@
-<p align="center"><img src="docs/assets/pigeon-signer.svg" width="96" alt="Pigeon Signer"></p>
+<p align="center"><img src="docs/assets/pigeon-signer.svg" width="88" alt="Pigeon Signer"></p>
 
 # Pigeon Signer
 
-**English** · [简体中文](README.zh-CN.md)
+**The missing screen for your Bitcoin smart card.**
 
-**Turn a dedicated offline Android phone and an NFC smart card into a Bitcoin signing device.**
+Use a dedicated offline Android phone to check the recipient, amount, change and fee on a screen you trust. Tap your NFC card to sign, then return the transaction to your watch-only wallet by QR code.
 
-Review transactions on the phone’s screen, tap your card to sign, and exchange transactions with your watch-only wallet using QR codes.
+[Website](https://pigeonsigner.com/) · [Download APK](https://github.com/zengmi2140/PigeonSigner/releases/latest) · [Verify APK](#verify-the-apk) · [Security model](#security-model) · [简体中文](README.zh-CN.md)
+
+[![Release](https://img.shields.io/github/v/release/zengmi2140/PigeonSigner)](https://github.com/zengmi2140/PigeonSigner/releases/latest)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-16775a)
+[![CI](https://img.shields.io/github/actions/workflow/status/zengmi2140/PigeonSigner/checks.yml?branch=main&label=CI)](https://github.com/zengmi2140/PigeonSigner/actions/workflows/checks.yml)
+[![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
 > [!WARNING]
-> **Pigeon Signer has not undergone an independent security audit.** Most of the code was written by AI. Software defects or mistakes can lead to loss of funds. Review the [security model](docs/02-威胁模型与安全边界.md) and [tested configurations](docs/development/testing/验收证据.md#兼容性与验证范围) before deciding whether to use it. If you proceed, use only small amounts.
+> **Public beta.** Pigeon Signer has not undergone an independent security audit. Most of the code was written by AI. Bugs or mistakes can lead to loss of funds. Review the [security model](docs/02-威胁模型与安全边界.md) and [tested configurations](docs/development/testing/验收证据.md#兼容性与验证范围). Start with a test wallet. If you use real funds, use only small amounts.
+
+![Interface preview with sample data showing wallet selection, payment and change review, and NFC card authorization](docs/assets/signing-flow.webp)
+
+*Interface preview using sample data from the [website demo](https://pigeonsigner.com/).*
 
 ## Why Pigeon Signer?
 
-Many Android phones already have a large screen, a camera, and an NFC reader. A smart card can store private keys and sign transactions. Pigeon Signer explores whether pairing the two can make a dedicated Bitcoin signing device accessible to people who already own a suitable phone.
+A smart card can hold your keys and sign a transaction, but it has no screen to show you what you’re signing. A spare phone with a camera and NFC can provide that screen while staying offline. Your watch-only wallet prepares and broadcasts transactions.
 
-The screen gives you room to check where your bitcoin will go. For example, if a wallet sends back change, Pigeon Signer checks the address against your registered wallet. **Any output it cannot verify as change appears as a payment.**
-
-A common signing interface lets developers add support for different cards while keeping the same transaction checks. The Rust components, protocol documentation, and test vectors are also available to developers building other Bitcoin tools.
-
-## How it works
-
-```mermaid
-sequenceDiagram
-    participant W as Watch-only wallet
-    participant P as Offline phone
-    participant C as NFC card
-    W->>P: QR · PSBT for review
-    P->>C: NFC · Request signatures after review
-    C->>P: NFC · Signatures
-    P->>W: QR · PSBT with verified signatures
-```
-
-1. **Prepare.** Create a partially signed Bitcoin transaction (PSBT) in a watch-only wallet such as Sparrow. Display it as a QR code.
-2. **Review and sign.** Scan the code with the offline phone. Check each recipient, the amounts, change, and fee. Read any warnings before entering your PIN and tapping the card.
-3. **Return.** The phone verifies each signature before adding it to the PSBT. Scan the result back into your wallet to collect any remaining signatures, finalize the transaction, and broadcast it when ready.
+Suppose your wallet labels an output as change. Pigeon Signer checks the address against the wallet you registered independently on the phone. **Any output it cannot verify as change appears as a payment.**
 
 ## Features
 
-- **Offline operation.** The Android app has no Internet permission. It checks that airplane mode is on and Wi-Fi and Bluetooth are off.
-- **Wallets.** Use a saved or temporary wallet. Single-signature options include Legacy, Nested SegWit, Native SegWit, and Taproot, depending on the card. Register a Native SegWit multisig wallet to review and partially sign transactions.
-- **Address verification.** Check a receiving address against a saved wallet without tapping your card.
-- **QR exchange.** Scan PSBTs in formats including UR and BBQr. Return signatures using UR `crypto-psbt`. See [QR formats](docs/protocols/二维码与数据交换.md) for import and export details.
-- **Networks and languages.** Bitcoin mainnet and Signet wallets are kept separate. The interface supports English and Simplified Chinese.
+- **Independent review.** Check each recipient, amount, change output and fee. Verify a receiving address against a saved wallet without tapping your card.
+- **Setup and recovery.** New wallets use randomness from both phone and card by default. You can restore a wallet from 12 or 24 recovery words.
+- **Multiple cards and wallets.** Manage Satochip and Keycard wallets together. Save a wallet or use it temporarily. Bitcoin mainnet and Signet wallets stay separate.
+- **Single-sig and multisig.** Choose Legacy, Nested SegWit, Native SegWit or Taproot, depending on the card. Register a Native SegWit multisig wallet to add your partial signature.
+- **Offline QR exchange.** Export public account details, scan transactions in formats including UR and BBQr, and return signed data as UR `crypto-psbt`. See [QR formats](docs/protocols/二维码与数据交换.md).
+
+## Getting started with Sparrow
+
+For a first run, use a single-signature test wallet with no real funds. Check the [hardware requirements](#supported-hardware-and-wallets) first.
+
+1. **Install the app.** [Download](https://github.com/zengmi2140/PigeonSigner/releases/latest) and [verify the APK](#verify-the-apk) on a separate computer. Transfer it to the dedicated phone and install it. Keep airplane mode on and Wi-Fi and Bluetooth off.
+2. **Add a wallet.** Tap an existing test card to read its account, or initialize a blank card and confirm your backup. Check the account details on the phone.
+3. **Set up Sparrow.** Export the public account by QR code and import it into Sparrow as a watch-only wallet. Compare the network, account details and receiving address on both devices.
+4. **Review and sign.** In Sparrow, display a partially signed Bitcoin transaction (PSBT v0) as a QR code. Scan it with the phone. Check all outputs, the fee and any warnings before entering your PIN and tapping the card.
+5. **Return the signature.** Scan the result back into Sparrow. Sparrow can finalize and broadcast the transaction. For a practice run, stop before broadcasting.
+
+### Verify the APK
+
+Download the APK and `SHA256SUMS` from the [same release](https://github.com/zengmi2140/PigeonSigner/releases/latest). Follow the commands under **Verification** on that page. Check the file’s SHA-256, the APK signature and the signing certificate fingerprint before installing. Stop if any check fails.
+
+## Supported hardware and wallets
+
+- **Phone** — Android 8.0 or later with NFC and a camera
+- **Satochip** — Protocol 0.12 or 0.16 with 2FA disabled
+- **Keycard** — Applet 4.0 or 4.0.1
+- **Watch-only wallets** — Sparrow, BlueWallet and Nunchuk
 
 ## Security model
 
-**You must trust the phone to show the correct recipient and amount.** The card cannot check those details for you. A compromised phone can mislead you even when it is offline.
+**You must trust the phone to show the correct recipient and amount.** The card cannot check those details. A compromised phone can mislead you even offline. The Android app has no Internet permission. It checks that airplane mode is on and Wi-Fi and Bluetooth are off.
 
-Private keys stay on the card during routine signing. When you set up or restore a wallet on a card, the phone briefly handles recovery words. The phone and its operating system must protect that sensitive input.
+Private keys stay on the card during routine signing. During setup or recovery, the phone briefly handles recovery words. The phone and its operating system must protect them.
 
-Pigeon Signer checks incoming transactions against a wallet registered independently of the PSBT. A transaction cannot define or change the wallet policy. Read the [security model](docs/02-威胁模型与安全边界.md) for the trust assumptions and recovery risks.
+A PSBT cannot create a wallet or change its policy. Without a complete multisig configuration, Pigeon Signer cannot confirm that the transaction belongs to the intended wallet or verify change. Read the [trust assumptions and recovery risks](docs/02-威胁模型与安全边界.md) before use.
 
-## Supported hardware
+## For developers
 
-The signing workflow requires a dedicated Android phone with NFC and a camera. Physical phone tests so far cover selected configurations on a single Android 16 (API 36) physical device.
+The [Android app](app-android/) calls Rust through UniFFI. The [transaction core](crates/oms-core/) validates PSBTs, identifies change, plans signing and verifies signatures. A card backend can refuse a request but cannot override the core’s decision.
 
-| Card and target version | Evidence to date |
-| --- | --- |
-| Satochip 0.12 | Physical card setup, P2WPKH signing and resuming after card removal |
-| Satochip 0.16 | P2TR signing and resuming after card removal on a physical card. Blank-card PIN setup and factory reset remain untested. |
-| Keycard 4.0 | Setup, P2TR signing with tap-resume and P2WSH 2-of-2 multisig on a self-signed test card. Official production cards remain untested. |
+- **Explore the code.** Follow the [architecture](docs/03-架构设计.md) and [code map](docs/development/代码导航.md), or compare the [Satochip](crates/oms-signer-satochip/) and [Keycard](crates/oms-signer-keycard/) implementations of the [signer API](crates/oms-signer-api/).
+- **Check an implementation.** Use the [protocol documentation](docs/protocols/), [public test vectors](test-vectors/README.md) and [independent verification methods](docs/05-开发方法与验收原则.md).
+- **Build from source.** Follow the [macOS and Linux quick start](docs/development/快速开始.md), [reproducible build guide](docs/development/固定环境与可重复构建.md) or [release checklist](docs/development/testing/发布验收.md#4-公开分发检查清单). The guides are in Chinese.
 
-Check [test coverage and limitations](docs/development/testing/验收证据.md#兼容性与验证范围) for the specific operations tested. Results for one applet or device do not establish compatibility with other versions.
-
-## Under the hood
-
-The [Android app](app-android/) uses UniFFI to call Rust. The transaction core decides what can be signed. A card backend can refuse a request but cannot override that decision.
-
-| Component | What to explore |
-| --- | --- |
-| [Transaction core](crates/oms-core/) | PSBT validation, change detection, signing plans, and signature verification |
-| [Signer API](crates/oms-signer-api/) | The shared contract for hardware backends |
-| [Satochip](crates/oms-signer-satochip/) and [Keycard](crates/oms-signer-keycard/) | NFC card implementations and [protocol documentation](docs/protocols/) |
-| [Public test vectors](test-vectors/README.md) | Cases you can reuse to compare implementations, with [independent verification methods](docs/05-开发方法与验收原则.md) |
-
-See the [architecture](docs/03-架构设计.md) and [code map](docs/development/代码导航.md) to trace a signing request across Kotlin and Rust.
-
-## Getting started
-
-The build guides are in Chinese.
-
-- To develop on macOS or Linux, follow the [quick start](docs/development/快速开始.md). No phone, card, or reader is required.
-- To reproduce a build in Docker or independently verify an APK, see [reproducible builds](docs/development/固定环境与可重复构建.md).
-
-With the pinned [Rust toolchain](rust-toolchain.toml), run the transaction core tests from the repository root.
+With the [pinned Rust toolchain](rust-toolchain.toml), run the core tests from the repository root without a phone, card or reader.
 
 ```sh
 cargo test --locked -p oms-core
@@ -94,26 +81,21 @@ See the [testing guide](docs/development/测试与验收.md) for additional chec
 
 ## Roadmap
 
-- Expand QR exchange testing to BlueWallet and Nunchuk.
-- Test additional Android devices, older Android versions, and official production cards.
-- Invite independent security reviews of the signing workflow and hardware card integrations.
-
-See the [release checklist](docs/development/testing/发布验收.md#4-公开分发检查清单) for APK verification and distribution requirements.
+- Test more phones and older Android versions.
+- Invite independent security reviews of transaction signing and card integrations.
 
 ## Contributing
 
-You can contribute without hardware. Start with a transaction test vector, review a wallet policy check, or document a QR compatibility issue. We also welcome work on card protocols, Android accessibility, and translations. Read the [contribution guide](CONTRIBUTING.md) before submitting changes.
+You can contribute without hardware. Add a test vector, review a wallet policy check or document a QR compatibility issue. We also welcome contributions to card protocols, accessibility and translations. Read the [contribution guide](CONTRIBUTING.md) before submitting changes.
+
+## Security reporting
+
+Report suspected vulnerabilities privately through the [security policy](SECURITY.md). Keep sensitive details out of public issues and pull requests.
 
 ## Terms and privacy
 
-Pigeon Signer is a non-custodial, offline Bitcoin signer. The Android app requires no account and does not request internet access.
-
-Before using it, review the [Terms of Use](TERMS.md), [Privacy Policy](PRIVACY.md), and [security model](docs/02-威胁模型与安全边界.md).
-
-## Security
-
-Report suspected vulnerabilities through the [security policy](SECURITY.md). Keep sensitive details out of public issues and pull requests.
+Pigeon Signer is non-custodial and requires no account. Review the [Terms of Use](TERMS.md) and [Privacy Policy](PRIVACY.md) before using it.
 
 ## License
 
-Choose [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) for the project code. See [third-party notices](THIRD_PARTY_NOTICES.md) for other code, data, and artwork.
+Choose [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) for the project code. See [third-party notices](THIRD_PARTY_NOTICES.md) for other code, data and artwork.
