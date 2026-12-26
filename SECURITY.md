@@ -14,10 +14,10 @@
 
 **请私下报告漏洞。** 如有紧急风险，请先停止受影响的操作。不要在 Issue、评论、PR、提交记录或构建日志中披露漏洞细节、利用代码或复现附件。
 
-- **没有私密联系方式时**，请在 [Issues](https://github.com/zengmi2140/PigeonSigner/issues) 新建空白 Issue，标题和正文只写「我需要报告一个安全问题，请提供私密联系方式」。等维护者确认私密接收方式后，再私下发送脱敏报告。
-- **已有私密联系方式时**，可直接联系维护者，按第 3 节提供脱敏信息。
+- **GitHub 私密漏洞报告（推荐）**：打开本仓库的 **Security → Advisories → Report a vulnerability**（或直接访问 [私密漏洞报告入口](https://github.com/zengmi2140/PigeonSigner/security/advisories/new)），按第 3 节提交脱敏信息。报告内容仅报告者与维护者可见，不会公开你的报告细节。
+- **已有私密联系方式时**：可直接联系维护者，按第 3 节提供脱敏信息。
 
-安全邮箱 `security@pigeonsigner.com` 和 GitHub 私密漏洞报告均尚未启用。请等本页确认渠道可用后再使用。项目暂不提供 PGP 公钥。
+项目当前通过 GitHub 私密漏洞报告统一接收漏洞反馈，暂不提供安全邮箱或 PGP 公钥。
 
 ## 3. 私密报告内容
 
