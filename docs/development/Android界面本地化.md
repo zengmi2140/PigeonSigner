@@ -85,4 +85,4 @@
 2. **补齐资源**。按 [locale_folder_for_tag](../../ci/check-localization.py) 选择目录。例如 `zh-Hans` 对应 `values-b+zh+Hans`。从默认英文提取可翻译键，补齐无障碍、系统提示、复数及错误恢复文案，不复制不可翻译常量。
 3. **同步打包与检查**。在 [build.gradle.kts](../../app-android/build.gradle.kts) 的 `localeFilters` 加入资源限定符（如 `b+zh+Hans`）。保留 [resources.properties](../../app-android/src/main/res/resources.properties) 的默认英文与自动生成的系统语言声明。同步检查脚本的 `EXPECTED_PRODUCT_LOCALES`、`LANGUAGE_SELF_NAMES` 和[正反例](../../ci/test-localization.py)。仅用于测试的语言不得进入产品包。
 4. **验证语言行为**。更新 [LanguageChecks.kt](../../app-android/src/test/java/org/oms/signer/i18n/LanguageChecks.kt) 的匹配用例与 [ResourceCopyChecks.kt](../../app-android/src/test/java/org/oms/signer/i18n/ResourceCopyChecks.kt) 的 XML 加载和文案断言。按[界面语言验收](testing/Android设备验收.md#5-界面语言)检查资源、双进程、系统设置与界面，并用 [check-package.py](../../ci/check-package.py) 核对 APK 语言声明。
-5. **同步支持范围**。验收通过并启用时更新本文、[产品规格](../01-产品规格.md#8-设置与帮助)和[当前阶段与限制](../06-当前状态与待办.md#1-当前阶段与使用限制)。
+5. **同步支持范围**。验收通过并启用时更新本文、[产品规格](../01-产品规格.md#8-设置与帮助)和[验收证据](testing/验收证据.md#兼容性与验证范围)。

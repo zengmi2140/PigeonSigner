@@ -9,7 +9,7 @@
 Review transactions on the phone’s screen, tap your card to sign, and exchange transactions with your watch-only wallet using QR codes.
 
 > [!WARNING]
-> **Internal testing only. Do not use real funds.** Testing is limited to the project owner and designated testers using unfunded wallets. Core camera-to-card signing flows have passed internal testing on a single Android 16 (API 36) physical device with Sparrow, but results only cover tested combinations. The project has not had an independent security audit, and most of its code was written by AI. No public APK is available.
+> **Pigeon Signer has not undergone an independent security audit.** Most of the code was written by AI. Software defects or mistakes can lead to loss of funds. Review the [security model](docs/02-威胁模型与安全边界.md) and [tested configurations](docs/development/testing/验收证据.md#兼容性与验证范围) before deciding whether to use it. If you proceed, use only small amounts.
 
 ## Why Pigeon Signer?
 
@@ -62,7 +62,7 @@ The signing workflow requires a dedicated Android phone with NFC and a camera. P
 | Satochip 0.16 | P2TR signing and resuming after card removal on a physical card. Blank-card PIN setup and factory reset remain untested. |
 | Keycard 4.0 | Setup, P2TR signing with tap-resume and P2WSH 2-of-2 multisig on a self-signed test card. Official production cards remain untested. |
 
-Check [test coverage and limitations](docs/06-当前状态与待办.md) for the specific operations tested. Results for one applet or device do not establish compatibility with other versions.
+Check [test coverage and limitations](docs/development/testing/验收证据.md#兼容性与验证范围) for the specific operations tested. Results for one applet or device do not establish compatibility with other versions.
 
 ## Under the hood
 
@@ -96,9 +96,9 @@ See the [testing guide](docs/development/测试与验收.md) for additional chec
 
 - Expand QR exchange testing to BlueWallet and Nunchuk.
 - Test additional Android devices, older Android versions, and official production cards.
-- Complete formal release signing, enable public vulnerability reporting, and invite external security review after the source is public.
+- Invite independent security reviews of the signing workflow and hardware card integrations.
 
-Follow [project status](docs/06-当前状态与待办.md) for results and outstanding work.
+See the [release checklist](docs/development/testing/发布验收.md#4-公开分发检查清单) for APK verification and distribution requirements.
 
 ## Contributing
 

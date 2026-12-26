@@ -115,7 +115,7 @@
   <string name="help_terms_custody_title">1. 自主管理资产</string>
   <string name="help_terms_custody">Pigeon Signer 仅提供比特币交易审核与签名功能，不托管你的资产，不代替你发起交易，也无法控制你的比特币。\n\n你需要自行保管硬件卡、助记词、密码短语、PIN 及其他恢复资料。开发者无法替你找回丢失的密钥或资产，也无法撤销已经确认的比特币交易。</string>
   <string name="help_terms_risk_title">2. 使用风险</string>
-  <string name="help_terms_risk">当前版本仅供内部测试，请勿用于真实资产。\n\n本软件尚未经过独立安全审计，主要代码由人工智能辅助编写。\n\n软件缺陷、设备故障、恶意程序、硬件卡安全问题或操作失误，都可能导致资产损失。\n\n请使用可信的专用离线设备和硬件卡，妥善备份恢复资料，并在每次签名前仔细核对收款地址、金额及手续费。</string>
+  <string name="help_terms_risk">本软件尚未经过独立安全审计，主要代码由人工智能辅助编写。请在使用前自行评估风险。\n\n软件缺陷、设备故障、恶意程序、硬件卡安全问题或操作失误，都可能导致资产损失。\n\n请使用可信的专用离线设备和硬件卡，妥善备份恢复资料，并在每次签名前仔细核对收款地址、金额及手续费。</string>
   <string name="help_terms_third_party_title">3. 第三方产品</string>
   <string name="help_terms_third_party">本软件可与第三方硬件卡、观察钱包及其他兼容软件配合使用。\n\n这些产品由各自的提供方开发和维护。Pigeon Signer 无法保证其安全性、可靠性或兼容性。</string>
   <string name="help_terms_warranty_title">4. 无担保与责任限制</string>

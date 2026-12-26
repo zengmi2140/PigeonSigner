@@ -20,7 +20,7 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 
 `m7-two-stage.json` 按负责人确认的统一会话流程固定正反向行为合同（保留历史文件名），供 Rust 单元测试读取。该合同来自项目要求，不是独立协议或真卡裁判；命令字节仍使用 `m7-init-vectors.json`，修改须按 05 第 2.1 节审批。
 
-这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；两次握手恢复身份的源码依据与未测范围见 [Satochip 协议](../../docs/protocols/Satochip.md)与 `docs/06-当前状态与待办.md` 第 3 节。
+这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；两次握手恢复身份的源码依据与未测范围见 [Satochip 协议](../../docs/protocols/Satochip.md)与[使用真实资产前的安全要求](../../docs/02-威胁模型与安全边界.md#使用真实资产前)。
 
 已提交的 `first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用当时的 OpenSSL 3.6.3 生成。当前重新运行会记录实际工具版本：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
 

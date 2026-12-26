@@ -10,9 +10,7 @@ You are responsible for keeping your hardware card, recovery phrase, passphrase,
 
 ## 2. Risks
 
-This build is for internal testing only. Do not use it with real funds.
-
-The software has not undergone an independent security audit. Most of the code was written with the help of AI.
+The software has not undergone an independent security audit. Most of the code was written with the help of AI. Assess the risks before deciding whether to use Pigeon Signer.
 
 Software bugs, device failures, malware, security issues with your hardware card, or mistakes can lead to loss of funds.
 

@@ -95,12 +95,12 @@ def extract_section(text: str, heading: str) -> str:
 
 PUBLIC_LINKS = (
     "TERMS.md", "PRIVACY.md", "SECURITY.md", "CONTRIBUTING.md",
-    "docs/06-当前状态与待办.md", "docs/development/快速开始.md",
+    "docs/development/testing/验收证据.md", "docs/development/testing/发布验收.md", "docs/development/快速开始.md",
     "docs/development/固定环境与可重复构建.md",
 )
 WARNINGS = {
-    "README.md": ("Internal testing only", "Do not use real funds", "not had an independent security audit", "written by AI"),
-    "README.zh-CN.md": ("仅供内部测试", "禁止用于真实资产", "未经独立安全审计", "主要由 AI 编写"),
+    "README.md": ("not undergone an independent security audit", "written by AI", "loss of funds", "only small amounts"),
+    "README.zh-CN.md": ("未经独立安全审计", "主要由 AI 编写", "资金损失", "小额资金"),
 }
 
 
