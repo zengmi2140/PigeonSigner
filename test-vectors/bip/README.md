@@ -17,8 +17,11 @@
 
 ## 重新生成
 
+在仓库根目录运行。将 `BIPS_DIR` 和 `MNEMONIC_DIR` 分别设为固定版本的 bips 和 python-mnemonic 仓库根目录。示例将结果写入 `build/`，省略第三个参数会覆盖本目录中的向量。
+
 ```bash
-/usr/bin/python3 test-vectors/bip/extract.py <bips-checkout> <python-mnemonic-checkout>
+mkdir -p build/bip &&
+/usr/bin/python3 test-vectors/bip/extract.py "${BIPS_DIR:?请设置 BIPS_DIR}" "${MNEMONIC_DIR:?请设置 MNEMONIC_DIR}" build/bip
 ```
 
 脚本先核对源文件 sha256，不符即退出；只用标准库，输出确定。

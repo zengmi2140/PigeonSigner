@@ -14,8 +14,11 @@
 
 `m7-init-vectors.json` 固定初始化命令、状态、身份响应、`0x9A`（`challenge_response_pki`）卡内随机挑战-应答响应与错误分支。`generate-m7-vectors.py` 从对应根 `sources.json` 读取 `project`、`path` 与 `sha256`，核对 Applet 和 pysatochip（tag `v0.12.6`，含 `CardConnector.py` 与 `CardDataParser.py`）源文件摘要，再通过测试替身运行清单指定版本 pysatochip 的编码函数捕获公开 SETUP / IMPORT / `0x9A` APDU，并以 OpenSSL 确定性 ECDSA 对 `"Challenge:" || card_random32 || host_challenge32` 生成合成测试签名；摘要不匹配时在发送或输出前拒绝。有效身份响应复用已批准的 OpenSSL 合成样例；`wrong_authentikey_x_length` 提供满足解析器 44 字节最小长度的 31 字节零值坐标和零值尾部，在解析签名之前触发长度拒绝。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
 
+在仓库根目录运行。将 `CARD_EDGE` 和 `CARD_CONNECTOR` 分别设为固定版本的 `CardEdge.java` 和 `CardConnector.py` 文件路径。`CardDataParser.py` 须与 `CardConnector.py` 同目录。示例将结果写入 `build/`，省略第三个参数会覆盖本目录的 `m7-init-vectors.json`。
+
 ```bash
-python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固定CardConnector.py> [输出文件]
+mkdir -p build/satochip &&
+python3 test-vectors/satochip/generate-m7-vectors.py "${CARD_EDGE:?请设置 CARD_EDGE}" "${CARD_CONNECTOR:?请设置 CARD_CONNECTOR}" build/satochip/m7-init-vectors.json
 ```
 
 `m7-two-stage.json` 按负责人确认的统一会话流程固定正反向行为合同（保留历史文件名），供 Rust 单元测试读取。该合同来自项目要求，不是独立协议或真卡裁判；命令字节仍使用 `m7-init-vectors.json`，修改须按 05 第 2.1 节审批。
