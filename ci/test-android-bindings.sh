@@ -16,7 +16,7 @@ gradle="${OMS_GRADLE:-$(command -v gradle 2>/dev/null || true)}"
 application_id="$(cat ci/android-package-id.txt)"
 test_application_id="${application_id}.test"
 component="${test_application_id}/org.oms.signer.BindingInstrumentation"
-[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
+[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/en/development/quick-start.md)\n' "$gradle" >&2; exit 1; }
 for variant in debug release; do
     if [ "$variant" = release ]; then
         "$gradle" -p app-android -Poms.releaseTest=true assembleRelease assembleReleaseAndroidTest --console=plain

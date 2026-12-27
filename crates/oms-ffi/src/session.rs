@@ -450,7 +450,7 @@ impl WalletSession {
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
         Ok(state.wallet.address(chain.into(), index)?.to_string())
     }
-    /// Core searches both chains of the current account (docs/04-接口与规范.md current wallet address verification).
+    /// Core searches both chains of the current account (docs/zh-CN/04-interfaces.md current wallet address verification).
     pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;

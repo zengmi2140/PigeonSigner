@@ -1,4 +1,4 @@
-//! PSBT v0 decoding, signature hashes and serialization (docs/04-接口与规范.md PSBT verification and docs/protocols/二维码与数据交换.md).
+//! PSBT v0 decoding, signature hashes and serialization (docs/zh-CN/04-interfaces.md PSBT verification and docs/zh-CN/protocols/qr-codes.md).
 //!
 //! PSBTs arrive as bytes, either binary or base64 text; the core never touches
 //! files. Everything decoded here is untrusted until the review rules accept it.

@@ -1,40 +1,44 @@
-# 安全问题报告
+<!-- source-sha256: 4a605b95a589a79a81cd776deab9141cb801c3b48b21328f9dc65828cab2e035 -->
 
-> **读者**：发现疑似漏洞、秘密泄露或交易安全问题的协作者与研究者。
+# Reporting Security Issues
 
-## 1. 安全声明与报告范围
+English · [简体中文](SECURITY.zh-CN.md)
 
-项目尚未经独立安全审计。软件缺陷或操作失误可能导致资金损失，请在使用前自行评估风险。验收结论仅适用于已验证的组合，详见[验收证据](docs/development/testing/验收证据.md#兼容性与验证范围)。
+> **Audience**: Contributors and researchers who suspect a vulnerability, a leak of sensitive data, or a problem with transaction security.
 
-欢迎报告任何可能违反[安全边界](docs/02-威胁模型与安全边界.md)的问题，包括秘密泄露、交易金额或找零核验错误、卡片身份或签名授权绕过、离线门禁或会话清理失效、本机档案保护失效，以及依赖、构建或发布包完整性异常。
+## 1. Security statement and reporting scope
 
-使用风险与责任范围见[使用条款（英文）](TERMS.md)，应用如何处理本地数据见[隐私政策（英文）](PRIVACY.md)。
+Pigeon Signer has not undergone an independent security audit. Bugs and user errors can lead to loss of funds. Before using the app, assess the risks yourself. Verification results apply only to tested configurations; see [the tested configurations](docs/en/development/testing/evidence.md#compatibility-and-validation-scope).
 
-## 2. 如何报告
+Please report any suspected breach of our [security boundaries](docs/en/02-threat-model.md). Examples include leaked secrets, incorrect amounts or change, and ways to bypass card identity checks or signing authorization. We also want to hear about failures in offline checks, session cleanup, or local profile protection, and any signs that dependencies, builds, or release packages have been tampered with.
 
-**请私下报告漏洞。** 如有紧急风险，请先停止受影响的操作。不要在 Issue、评论、PR、提交记录或构建日志中披露漏洞细节、利用代码或复现附件。
+See the [Terms of Use](TERMS.md) for usage risks and responsibilities, and the [Privacy Policy](PRIVACY.md) for how the app handles local data.
 
-- **GitHub 私密漏洞报告（推荐）**：打开本仓库的 **Security → Advisories → Report a vulnerability**（或直接访问 [私密漏洞报告入口](https://github.com/zengmi2140/PigeonSigner/security/advisories/new)），按第 3 节提交脱敏信息。报告内容仅报告者与维护者可见，不会公开你的报告细节。
-- **已有私密联系方式时**：可直接联系维护者，按第 3 节提供脱敏信息。
+## 2. How to report
 
-项目当前通过 GitHub 私密漏洞报告统一接收漏洞反馈，暂不提供安全邮箱或 PGP 公钥。
+**Report vulnerabilities privately.** If there is an urgent risk, stop the affected operation first. Do not disclose vulnerability details, exploit code, or reproduction attachments in issues, comments, PRs, commits, or build logs.
 
-## 3. 私密报告内容
+- **GitHub private vulnerability reporting (recommended):** Open **Security → Advisories → Report a vulnerability** in this repository, or use the [private reporting page](https://github.com/zengmi2140/PigeonSigner/security/advisories/new), and submit redacted information as described in section 3. Reports are visible only to the reporter and maintainers; their details are not published.
+- **Existing private contact:** If you already have a private way to reach a maintainer, contact them directly with the redacted information described in section 3.
 
-- 受影响的提交或 APK 的 SHA-256、设备型号和系统版本。涉及卡片时提供卡型及 Applet 版本。
-- 触发条件、最小复现步骤、预期与实际结果。优先使用[公开测试向量](test-vectors/README.md)或合成数据。
-- 可能影响的安全边界、已执行的检查及尚未确认的情况。无法安全复现时，直接报告已有观察。
+We use GitHub for private reports. We currently have no dedicated security email address or PGP public key.
 
-## 4. 敏感信息与验证限制
+## 3. What to include in a private report
 
-**即使通过私密渠道，也不要发送真实秘密。** 包括助记词及词序号、种子、密码短语、PIN、PUK、私钥和安全通道密钥。报告泄露时只描述信息类型、出现位置和暴露条件。
+- The affected commit or APK SHA-256, device model, and OS version. For card issues, include the card type and applet version.
+- Trigger conditions, minimal reproduction steps, and expected and actual results. Prefer [public test vectors](test-vectors/README.md) or synthetic data.
+- Potentially affected security boundaries, checks already performed, and anything not yet confirmed. If you cannot reproduce safely, report your observations directly.
 
-不要附上钱包数据库、未脱敏账户资料、真实资产交易材料或种子二维码及分片。提交截图、录像、日志或错误报告前，逐项排除上述内容。
+## 4. Sensitive information and verification limits
 
-漏洞复现仅使用无真实资金的测试钱包，不得擅自操作他人的钱包或卡片。真卡验证仅使用负责人明确授权的专用测试卡，授权须覆盖目标卡和具体操作。初始化、重置、PIN 猜测或耗尽重试次数不能由一般测试授权推定，详见[硬件卡验收](docs/development/testing/硬件卡验收.md)。
+**Never send real secrets, even through private channels.** This includes mnemonics and word indices, seeds, passphrases, PINs, PUKs, private keys, and secure-channel keys. When reporting exposure, describe only the type of information, where it appeared, and the conditions of exposure.
 
-## 5. 受理与协调披露
+Do not attach wallet databases, unredacted account information, transaction material involving real assets, or seed QR codes and fragments. Check screenshots, recordings, logs, and error reports individually before submitting them to exclude all such information.
 
-项目负责人以**收到私密报告后 7 天内确认收悉**为目标。可能危及资金或泄露秘密的问题优先处理。修复时间取决于严重程度、复现难度和验证范围，不承诺固定修复期限。
+Use only test wallets that hold no real funds when reproducing an issue. Do not operate someone else's wallet or card without authorization. Physical card verification is limited to dedicated test cards explicitly authorized by the device/card owner, with authorization covering the target card and specific operations. General test authorization does not imply permission to initialize or reset a card, guess a PIN, or exhaust retries; see [hardware card acceptance](docs/en/development/testing/hardware-card-testing.md).
 
-负责人会与报告者协商披露时间和范围。在此之前，请勿公开可复现细节或可能危及用户资产的信息。项目暂不设漏洞奖金，仅在征得报告者同意后公开致谢。目前未承诺正式版本支持期限。
+## 5. Acknowledgment and coordinated disclosure
+
+The project owner aims to acknowledge private reports **within seven days of receipt**. Issues that could endanger funds or expose secrets are prioritized. Fix times depend on severity, reproducibility, and verification scope; no fixed deadline is promised.
+
+The project owner will coordinate disclosure timing and scope with the reporter. Until then, do not publish reproducible details or information that could endanger users' assets. The project currently offers no bug bounty and will publicly credit reporters only with their consent. No formal release support period is currently promised.

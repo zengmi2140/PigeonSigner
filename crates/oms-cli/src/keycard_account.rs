@@ -2,7 +2,7 @@
 //!
 //! The PIN is read from an interactive terminal with echo off, copied into a zeroizing
 //! card PIN and never printed. This command is the desktop evidence entry for
-//! `docs/development/testing/硬件卡验收.md` section 3; it sends no write command.
+//! `docs/zh-CN/development/testing/hardware-card-testing.md` section 3; it sends no write command.
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::str::FromStr;

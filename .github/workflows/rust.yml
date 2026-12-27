@@ -1,4 +1,4 @@
-name: Rust 核心检查
+name: Rust core checks
 
 'on':
   pull_request:
@@ -47,15 +47,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: 检出代码
+      - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: 读取仓库指定的 Rust 工具链
+      - name: Load the pinned Rust toolchain
         run: rustup show active-toolchain
-      - name: 检查工作区格式
+      - name: Check workspace formatting
         run: cargo fmt --all --check
-      - name: 检查依赖白名单与模块边界
+      - name: Check the dependency allowlist and module boundaries
         run: python3 ci/check-deps.py
       - name: Snapshot test vectors
         run: sh ci/snapshot-test-vectors.sh > "$RUNNER_TEMP/vectors.before"

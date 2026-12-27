@@ -2,6 +2,7 @@
 """Read-only documentation consistency check: links, anchors, scripts, and key facts."""
 
 from collections import Counter
+import hashlib
 import importlib.util
 from pathlib import Path
 import re
@@ -19,7 +20,7 @@ SCRIPT_PATH_RE = re.compile(
 )
 BACKTICK_CRATE_RE = re.compile(r"`([a-z0-9][a-z0-9_-]*)`")
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "conversation://", "sidecar://", "file://")
-STRIP_PUNCT = set("，。；：、（）()【】《》“”\"'·／/!?！？,.:;")
+STRIP_PUNCT = set("，。；：、（）()【】《》“”\"'‘’·／/!?！？,.:;")
 
 
 def load_module(name: str, rel_path: str):
@@ -93,10 +94,14 @@ def extract_section(text: str, heading: str) -> str:
     return "\n".join(out)
 
 
+ROOT_TRANSLATIONS = {
+    "CONTRIBUTING.md": "CONTRIBUTING.zh-CN.md",
+    "SECURITY.md": "SECURITY.zh-CN.md",
+}
 PUBLIC_LINKS = (
-    "TERMS.md", "PRIVACY.md", "SECURITY.md", "CONTRIBUTING.md",
-    "docs/development/testing/验收证据.md", "docs/development/testing/发布验收.md", "docs/development/快速开始.md",
-    "docs/development/固定环境与可重复构建.md",
+    "TERMS.md", "PRIVACY.md", *ROOT_TRANSLATIONS,
+    "docs/zh-CN/development/testing/evidence.md", "docs/zh-CN/development/testing/release-testing.md", "docs/zh-CN/development/quick-start.md",
+    "docs/zh-CN/development/reproducible-builds.md",
 )
 WARNINGS = {
     "README.md": ("not undergone an independent security audit", "written by AI", "loss of funds", "only small amounts"),
@@ -111,8 +116,17 @@ def check_readme(name, text, errors):
             errors.append(f"{name}: review safety warning: missing {phrase!r}")
     links = {unquote(link.split("#")[0]) for link in LINK_RE.findall(text)}
     for target in PUBLIC_LINKS:
+        if name == "README.md":
+            target = target.replace("docs/zh-CN/", "docs/en/")
+        else:
+            target = ROOT_TRANSLATIONS.get(target, target)
         if target not in links:
             errors.append(f"{name}: missing navigation to {target}")
+    wrong_prefix = "docs/zh-CN/" if name == "README.md" else "docs/en/"
+    wrong_root = set(ROOT_TRANSLATIONS.values()) if name == "README.md" else set(ROOT_TRANSLATIONS.keys())
+    for link in sorted(links):
+        if link.startswith(wrong_prefix) or link in wrong_root:
+            errors.append(f"{name}: unexpected wrong-language link to {link}")
 
 
 def check_policy(name, xml, errors):
@@ -131,12 +145,12 @@ def check_evidence(text, errors):
     shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip()
     for oid in sorted(set(re.findall(r"(?:基线|提交)\s*`([^`]+)`", text))):
         if not re.fullmatch(r"[0-9a-f]{7,40}", oid):
-            errors.append(f"验收证据.md: invalid commit ID {oid}")
+            errors.append(f"evidence.md: invalid commit ID {oid}")
         elif shallow == b"false" and subprocess.run(
             ["git", "rev-parse", "--verify", "--quiet", f"{oid}^{{commit}}"],
             cwd=ROOT, stdout=subprocess.DEVNULL,
         ).returncode:
-            errors.append(f"验收证据.md: unknown commit {oid}")
+            errors.append(f"evidence.md: unknown commit {oid}")
 
 
 def check_apks(project, gradle, guide, errors):
@@ -149,20 +163,20 @@ def check_apks(project, gradle, guide, errors):
     for value in (f"debug/{project}-debug.apk", f"release/{project}-release-unsigned.apk",
                   f"{project}-release.apk", special, base + suffix.group(1)):
         if value not in guide:
-            errors.append(f"发布验收.md: missing Gradle artifact or version {value}")
+            errors.append(f"release-testing.md: missing Gradle artifact or version {value}")
 
 
 def check_key_facts(errors: list[str]) -> int:
     checked = 0
 
-    # Fact 1: Rust direct-dependency whitelist crates in docs/03-架构设计.md vs ci/check-deps.py
+    # Fact 1: Rust direct-dependency whitelist crates in docs/zh-CN/03-architecture.md vs ci/check-deps.py
     checked += 1
     deps_mod = load_module("oms_check_deps", "ci/check-deps.py")
     expected_crates = set(deps_mod.WHITELIST.keys())
-    arch_path = ROOT / "docs/03-架构设计.md"
+    arch_path = ROOT / "docs/zh-CN/03-architecture.md"
     arch_section = extract_section(arch_path.read_text(encoding="utf-8"), "### 6.1 Rust 直接依赖白名单")
     if not arch_section:
-        errors.append("docs/03-架构设计.md: missing section `### 6.1 Rust 直接依赖白名单`")
+        errors.append("docs/zh-CN/03-architecture.md: missing section `### 6.1 Rust 直接依赖白名单`")
     else:
         doc_crates: set[str] = set()
         for line in arch_section.splitlines():
@@ -177,33 +191,33 @@ def check_key_facts(errors: list[str]) -> int:
         extra = sorted(doc_crates - expected_crates)
         if missing:
             errors.append(
-                f"docs/03-架构设计.md: whitelist missing crate(s) from ci/check-deps.py: {', '.join(missing)}"
+                f"docs/zh-CN/03-architecture.md: whitelist missing crate(s) from ci/check-deps.py: {', '.join(missing)}"
             )
         if extra:
             errors.append(
-                f"docs/03-架构设计.md: whitelist lists extra crate(s) not in ci/check-deps.py: {', '.join(extra)}"
+                f"docs/zh-CN/03-architecture.md: whitelist lists extra crate(s) not in ci/check-deps.py: {', '.join(extra)}"
             )
 
-    # Fact 2: Product locales and resource folders in Android界面本地化.md vs ci/check-localization.py
+    # Fact 2: Product locales and resource folders in android-localization.md vs ci/check-localization.py
     checked += 1
     loc_mod = load_module("oms_check_localization", "ci/check-localization.py")
-    loc_path = ROOT / "docs/development/Android界面本地化.md"
+    loc_path = ROOT / "docs/zh-CN/development/android-localization.md"
     loc_text = loc_path.read_text(encoding="utf-8")
     sec1 = extract_section(loc_text, "## 1. 语言选择与系统回退契约")
     sec2 = extract_section(loc_text, "## 2. 资源与接入")
     if not sec1 or not sec2:
-        errors.append("docs/development/Android界面本地化.md: missing §1 or §2 section for locale fact check")
+        errors.append("docs/zh-CN/development/android-localization.md: missing §1 or §2 section for locale fact check")
     else:
         for name in sorted(loc_mod.LANGUAGE_SELF_NAMES):
             if name not in sec1:
                 errors.append(
-                    f"docs/development/Android界面本地化.md: §1 missing product language self-name `{name}`"
+                    f"docs/zh-CN/development/android-localization.md: §1 missing product language self-name `{name}`"
                 )
         for tag in sorted(loc_mod.EXPECTED_PRODUCT_LOCALES):
             folder = loc_mod.locale_folder_for_tag(tag)
             if f"{folder}/" not in sec2:
                 errors.append(
-                    f"docs/development/Android界面本地化.md: §2 missing locale resource folder `{folder}/` for `{tag}`"
+                    f"docs/zh-CN/development/android-localization.md: §2 missing locale resource folder `{folder}/` for `{tag}`"
                 )
 
     # Fact 3: Android applicationId and testApplicationId in release & device acceptance docs
@@ -211,8 +225,8 @@ def check_key_facts(errors: list[str]) -> int:
     pkg_id = (ROOT / "ci/android-package-id.txt").read_text(encoding="utf-8").strip()
     test_pkg_id = f"{pkg_id}.test"
     for rel in (
-        "docs/development/testing/发布验收.md",
-        "docs/development/testing/Android设备验收.md",
+        "docs/zh-CN/development/testing/release-testing.md",
+        "docs/zh-CN/development/testing/android-device-testing.md",
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
         for expected in (pkg_id, test_pkg_id):
@@ -226,14 +240,38 @@ def check_key_facts(errors: list[str]) -> int:
         path = ROOT / "app-android/src/main/res" / folder / "strings_help.xml"
         check_policy(path.relative_to(ROOT), path.read_text(encoding="utf-8"), errors)
 
-    testing = ROOT / "docs/development/testing"
-    check_evidence((testing / "验收证据.md").read_text(encoding="utf-8"), errors)
+    testing = ROOT / "docs/zh-CN/development/testing"
+    check_evidence((testing / "evidence.md").read_text(encoding="utf-8"), errors)
     settings = (ROOT / "app-android/settings.gradle.kts").read_text(encoding="utf-8")
     project = re.search(r'rootProject[.]name\s*=\s*"([^"]+)"', settings)
     check_apks(project.group(1) if project else None,
                (ROOT / "app-android/build.gradle.kts").read_text(encoding="utf-8"),
-               (testing / "发布验收.md").read_text(encoding="utf-8"), errors)
+               (testing / "release-testing.md").read_text(encoding="utf-8"), errors)
     return checked + 4
+
+
+def check_translations(documents: dict[str, str], errors: list[str]) -> None:
+    pairs = dict(ROOT_TRANSLATIONS)
+    for name in documents:
+        if name.startswith("docs/zh-CN/"):
+            pairs[name.replace("docs/zh-CN/", "docs/en/", 1)] = name
+        elif name.startswith("docs/en/"):
+            pairs[name] = name.replace("docs/en/", "docs/zh-CN/", 1)
+
+    for target, source in pairs.items():
+        if target not in documents:
+            if source in documents:
+                print(f"WARN: missing translation: {target}", file=sys.stderr)
+            continue
+        if source not in documents:
+            errors.append(f"{target}: missing source {source}")
+            continue
+        first_line = documents[target].partition("\n")[0]
+        header = re.fullmatch(r"<!-- source-sha256: ([0-9a-f]{64}) -->", first_line)
+        if not header:
+            errors.append(f"{target}: invalid source-sha256 header")
+        elif header[1] != hashlib.sha256((ROOT / source).read_bytes()).hexdigest():
+            print(f"WARN: outdated translation: {target}", file=sys.stderr)
 
 
 def main() -> int:
@@ -297,6 +335,7 @@ def main() -> int:
                         errors.append(f"{rel}:{lineno}: broken anchor `{target}`")
 
     try:
+        check_translations(documents, errors)
         fact_count = check_key_facts(errors)
     except (OSError, UnicodeError) as exc:
         errors.append(f"cannot read key fact source: {exc}")

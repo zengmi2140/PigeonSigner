@@ -53,7 +53,7 @@ pub(super) fn select_status(
 
 /// Reads the status with an expected profile when one is known, and without an
 /// expectation when the caller still has to learn it. The status is
-/// unauthenticated and only selects a branch (docs/protocols/Satochip.md identification and status parsing).
+/// unauthenticated and only selects a branch (docs/zh-CN/protocols/satochip.md identification and status parsing).
 pub(super) fn read_status_state(
     channel: &dyn CardChannel,
     expected: Option<CardProfile>,

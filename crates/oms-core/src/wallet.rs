@@ -77,7 +77,7 @@ pub fn account_path(
 }
 
 /// Networks a wallet can be on. The app offers `Bitcoin` and `Signet`;
-/// `Regtest` exists only for `oms-cli` and tests (docs/protocols/二维码与数据交换.md external formats).
+/// `Regtest` exists only for `oms-cli` and tests (docs/zh-CN/protocols/qr-codes.md external formats).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Network {
     Bitcoin,
@@ -498,7 +498,7 @@ impl CurrentWallet {
     }
 
     /// Looks a scanned address up on both chains of this account, indexes
-    /// `0..ADDRESS_LOOKUP_LIMIT` (docs/04-接口与规范.md current wallet address verification). An address of
+    /// `0..ADDRESS_LOOKUP_LIMIT` (docs/zh-CN/04-interfaces.md current wallet address verification). An address of
     /// another network or account is reported as not found, never as owned.
     pub fn find_address(&self, scanned: &str) -> Result<AddressLookup, WalletError> {
         let Ok(address) = parse_scanned(scanned)?.require_network(self.network.to_bitcoin()) else {
@@ -543,7 +543,7 @@ pub fn normalize_scanned_address(scanned: &str) -> Result<String, WalletError> {
 }
 
 /// Detects whether `scanned` is a valid mainnet or Signet address (or BIP21 URI).
-/// Regtest addresses are rejected for app product use (docs/protocols/二维码与数据交换.md external formats).
+/// Regtest addresses are rejected for app product use (docs/zh-CN/protocols/qr-codes.md external formats).
 pub fn detect_address_network(scanned: &str) -> Result<Network, WalletError> {
     let address = parse_scanned(scanned)?;
     if address

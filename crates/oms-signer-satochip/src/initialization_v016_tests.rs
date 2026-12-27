@@ -797,7 +797,7 @@ fn satochip_v016_get_random_iv_bitflip_and_fail_closed_boundaries() {
 
     // 2. Flipping IV[0] passes counter/PKCS#7 decryption and silently flips byte 0
     //    of CardRandom because 0x30 has no MAC or embedded signature. Security against
-    //    this relies on SHA-256 mixing with phone CSPRNG (docs/protocols/卡片公共接口.md entropy mixing).
+    //    this relies on SHA-256 mixing with phone CSPRNG (docs/zh-CN/protocols/card-interface.md entropy mixing).
     let mut flipped_iv_apdu = valid_random_apdu.clone();
     flipped_iv_apdu[0] ^= 1;
     let flipped_session = prepared();

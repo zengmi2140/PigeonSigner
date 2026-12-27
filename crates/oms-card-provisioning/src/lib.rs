@@ -1,4 +1,4 @@
-//! Card initialization mnemonic generation and backup entry (docs/protocols/卡片公共接口.md provisioning and entropy).
+//! Card initialization mnemonic generation and backup entry (docs/zh-CN/protocols/card-interface.md provisioning and entropy).
 //!
 //! Software signing lives strictly in `oms-signer-seed-testing` for tests and desktop `oms-cli`.
 #![forbid(unsafe_code)]

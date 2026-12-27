@@ -1,88 +1,87 @@
-# PSBT 测试向量
+# PSBT test vectors
 
-> 读者：实现与审查 `oms-core` PSBT 解析、交易安全规则与签名合并的人
+> **Audience**: People implementing and reviewing `oms-core` PSBT parsing, transaction security rules, and signature merging.
 
-全部是公开测试数据，不得往这些密钥打币。SeedSigner 与 ShieldSigner 数据的许可证见仓库根目录 `THIRD_PARTY_NOTICES.md`。
+All data is public test data; never send funds to these keys. See `THIRD_PARTY_NOTICES.md` at the repository root for licenses for SeedSigner and ShieldSigner data.
 
-## 来源
+## Sources
 
-| 文件 | 来源 | 固定版本 |
+| File | Source | Pinned version |
 | --- | --- | --- |
-| `bip174.json` | bitcoin/bips `bip-0174.mediawiki` "Test Vectors"：20 个非法、10 个合法、4 个签名器检查、13 个角色流程 PSBT | commit `c0c5aea4`，文件 sha256 `f2a8e1a9…d410` |
-| `bip143.json` | bitcoin/bips `bip-0143.mediawiki` "Native P2WPKH" 示例：未签名交易、第 2 个输入的脚本与金额、sigHash、签名与公钥 | commit `c0c5aea4`，文件 sha256 `62bc7135…ebec` |
-| `seedsigner.json` | SeedSigner `tests/psbt_testing_util.py` 的夹具与 `tests/test_psbt_parser.py` 的断言（金额、手续费、找零、输入金额核验、高费用阈值表） | commit `e92c4ea6`，两个文件的 sha256 见 JSON |
-| `shieldsigner.json` | ShieldSigner `tests/psbt_suite_util.py` 的 `VECTORS` 预期表与 `tests/data/psbt_test_suite/`（psbt_faker 语料）中选出的 72 个文件 | commit `9cd8d6f0`，`psbt_suite_util.py` sha256 `d70ec116…2309`，每个 PSBT 文件的 sha256 写在对应条目 |
+| `bip174.json` | bitcoin/bips `bip-0174.mediawiki` “Test Vectors”: 20 invalid, 10 valid, 4 signer-check, and 13 role-flow PSBTs | commit `c0c5aea4`, file sha256 `f2a8e1a9…d410` |
+| `bip143.json` | bitcoin/bips `bip-0143.mediawiki` “Native P2WPKH” example: unsigned transaction, script and amount for the second input, sigHash, signature, and public key | commit `c0c5aea4`, file sha256 `62bc7135…ebec` |
+| `seedsigner.json` | Fixtures in SeedSigner `tests/psbt_testing_util.py` and assertions in `tests/test_psbt_parser.py` (amounts, fees, change, input amount verification, high-fee threshold table) | commit `e92c4ea6`; see JSON for sha256 of both files |
+| `shieldsigner.json` | ShieldSigner `tests/psbt_suite_util.py` `VECTORS` expectation table and 72 selected files from `tests/data/psbt_test_suite/` (psbt_faker corpus) | commit `9cd8d6f0`, `psbt_suite_util.py` sha256 `d70ec116…2309`; each PSBT file's sha256 is in its entry |
 
-`signature-behavior/` 直接保存外部裁判的输入、原始返回与结论，不复制为新的预期。高 S 归一化分支用 `equivalent-high-s.psbt` 与 `original-low-s.psbt` 触发。
+`signature-behavior/` directly retains independent verification inputs, raw responses, and conclusions without copying them into new expectations. The high-S normalization branch is triggered with `equivalent-high-s.psbt` and `original-low-s.psbt`.
 
-目录内容与角色：
+Directory contents and roles:
 
-| 文件 | 角色 |
+| File | Role |
 | --- | --- |
-| `sparrow-unsigned.psbt` | Sparrow 导出的未签名基线 PSBT |
-| `original-low-s.psbt` | 基线签名放入 `partial_sigs` 的低 S 版本 |
-| `one-byte-corrupted.psbt` | 在 `original-low-s.psbt` 上只改 R 的一个字节，DER 结构与 SIGHASH 不变 |
-| `equivalent-high-s.psbt` | 同一签名把 S 替换为 `n - S` 的等价高 S 版本 |
-| `sparrow-signed-finalized.psbt` | Sparrow 对低 S 输入的原始最终化导出 |
-| `sparrow-high-s-finalized.psbt` | Sparrow 接受并最终化高 S 后的导出，final witness 保留高 S |
-| `core-original-low-s-finalized.psbt` | Core 对 `original-low-s.psbt` 的最终化输出 |
-| `core-already-finalized-high-s.psbt` | Core 对 Sparrow 已最终化高 S 文件的最终化输出 |
-| `signature-behavior-cases.json` | 用例定义与构造方式 |
-| `sparrow-results.json` | Sparrow 逐例原始结果 |
-| `core-rpc-results.json` | Core 逐例原始返回 |
+| `sparrow-unsigned.psbt` | Unsigned baseline PSBT exported by Sparrow |
+| `original-low-s.psbt` | Baseline signature in `partial_sigs`, low-S version |
+| `one-byte-corrupted.psbt` | `original-low-s.psbt` with only one byte of R changed; DER structure and SIGHASH unchanged |
+| `equivalent-high-s.psbt` | Equivalent high-S version of the same signature, replacing S with `n - S` |
+| `sparrow-signed-finalized.psbt` | Sparrow's raw finalized export for the low-S input |
+| `sparrow-high-s-finalized.psbt` | Export after Sparrow accepted and finalized high-S; final witness retains high-S |
+| `core-original-low-s-finalized.psbt` | Core finalization output for `original-low-s.psbt` |
+| `core-already-finalized-high-s.psbt` | Core finalization output for Sparrow's already-finalized high-S file |
+| `signature-behavior-cases.json` | Case definitions and construction |
+| `sparrow-results.json` | Raw Sparrow results for each case |
+| `core-rpc-results.json` | Raw Core responses for each case |
 
-`original-low-s.psbt`、`one-byte-corrupted.psbt` 与 `equivalent-high-s.psbt` 由 `crates/oms-core/src/flow.rs` 的测试直接读取；其余 PSBT 是外部裁判的输入或输出留档，供复核，不参与自动测试。
+Tests in `crates/oms-core/src/flow.rs` directly read `original-low-s.psbt`, `one-byte-corrupted.psbt`, and `equivalent-high-s.psbt`. The remaining PSBTs are retained independent verification inputs or outputs for review and are not used by automated tests.
 
-## 签名裁判向量
+## Signature verification vectors
 
-`signature-behavior/` 固定公开测试钱包 `OMS Signet Integration`（指纹 `64d6b690`，账户 `m/84h/1h/0h`）上一笔 1000 sat 输入、600 sat 自转账、330 sat 找零、70 sat 手续费、`SIGHASH_ALL` 的观察结果。用例定义在 `signature-behavior-cases.json`，Sparrow 与 Core 的原始返回分别在 `sparrow-results.json` 与 `core-rpc-results.json`。
+`signature-behavior/` pins observations for a transaction from public test wallet `OMS Signet Integration` (fingerprint `64d6b690`, account `m/84h/1h/0h`): one 1000 sat input, 600 sat self-transfer, 330 sat change, 70 sat fee, and `SIGHASH_ALL`. Cases are defined in `signature-behavior-cases.json`; raw Sparrow and Core responses are in `sparrow-results.json` and `core-rpc-results.json`, respectively.
 
-| 用例 | 输入表示 | Sparrow 2.5.2 | Bitcoin Core 31.1 离线裁判 |
+| Case | Input representation | Sparrow 2.5.2 | Bitcoin Core 31.1 (offline) |
 | --- | --- | --- | --- |
-| 原始 low-S | `partial_sigs` | 接受并最终化 | `finalizepsbt` 返回 `complete=true` |
-| 单字节坏签名 | `partial_sigs` | 拒绝，提示 `Partial signature does not verify against provided public key` | `complete=false` |
-| 等价 high-S | `partial_sigs` | 接受并最终化，重新保存的 final witness 仍保留 high-S | `complete=false` |
-| Sparrow 已最终化的 high-S | final witness | 已最终化 | `analyzepsbt` 为 `is_final=false`、`next=finalizer`，但 `finalizepsbt` 返回 `complete=true`，且保留 high-S |
+| Original low-S | `partial_sigs` | Accepts and finalizes | `finalizepsbt` returns `complete=true` |
+| One-byte corrupted signature | `partial_sigs` | Rejects with `Partial signature does not verify against provided public key` | `complete=false` |
+| Equivalent high-S | `partial_sigs` | Accepts and finalizes; the re-saved final witness retains high-S | `complete=false` |
+| Sparrow-finalized high-S | final witness | Already finalized | `analyzepsbt` reports `is_final=false`, `next=finalizer`, but `finalizepsbt` returns `complete=true` and retains high-S |
 
-结论与适用边界：
+Conclusions and boundaries:
 
-- Sparrow 不能担任 low-S 的独立裁判；它能最终化等价 high-S。
-- 对未最终化、签名位于 `partial_sigs` 的 PSBT，Core 能区分坏签名与 high-S，均返回 `complete=false`。
-- 对已经含 final witness 的文件，Core 的 `complete=true` 不能单独作为签名有效或 low-S 的证明；从 final witness 恢复时应确认交易与公开签名未变，再交 Core 最终化。
-- 交易执行层仍由 regtest 闭环的 `finalizepsbt` + `testmempoolaccept` 裁定。以上实验从未广播，也不证明测试网或主网接受性。
+- Sparrow cannot independently confirm low S because it can finalize an equivalent high-S signature.
+- For unfinalized PSBTs with signatures in `partial_sigs`, Core distinguishes bad signatures and high-S, returning `complete=false` for both.
+- For files already containing final witness, Core's `complete=true` alone does not prove signature validity or low-S. When recovering from final witness, confirm that the transaction and public signature are unchanged before submitting to Core for finalization.
+- Transaction execution remains subject to the regtest `finalizepsbt` + `testmempoolaccept` loop. These experiments were never broadcast and do not establish testnet or mainnet acceptance.
 
-## 重新生成
+## Regeneration
 
 ```bash
 R="${OMS_DEV_TOOLS:-$HOME/.local/share/oms-dev}/references"
 /usr/bin/python3 test-vectors/psbt/extract.py $R/bips $R/seedsigner $R/shieldsigner
 ```
 
-脚本先核对源文件 sha256，不符即退出；只用标准库，输出确定（两次生成逐字节一致）。BIP39 英文词表（`bip-0039/english.txt`，同样固定 sha256）只用来把 SeedSigner 夹具的助记词换成词序号。
+The script checks source file sha256 values first and exits on mismatch. It uses only the standard library and produces deterministic output (two generations were byte-for-byte identical). The BIP39 English wordlist (`bip-0039/english.txt`, also pinned by sha256) is used only to convert SeedSigner fixture mnemonics to word indices.
 
-## 预期从哪里来
+## Origins of expectations
 
-- **上游预期原样保留**：每个 ShieldSigner 条目的 `upstream` 字段由脚本从 `VECTORS` 直接读出（`expect`、`reject_code`、`advisories`、金额）；SeedSigner 条目的 `upstream` 字段引用对应断言，脚本核对断言原文存在。
-- **本项目预期**（`expected` 字段）按 `../../docs/04-接口与规范.md` 第 3.1 节换算，与上游不同处写在 `difference` 字段。主要差异：
-  - 找零索引过远（TX-17）只警告不拒绝（`04` 第 3.1 节）。
-  - 混有他人输入（XTRAS.MIXED_INPUT_TYPES）只签本钱包输入并警告（`04` 第 3.1 节）；全零指纹按他人指纹处理，不像 SeedSigner 那样补成本机指纹。
-  - 收款链（`/0/*`）上的输出按对外付款展示并标明"本钱包地址"，不算找零（SeedSigner 把自转账计为找零）。
-  - 单签按 04 第 3.4 节覆盖 BIP44/49/84/86；本组 SeedSigner/ShieldSigner 预期最初按 BIP84 P2WPKH 路径固定，其他类型由单签扩展与多签向量验证。PSBT v2 一律拒绝。
-  - 不做时间锁、RBF、粉尘提示；对存在未受密码学认证输入金额的多输入 SegWit v0 交易（如 `NORMAL-4_multi_input`），发出 `unverified_input_amounts` 警告并与 `04` 第 3.1 节列出的其余三类警告共同展示；`nLockTime` 非零时在审核数据中展示。
-- **SeedSigner 组合 PSBT**：SeedSigner 的测试在运行时把输出片段追加到只含输入的夹具上（`create_output`）。脚本按同样方式组合，把片段中的 PSBTv2 字段（`0x03` 金额、`0x04` 脚本）写入未签名交易后去掉；SeedSigner 用随机金额的地方固定为 1,000,000 sat 收款与 5,000 sat 手续费（费率低于 120 sat/vB 警告线），预期金额按其断言公式计算。
-- **变形用例**（`mutations`）：上游在测试中现场修改夹具。这里只记录修改方式与上游结论，由 Rust 测试用 `bitcoin` 类型执行同样的修改。
+- **Upstream expectations are retained as-is**: each ShieldSigner entry's `upstream` field is read directly from `VECTORS` by the script (`expect`, `reject_code`, `advisories`, amounts). Each SeedSigner entry's `upstream` field references the corresponding assertion, whose original text the script checks is present.
+- **Project expectations** (`expected` field) are translated according to section 3.1 of `../../docs/en/04-interfaces.md`; differences from upstream are recorded in `difference`. Major differences:
+  - Excessively distant change index (TX-17) warns rather than rejects (section 3.1 of `04`).
+  - Mixed foreign inputs (XTRAS.MIXED_INPUT_TYPES) sign only this wallet's inputs and warn (section 3.1 of `04`); an all-zero fingerprint is treated as foreign, not filled in as the local fingerprint as SeedSigner does.
+  - Outputs on the receive chain (`/0/*`) are displayed as external payments and marked “this wallet's address”, not counted as change (SeedSigner counts self-transfers as change).
+  - Single-signature support covers BIP44/49/84/86 under section 3.4 of 04. These SeedSigner/ShieldSigner expectations were initially pinned for BIP84 P2WPKH paths; other types are verified by single-signature extensions and multisignature vectors. PSBT v2 is always rejected.
+  - No timelock, RBF, or dust notices are issued. For multi-input SegWit v0 transactions with input amounts that are not cryptographically authenticated (such as `NORMAL-4_multi_input`), an `unverified_input_amounts` warning is displayed alongside the other three warning categories listed in section 3.1 of `04`. Nonzero `nLockTime` is displayed in review data.
+- **SeedSigner combined PSBTs**: SeedSigner tests append output fragments to input-only fixtures at runtime (`create_output`). The script combines them the same way, writes PSBTv2 fields in the fragments (`0x03` amount, `0x04` script) into the unsigned transaction, then removes those fields. Where SeedSigner uses random amounts, it fixes 1,000,000 sat payment and 5,000 sat fee (below the 120 sat/vB warning threshold); expected amounts follow its assertion formula.
+- **Mutations** (`mutations`): upstream modifies fixtures during tests. Only the modifications and upstream conclusions are recorded here; Rust tests apply the same modifications using `bitcoin` types.
 
-## 拒绝原因与警告代码
+## Rejection reasons and warning codes
 
-`expected.reason` 与 `expected.warnings` 的取值和 `oms-core` 的 `TransactionRejection` / `Warning` 一一对应：`malformed`、`unsupported_version`、`v2_field_in_v0`、`missing_utxo`、`missing_full_prevtx`、`utxo_mismatch`、`amount_out_of_range`、`negative_fee`、`unsupported_sighash`、`path_outside_wallet`、`forged_claim`、`duplicate_claim`、`unexpected_script`、`nonzero_op_return`、`undisplayable_output`、`not_owned`、`conflicting_utxo_amounts`、`repeated_unverified_tx`；警告 `unverified_input_amounts`、`foreign_inputs`、`high_fee`、`high_fee_rate`、`change_index_far`。
+Values of `expected.reason` and `expected.warnings` correspond one-to-one with `oms-core` `TransactionRejection` / `Warning`: `malformed`, `unsupported_version`, `v2_field_in_v0`, `missing_utxo`, `missing_full_prevtx`, `utxo_mismatch`, `amount_out_of_range`, `negative_fee`, `unsupported_sighash`, `path_outside_wallet`, `forged_claim`, `duplicate_claim`, `unexpected_script`, `nonzero_op_return`, `undisplayable_output`, `not_owned`, `conflicting_utxo_amounts`, `repeated_unverified_tx`; warnings `unverified_input_amounts`, `foreign_inputs`, `high_fee`, `high_fee_rate`, `change_index_far`.
 
-## 取舍
+## Scope
 
-- BIP174 的"Fails Signer checks"四例针对 P2PKH / P2SH / P2WSH 输入，只在该组来源中记录；这些脚本的签名规则由 04 第 3.4 节与多签向量单独覆盖。
-- BIP143 取 Native P2WPKH 示例；P2SH-P2WPKH 由单签扩展向量覆盖，P2WSH 由多签向量覆盖。
-- ShieldSigner 的多签向量、其余 v2 孪生向量与时间锁提示向量不适用，原因写在 `shieldsigner.json` 的 `not_applicable`。
+- The four BIP174 “Fails Signer checks” cases target P2PKH / P2SH / P2WSH inputs and are recorded only in that source group; signing rules for these scripts are separately covered by section 3.4 of 04 and multisignature vectors.
+- BIP143 uses the Native P2WPKH example; P2SH-P2WPKH is covered by single-signature extension vectors and P2WSH by multisignature vectors.
+- ShieldSigner multisignature vectors, remaining v2 twin vectors, and timelock notice vectors do not apply; reasons are recorded in `not_applicable` in `shieldsigner.json`.
 
+## Restricted multisignature vectors
 
-## 受限多签向量
-
-`multisig-core.json`（Bitcoin Core 31.1 禁网 regtest 和固定 Ian Coleman 0.5.6 bitcoinjs）与 `multisig-sparrow.json`（Sparrow 2.5.2 随包 Drongo 实际重新导出的带校验和文本、首个收款和找零地址）保存历史来源与结果。当前裁判期望版本从 `ci/toolchain.json` 的 `judges` 读取；`ci/regtest-multisig.py`、`test-vectors/psbt/signet-integration/generate-m6-multi.py`、`test-vectors/psbt/signet-integration/judge-m6-result.py` 以及单签 Core/Sparrow 入口在写出结果或启动节点前核对完整版本，并在节点运行时再次核对。版本门规范化末尾零，因此清单的 Core `31.1` 可匹配工具输出 `31.1.0`，但拒绝 `31.10`、`131.1`、rc/build 等混淆值。Ian Coleman 0.5.6 的固定来源与路径按 `../ian-coleman/sources.json`，不在本次同步中迁移。使用公开测试种子，不可用于资金。Core 向量用 `python3 ci/regtest-multisig.py` 生成并裁定，生成的交易随临时链变化。拒绝预期按 BIP174、BIP67 与 04 第 3.3 节，由 Rust 测试对这些公开向量作变形。Sparrow 提取入口为 `ci/sparrow-multisig/Oms70Sparrow.java`。版本门的定向检查不会把未运行的交易生成、签名、最终化或 Sparrow 实际裁判写成通过。
+`multisig-core.json` (Bitcoin Core 31.1 network-disabled regtest and pinned Ian Coleman 0.5.6 bitcoinjs) and `multisig-sparrow.json` (checksummed text and first receive and change addresses actually re-exported with Sparrow 2.5.2's bundled Drongo) retain historical sources and results. Current expected verifier versions are read from `judges` in `ci/toolchain.json`. `ci/regtest-multisig.py`, `test-vectors/psbt/signet-integration/generate-m6-multi.py`, `test-vectors/psbt/signet-integration/judge-m6-result.py`, and the single-signature Core/Sparrow entry points check full versions before writing results or starting a node, and again while the node runs. The version gate normalizes trailing zeros, so manifest Core `31.1` matches tool output `31.1.0`, but rejects confusing values such as `31.10`, `131.1`, and rc/build versions. Ian Coleman 0.5.6's pinned source and path follow `../ian-coleman/sources.json` and are not migrated in this synchronization. Public test seeds are used; never use them for funds. Core vectors are generated and verified with `python3 ci/regtest-multisig.py`; generated transactions vary with the temporary chain. Rejection expectations follow BIP174, BIP67, and section 3.3 of 04; Rust tests mutate these public vectors. The Sparrow extraction entry point is `ci/sparrow-multisig/Oms70Sparrow.java`. Targeted version-gate checks do not record transaction generation, signing, finalization, or actual Sparrow verification as passed when they were not run.

@@ -6,7 +6,7 @@
 
 Use a dedicated offline Android phone to check the recipient, amount, change and fee on a screen you trust. Tap your NFC card to sign, then return the transaction to your watch-only wallet by QR code.
 
-[Website](https://pigeonsigner.com/) · [Download APK](https://github.com/zengmi2140/PigeonSigner/releases/latest) · [Verify APK](#verify-the-apk) · [Security model](#security-model) · [简体中文](README.zh-CN.md)
+[Website](https://pigeonsigner.com/) · [Download APK](https://github.com/zengmi2140/PigeonSigner/releases/latest) · [Verify APK](#verify-the-apk) · [Security model](#security-model) · [Documentation](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![Release](https://img.shields.io/github/v/release/zengmi2140/PigeonSigner)](https://github.com/zengmi2140/PigeonSigner/releases/latest)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-16775a)
@@ -14,7 +14,7 @@ Use a dedicated offline Android phone to check the recipient, amount, change and
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
 > [!WARNING]
-> **Public beta.** Pigeon Signer has not undergone an independent security audit. Most of the code was written by AI. Bugs or mistakes can lead to loss of funds. Review the [security model](docs/02-威胁模型与安全边界.md) and [tested configurations](docs/development/testing/验收证据.md#兼容性与验证范围). Start with a test wallet. If you use real funds, use only small amounts.
+> **Public beta.** Pigeon Signer has not undergone an independent security audit. Most of the code was written by AI. Bugs or mistakes can lead to loss of funds. Review the [security model](docs/en/02-threat-model.md) and [tested configurations](docs/en/development/testing/evidence.md#compatibility-and-validation-scope). Start with a test wallet. If you use real funds, use only small amounts.
 
 ![Interface preview with sample data showing wallet selection, payment and change review, and NFC card authorization](docs/assets/signing-flow.webp)
 
@@ -32,7 +32,7 @@ Suppose your wallet labels an output as change. Pigeon Signer checks the address
 - **Setup and recovery.** New wallets use randomness from both phone and card by default. You can restore a wallet from 12 or 24 recovery words.
 - **Multiple cards and wallets.** Manage Satochip and Keycard wallets together. Save a wallet or use it temporarily. Bitcoin mainnet and Signet wallets stay separate.
 - **Single-sig and multisig.** Choose Legacy, Nested SegWit, Native SegWit or Taproot, depending on the card. Register a Native SegWit multisig wallet to add your partial signature.
-- **Offline QR exchange.** Export public account details, scan transactions in formats including UR and BBQr, and return signed data as UR `crypto-psbt`. See [QR formats](docs/protocols/二维码与数据交换.md).
+- **Offline QR exchange.** Export public account details, scan transactions in formats including UR and BBQr, and return signed data as UR `crypto-psbt`. See [QR formats](docs/en/protocols/qr-codes.md).
 
 ## Getting started with Sparrow
 
@@ -61,15 +61,15 @@ Download the APK and `SHA256SUMS` from the [same release](https://github.com/zen
 
 Private keys stay on the card during routine signing. During setup or recovery, the phone briefly handles recovery words. The phone and its operating system must protect them.
 
-A PSBT cannot create a wallet or change its policy. Without a complete multisig configuration, Pigeon Signer cannot confirm that the transaction belongs to the intended wallet or verify change. Read the [trust assumptions and recovery risks](docs/02-威胁模型与安全边界.md) before use.
+A PSBT cannot create a wallet or change its policy. Without a complete multisig configuration, Pigeon Signer cannot confirm that the transaction belongs to the intended wallet or verify change. Read the [trust assumptions and recovery risks](docs/en/02-threat-model.md) before use.
 
 ## For developers
 
 The [Android app](app-android/) calls Rust through UniFFI. The [transaction core](crates/oms-core/) validates PSBTs, identifies change, plans signing and verifies signatures. A card backend can refuse a request but cannot override the core’s decision.
 
-- **Explore the code.** Follow the [architecture](docs/03-架构设计.md) and [code map](docs/development/代码导航.md), or compare the [Satochip](crates/oms-signer-satochip/) and [Keycard](crates/oms-signer-keycard/) implementations of the [signer API](crates/oms-signer-api/).
-- **Check an implementation.** Use the [protocol documentation](docs/protocols/), [public test vectors](test-vectors/README.md) and [independent verification methods](docs/05-开发方法与验收原则.md).
-- **Build from source.** Follow the [macOS and Linux quick start](docs/development/快速开始.md), [reproducible build guide](docs/development/固定环境与可重复构建.md) or [release checklist](docs/development/testing/发布验收.md#4-公开分发检查清单). The guides are in Chinese.
+- **Explore the code.** Follow the [architecture](docs/en/03-architecture.md) and [code map](docs/en/development/code-navigation.md), or compare the [Satochip](crates/oms-signer-satochip/) and [Keycard](crates/oms-signer-keycard/) implementations of the [signer API](crates/oms-signer-api/).
+- **Check an implementation.** Use the [protocol documentation](docs/en/protocols/), [public test vectors](test-vectors/README.md) and [independent verification methods](docs/en/05-development-principles.md).
+- **Build from source.** Follow the [macOS and Linux quick start](docs/en/development/quick-start.md), [reproducible build guide](docs/en/development/reproducible-builds.md) or [release checklist](docs/en/development/testing/release-testing.md#4-public-distribution-checklist).
 
 With the [pinned Rust toolchain](rust-toolchain.toml), run the core tests from the repository root without a phone, card or reader.
 
@@ -77,7 +77,7 @@ With the [pinned Rust toolchain](rust-toolchain.toml), run the core tests from t
 cargo test --locked -p oms-core
 ```
 
-See the [testing guide](docs/development/测试与验收.md) for additional checks.
+See the [testing guide](docs/en/development/testing.md) for additional checks.
 
 ## Roadmap
 

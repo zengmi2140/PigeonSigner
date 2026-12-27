@@ -6,7 +6,7 @@
 
 用一部专用离线 Android 手机，独立核对收款地址、金额、找零和手续费。确认无误后，通过 NFC 贴卡签名，再通过二维码将交易传回观察钱包。
 
-[官网](https://pigeonsigner.com/) · [下载 APK](https://github.com/zengmi2140/PigeonSigner/releases/latest) · [核验 APK](#核验-apk) · [安全模型](#安全模型) · [English](README.md)
+[官网](https://pigeonsigner.com/) · [下载 APK](https://github.com/zengmi2140/PigeonSigner/releases/latest) · [核验 APK](#核验-apk) · [安全模型](#安全模型) · [文档索引](docs/README.md) · [English](README.md)
 
 [![Release](https://img.shields.io/github/v/release/zengmi2140/PigeonSigner)](https://github.com/zengmi2140/PigeonSigner/releases/latest)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-16775a)
@@ -14,7 +14,7 @@
 [![MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#许可证)
 
 > [!WARNING]
-> **公开测试版。** Pigeon Signer 尚未经独立安全审计。代码主要由 AI 编写。软件缺陷或操作失误可能导致资金损失。请先了解[安全模型](docs/02-威胁模型与安全边界.md)和[实测范围](docs/development/testing/验收证据.md#兼容性与验证范围)，用测试钱包熟悉流程。如决定使用，建议仅使用小额资金。
+> **公开测试版。** Pigeon Signer 尚未经独立安全审计。代码主要由 AI 编写。软件缺陷或操作失误可能导致资金损失。请先了解[安全模型](docs/zh-CN/02-threat-model.md)和[实测范围](docs/zh-CN/development/testing/evidence.md#兼容性与验证范围)，用测试钱包熟悉流程。如决定使用，建议仅使用小额资金。
 
 ![界面示意图，使用示例数据展示钱包选择、付款与找零核对、NFC 贴卡授权](docs/assets/signing-flow.zh-CN.webp)
 
@@ -32,7 +32,7 @@
 - **开卡与恢复。** 新建钱包时默认同时使用手机和卡片提供的随机数。也可用 12 或 24 个助记词恢复钱包。
 - **多卡与多钱包。** 统一管理 Satochip 和 Keycard 上的钱包，可长期保存或临时使用。比特币主网和 Signet 测试网的钱包相互隔离。
 - **单签与多签。** 单签按卡片能力支持传统地址、嵌套隔离见证、原生隔离见证和 Taproot。登记原生隔离见证多签钱包后，可添加本方签名。
-- **离线二维码交换。** 可导出公开账户，扫描 UR、BBQr 等格式的交易，签名后以 UR `crypto-psbt` 格式传回。详见[二维码与数据交换](docs/protocols/二维码与数据交换.md)。
+- **离线二维码交换。** 可导出公开账户，扫描 UR、BBQr 等格式的交易，签名后以 UR `crypto-psbt` 格式传回。详见[二维码与数据交换](docs/zh-CN/protocols/qr-codes.md)。
 
 ## 首次搭配 Sparrow 使用
 
@@ -61,15 +61,15 @@
 
 日常签名时，私钥留在卡内。新建钱包或从备份恢复并写卡时，手机会短暂经手助记词。手机及其操作系统必须能够保护这些敏感输入。
 
-收到的 PSBT 不能创建钱包或修改钱包策略。缺少完整多签配置时，应用无法确认交易是否属于预期钱包，也无法核验找零。使用前请阅读[安全模型与恢复风险](docs/02-威胁模型与安全边界.md)。
+收到的 PSBT 不能创建钱包或修改钱包策略。缺少完整多签配置时，应用无法确认交易是否属于预期钱包，也无法核验找零。使用前请阅读[安全模型与恢复风险](docs/zh-CN/02-threat-model.md)。
 
 ## 开发者指南
 
 [Android 应用](app-android/) 通过 UniFFI 调用 Rust。[交易核心](crates/oms-core/) 负责 PSBT 核验、找零识别、签名计划与验签。卡片后端可以拒绝请求，但无权放行未通过核验的交易。
 
-- **了解实现。** 从[架构设计](docs/03-架构设计.md)和[代码导航](docs/development/代码导航.md)入手，或对照 [Satochip](crates/oms-signer-satochip/) 与 [Keycard](crates/oms-signer-keycard/) 如何实现[统一签名接口](crates/oms-signer-api/)。
-- **验证实现。** 参考[协议文档](docs/protocols/)、[公开测试向量](test-vectors/README.md)与[独立验证方法](docs/05-开发方法与验收原则.md)。
-- **从源码构建。** 在 macOS 或 Linux 上按[快速开始](docs/development/快速开始.md)构建。复现或核验构建产物请看[固定环境与可重复构建](docs/development/固定环境与可重复构建.md)及[发布检查清单](docs/development/testing/发布验收.md#4-公开分发检查清单)。
+- **了解实现。** 从[架构设计](docs/zh-CN/03-architecture.md)和[代码导航](docs/zh-CN/development/code-navigation.md)入手，或对照 [Satochip](crates/oms-signer-satochip/) 与 [Keycard](crates/oms-signer-keycard/) 如何实现[统一签名接口](crates/oms-signer-api/)。
+- **验证实现。** 参考[协议文档](docs/zh-CN/protocols/)、[公开测试向量](test-vectors/README.md)与[独立验证方法](docs/zh-CN/05-development-principles.md)。
+- **从源码构建。** 在 macOS 或 Linux 上按[快速开始](docs/zh-CN/development/quick-start.md)构建。复现或核验构建产物请看[固定环境与可重复构建](docs/zh-CN/development/reproducible-builds.md)及[发布检查清单](docs/zh-CN/development/testing/release-testing.md#4-公开分发检查清单)。
 
 安装项目指定的 [Rust 工具链](rust-toolchain.toml)后，可在仓库根目录运行交易核心测试，无需手机、智能卡或读卡器。
 
@@ -77,7 +77,7 @@
 cargo test --locked -p oms-core
 ```
 
-其他检查见[测试与验收](docs/development/测试与验收.md)。
+其他检查见[测试与验收](docs/zh-CN/development/testing.md)。
 
 ## 近期计划
 
@@ -86,11 +86,11 @@ cargo test --locked -p oms-core
 
 ## 参与贡献
 
-没有硬件也可以参与。你可以补充一个交易测试向量、审查一条钱包核验规则，或记录二维码兼容性问题。我们也欢迎卡片协议、无障碍体验和翻译方面的贡献。提交改动前请阅读[贡献指南](CONTRIBUTING.md)。
+没有硬件也可以参与。你可以补充一个交易测试向量、审查一条钱包核验规则，或记录二维码兼容性问题。我们也欢迎卡片协议、无障碍体验和翻译方面的贡献。提交改动前请阅读[贡献指南](CONTRIBUTING.zh-CN.md)。
 
 ## 安全报告
 
-发现疑似漏洞时，请按[安全报告指南](SECURITY.md)私下联系负责人，勿在公开 Issue 或 PR 中披露敏感细节。
+发现疑似漏洞时，请按[安全报告指南](SECURITY.zh-CN.md)私下联系负责人，勿在公开 Issue 或 PR 中披露敏感细节。
 
 ## 使用条款与隐私
 
@@ -98,4 +98,4 @@ Pigeon Signer 是一款非托管签名工具，无需注册。使用前请阅读
 
 ## 许可证
 
-项目代码可任选 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 许可证。其他代码、数据和图形素材的许可信息见[第三方声明](THIRD_PARTY_NOTICES.md)。
+项目代码可任选 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 许可证。其他代码、数据和图形素材的许可信息见[第三方声明（英文）](THIRD_PARTY_NOTICES.md)。

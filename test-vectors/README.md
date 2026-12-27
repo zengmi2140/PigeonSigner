@@ -1,20 +1,21 @@
-# 公开测试向量与来源
+# Public test vectors and sources
 
-> **读者**：实现、回归测试与外部裁判执行者。
+> **Audience**: Developers, regression testers, and anyone independently verifying test results.
 
-这里保存公开测试合同、固定来源和历史裁判结果。预期值来自规范或项目外工具，修改按 [05 第 2.1 节](../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批；任何测试密钥、词序号或二维码都不得用于真实资产。
+This directory contains public test vectors, pinned sources, and historical results from independent tools. Expected values come from specifications or external tools. Changes require approval under the [rules for test vector sources](../docs/en/05-development-principles.md#21-source-approval-for-dependencies-and-test-vectors). Never use any test keys, word indices, or QR codes with real assets.
 
-| 目录 | 身份 | 入口 |
+| Directory | Role | Entry point |
 | --- | --- | --- |
-| bip/ | 现役 BIP32/39/84 官方派生合同及提取工具 | [说明](bip/README.md) |
-| psbt/ | 现役解析、拒绝、金额、签名与来源合同 | [说明](psbt/README.md) |
-| psbt/signet-integration/ | 公开集成夹具与结果裁判；按 04 第 3 节区分种子/卡片钱包 | [说明](psbt/signet-integration/README.md) |
-| qr/ | 正式产品二维码、账户与地址查找合同，含 SeedSigner PSBT 与账户外部样例 | [说明](qr/README.md) |
-| input/ | 内置键盘、UTF-8 与种子输入公开预期 | [说明](input/README.md) |
-| satochip/ | 固定协议来源、合成密码学响应与 Android 行为合同；0.16 档案在 satochip/v0.16/ | [说明](satochip/README.md) |
-| keycard/ | Keycard Applet 4.0 / 4.0.1、官方 SDK／CLI 版本、生产／测试 CA 锚、SELECT 解析／分类与 v2 通道向量 | [说明](keycard/README.md) |
-| ian-coleman/ | 桌面派生的独立工具比对与采集脚本 | [说明](ian-coleman/README.md) |
+| bip/ | Official BIP32, BIP39, and BIP84 derivation vectors and extraction tools | [Details](bip/README.md) |
+| psbt/ | Parsing, rejection, amount, and signature tests with source records | [Details](psbt/README.md) |
+| psbt/signet-integration/ | Public integration fixtures and verification tools. See section 3 of the interface specification for the distinction between seed and card wallets. | [Details](psbt/signet-integration/README.md) |
+| qr/ | Tests for QR codes, account export, and address lookup, including external SeedSigner PSBT and account samples | [Details](qr/README.md) |
+| android-registry/ | Compatibility fixtures for Android registry data | [Details](android-registry/README.md) |
+| input/ | Expected results for the built-in keyboard, UTF-8, and seed input | [Details](input/README.md) |
+| satochip/ | Pinned protocol sources, synthetic cryptographic responses, and Android behavior contracts; the 0.16 archive is in satochip/v0.16/ | [Details](satochip/README.md) |
+| keycard/ | Keycard Applet 4.0 / 4.0.1, official SDK/CLI versions, production/test CA anchors, SELECT parsing/classification, and v2 channel vectors | [Details](keycard/README.md) |
+| ian-coleman/ | Independent desktop derivation comparison and collection scripts | [Details](ian-coleman/README.md) |
 
-二维码样例见 [qr/](qr/)，Sparrow 与 Bitcoin Core 的签名行为对照文件见 [psbt/signature-behavior/](psbt/signature-behavior/)。
+QR samples are in [qr/](qr/); Sparrow and Bitcoin Core signature behavior comparisons are in [psbt/signature-behavior/](psbt/signature-behavior/).
 
-生成器和裁判脚本按各目录说明运行；重生成可能覆盖向量，需要先走审批和摘要核对。索引存在不代表物理扫码、真卡或外部裁判已经通过。
+Follow the instructions in each directory to run generators and verification scripts. Regeneration can overwrite vectors and requires prior approval and digest verification. Inclusion here does not imply that a camera scan, a physical card test, or an independent check has passed.

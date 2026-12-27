@@ -77,7 +77,7 @@ def main():
             ("uniffi-" + pinned["uniffi_bindgen"] + "/bin/uniffi-bindgen")),
     )
     for name, path, env in (("Gradle", gradle, "OMS_GRADLE"), ("uniffi-bindgen", bindgen, "OMS_BINDGEN")):
-        assert os.access(path, os.X_OK), "%s not found at %s; set %s (see docs/development/快速开始.md)" % (name, path, env)
+        assert os.access(path, os.X_OK), "%s not found at %s; set %s (see docs/en/development/quick-start.md)" % (name, path, env)
     actual = {"rust": output("rustc", "--version").split()[1],
               "java": re.search(r'version "([^"]+)"', output("java", "-version")).group(1),
               "gradle": re.search(r"^Gradle ([^\s]+)", output(gradle, "--version"), re.M).group(1),

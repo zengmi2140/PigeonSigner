@@ -1,37 +1,37 @@
-name: 报告问题
-description: 记录可以复现的异常、构建失败或兼容性问题。
+name: Report a bug
+description: Report unexpected behavior, a build failure, or a compatibility issue.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        如果问题可能影响资金安全或泄露秘密，请停止填写，按[安全报告指南](https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md)联系负责人。
-        仅使用无真实资金的测试钱包。请勿上传助记词、PIN、PUK、钱包资料、交易文件或未脱敏日志。截图只用合成数据。
+        If the issue could put funds at risk or expose secrets, stop here and follow the [security policy](https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md) to report it privately.
+        Use a test wallet with no real funds. Never share a recovery phrase, PIN, PUK, wallet details, transaction files, or unredacted logs. Use only synthetic data in screenshots. You can write in English or Chinese.
   - type: input
     id: version
     attributes:
-      label: 版本或提交号
-      placeholder: 应用版本号或 Git 提交号
+      label: Version or commit
+      placeholder: App version or Git commit ID
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: 相关环境
-      description: 按需填写手机型号、Android 版本、卡型、Applet 版本、观察钱包或构建系统。不要填写设备或卡片序列号。
+      label: Environment
+      description: Include relevant details such as phone model, Android version, card model, applet version, watch-only wallet, or build environment. Omit device and card serial numbers.
   - type: textarea
     id: steps
     attributes:
-      label: 如何复现？
-      description: 从哪个页面或命令开始？按顺序写出能触发问题的最少步骤。
+      label: Steps to reproduce
+      description: Start with the screen or command you used and list the shortest sequence that reproduces the problem.
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
-      label: 预期和实际结果有什么差别？
+      label: What did you expect, and what happened instead?
       placeholder: |
-        我预期……
-        实际看到……
+        I expected…
+        Instead, I saw…
     validations:
       required: true

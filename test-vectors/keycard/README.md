@@ -1,64 +1,64 @@
-# Keycard 4.0 协议来源与身份锚
+# Keycard 4.0 protocol sources and identity anchors
 
-> **读者**：`oms-signer-keycard`、桌面只读探针的实现者与独立复核者
+> **Audience**: Implementers and independent reviewers of `oms-signer-keycard` and the desktop read-only probe
 
-本目录固定 Keycard Applet 4.0 / 4.0.1 的协议来源、官方 SDK／CLI 版本、生产／测试 CA 锚，以及 SELECT 解析、分类和 Secure Channel v2 向量。`sources.json` 是本目录的机器可读来源清单；本项目只记录字段、行为与摘要，不复制、不翻译也不提交上游代码。真卡测试结果单独记录在 Issue 或 PR。
+This directory pins protocol sources, official SDK / CLI versions, production / test CA anchors, and SELECT parsing, classification and Secure Channel v2 vectors for Keycard Applet 4.0 / 4.0.1. `sources.json` is the machine-readable source manifest for this directory. This project records fields, behavior and hashes only; it does not copy, translate or commit upstream code. Physical-card test results are recorded separately in issues or PRs.
 
-## 固定的来源
+## Pinned sources
 
-| id | 项目 | 版本 | 许可证 | 用途 |
+| id | Project | Version | License | Purpose |
 | --- | --- | --- | --- | --- |
-| `applet-4.0` | keycard-tech/status-keycard | tag `4.0`（commit `c1f85d6`） | Apache-2.0 | SELECT 返回的 98 字节证书与应用版本、Secure Channel v2 握手与信封、CCM 参数 |
-| `applet-4.0.1` | keycard-tech/status-keycard | tag `4.0.1`（commit `37393a2`） | Apache-2.0 | 同版本的 SELECT 长度修正；两版都自报 `0x0400` |
-| `sdk-keycard-go-v4.0.2` | keycard-tech/keycard-go | tag `v4.0.2`（commit `b08c0f5`） | MPL-2.0 | 官方客户端的证书解析、CA 锚、v2 握手与 CCM 实现 |
-| `cli-keycard-cli-v4.0.1` | keycard-tech/keycard-cli | tag `v4.0.1`（commit `7c523fa`） | MPL-2.0 | 官方 CLI；`go.mod` 固定 SDK `v4.0.2`，并提供测试 CA 的选用与签发路径 |
+| `applet-4.0` | keycard-tech/status-keycard | tag `4.0` (commit `c1f85d6`) | Apache-2.0 | 98-byte certificate and application version returned by SELECT; Secure Channel v2 handshake and envelope; CCM parameters |
+| `applet-4.0.1` | keycard-tech/status-keycard | tag `4.0.1` (commit `37393a2`) | Apache-2.0 | SELECT length correction in that version; both versions report `0x0400` |
+| `sdk-keycard-go-v4.0.2` | keycard-tech/keycard-go | tag `v4.0.2` (commit `b08c0f5`) | MPL-2.0 | Official client certificate parsing, CA anchors, v2 handshake and CCM implementation |
+| `cli-keycard-cli-v4.0.1` | keycard-tech/keycard-cli | tag `v4.0.1` (commit `7c523fa`) | MPL-2.0 | Official CLI; `go.mod` pins SDK `v4.0.2` and provides test CA selection and issuance paths |
 
-清单逐文件记录 SHA-256。`ci/keycard_fixture_sources.py` 在加载任何夹具前核对 commit、工作区是否干净、每个文件摘要、版本声明与 CA 锚；任何一项不符即拒绝加载，不降级为警告。
+The manifest records SHA-256 per file. Before loading any fixture, `ci/keycard_fixture_sources.py` checks the commit, clean working tree, each file hash, version declarations and CA anchors. Any mismatch rejects loading rather than degrading to a warning.
 
-## 版本声明
+## Version declarations
 
-| 声明 | 位置 | 作用 |
+| Declaration | Location | Purpose |
 | --- | --- | --- |
-| `APPLICATION_VERSION = (short) 0x0400` | 两个 Applet 版本的 `KeycardApplet.java` | 4.0 与 4.0.1 同报 `0x0400`，客户端不能靠版本号区分二者 |
-| `module github.com/keycard-tech/keycard-go/v4` | SDK `go.mod` | 确认 SDK 的主模块路径与所固定的 tag 一致 |
-| `github.com/keycard-tech/keycard-go/v4 v4.0.2` | CLI `go.mod` | 确认 CLI 与固定的 SDK 版本是同一组合，避免 CLI 与 SDK 版本错配 |
+| `APPLICATION_VERSION = (short) 0x0400` | `KeycardApplet.java` in both Applet versions | Both 4.0 and 4.0.1 report `0x0400`; clients cannot distinguish them by version number |
+| `module github.com/keycard-tech/keycard-go/v4` | SDK `go.mod` | Confirms the SDK's major module path matches the pinned tag |
+| `github.com/keycard-tech/keycard-go/v4 v4.0.2` | CLI `go.mod` | Confirms the CLI and pinned SDK are the same combination, preventing version mismatch |
 
-## CA 锚与生产锚冲突
+## CA anchors and production anchor conflict
 
-证书是 98 字节：33 字节压缩公钥 + CA 签名 `r`(32) + `s`(32) + 恢复号 `v`(1)。客户端用 `v` 从证书自身恢复 CA 公钥，再与可信锚比较，因此锚必须精确固定。
+A certificate is 98 bytes: a 33-byte compressed public key + CA signature `r`(32) + `s`(32) + recovery ID `v`(1). The client recovers the CA public key from the certificate using `v` and compares it with the trusted anchor, so the anchor must be pinned exactly.
 
-- **测试锚**：状态为 `confirmed`。文档、CLI 与 SDK 公钥一致。加载时使用已批准的 Rust `secp256k1` 库，从固定 CLI 源码内的公开测试标量推导公钥并复核。
-- **生产锚**：文档值与 SDK 默认值的冲突仍标记为 `conflicting`。SDK 默认值与 Status 的 Keycard v2 发布公告一致，是唯一候选。两份官方网页公布的公钥字节、URL 与摘录摘要随清单固定；它们证明各来源公布了什么。生产候选和冲突值见[来源清单](sources.json)；启用条件与只读取证见[硬件卡验收](../../docs/development/testing/硬件卡验收.md#3-keycard-固定来源入口)。
+- **Test anchor**: Status `confirmed`. The public keys in the documentation, CLI and SDK agree. At load time, the approved Rust `secp256k1` library derives and checks the public key from the public test scalar in the pinned CLI source.
+- **Production anchor**: The conflict between the documented value and SDK default remains `conflicting`. The SDK default agrees with Status's Keycard v2 release announcement and is the sole candidate. The public-key bytes, URLs and excerpt hashes published by two official web pages are pinned in the manifest; they establish what each source published. See the [source manifest](sources.json) for the production candidate and conflicting value, and [hardware-card testing](../../docs/en/development/testing/hardware-card-testing.md#3-keycard-pinned-source-entries) for enablement conditions and read-only evidence collection.
 
-## SELECT 向量
+## SELECT vectors
 
-`select-vectors.json` 固定 22 条 SELECT 响应：6 条正例、16 条反例。每条都记录完整响应字节（含 `9000`）、来源与预期。
+`select-vectors.json` pins 22 SELECT responses: 6 positive and 16 negative. Each records the complete response bytes (including `9000`), source and expectation.
 
-- **正例**：4.0 与 4.0.1 同一状态的样本（4.0 的外层长度少报一字节，4.0.1 精确）、未初始化卡（无 `0x81` 标记、短格式长度、空密钥 UID）、LEE 模式与 3 次 PIN 剩余、其他签发者，以及把合成锚当作生产锚的分类样例。
-- **反例**：版本字段后截断、证书中途截断、多一字节、多两字节、少报两字节、重复版本字段、重复证书字段、未知尾随字段、非法身份曲线点、证书长度 97、密钥 UID 长度 31、版本 `0x0401` 与 `0x0300`、外层标签错误、无法恢复的签名，以及「4.0 容错再少一字节」。
-- **外层长度容错**：4.0 的 `selectApplet` 写 `off - lenoff - 2`，比实际内容少一字节；4.0.1 写 `off - lenoff - 1`。解析器只接受这一种少一字节形态，并要求字段恰好解析到响应末尾，因此多一字节仍会被拒——两条向量分别覆盖两侧。
+- **Positive**: Samples of the same state in 4.0 and 4.0.1 (4.0 underreports the outer length by one byte; 4.0.1 is exact), an uninitialized card (no `0x81` tag, short-form length, empty key UID), LEE mode with 3 PIN attempts remaining, another issuer, and a classification example treating a synthetic anchor as a production anchor.
+- **Negative**: Truncation after the version field or within the certificate, one or two extra bytes, length underreported by two bytes, duplicate version or certificate fields, unknown trailing field, invalid identity curve point, certificate length 97, key UID length 31, versions `0x0401` and `0x0300`, wrong outer tag, unrecoverable signature, and one byte less than the 4.0 tolerance.
+- **Outer-length tolerance**: 4.0 `selectApplet` writes `off - lenoff - 2`, one byte less than the actual content; 4.0.1 writes `off - lenoff - 1`. The parser accepts only this one-byte underreport and requires fields to end exactly at the end of the response, so an extra byte is still rejected. Two vectors cover the two sides.
 
-`generate-select-vectors.py` 先核对固定源码摘要，再逐条断言源码里的事实（TLV 标签、`APPLICATION_VERSION`、能力位、`CERT_LEN`、状态位、以及两个版本各自的长度表达式），断言失败即停止生成。证书是真实的 secp256k1 对象：
+`generate-select-vectors.py` first checks the pinned source hashes, then asserts each source fact (TLV tags, `APPLICATION_VERSION`, capability bits, `CERT_LEN`, status bits and each version's length expression). An assertion failure stops generation. Certificates are real secp256k1 objects:
 
-| 证书 | 签名者 | 用途 |
+| Certificate | Signer | Purpose |
 | --- | --- | --- |
-| `test_ca` | 固定 CLI 的测试 CA 私钥 `loadIdentTestCAKey` | 真实测试锚，恢复出的 CA 公钥即 `02587722…0743` |
-| `synthetic_issuer` | 公开标签派生的测试专用私钥 | 其他签发者分类 |
-| `synthetic_production_stand_in` | 公开标签派生的测试专用私钥 | 仅用于把该公钥注入为「生产锚」验证分类；不是真实生产锚 |
-| `invalid_identity_point` | — | 身份公钥不在曲线上 |
+| `test_ca` | Pinned CLI test CA private key `loadIdentTestCAKey` | Real test anchor; recovered CA public key is `02587722…0743` |
+| `synthetic_issuer` | Test-only private key derived from a public label | Classification of another issuer |
+| `synthetic_production_stand_in` | Test-only private key derived from a public label | Injects this public key as a “production anchor” only to verify classification; not a real production anchor |
+| `invalid_identity_point` | — | Identity public key is not on the curve |
 
-签名使用 RFC 6979 确定性 nonce，两次生成逐字节一致。签名另有两道独立核对：生成时用 `openssl dgst -sha256 -verify` 逐条验签，测试时由已批准的 Rust `secp256k1` 库从证书恢复 CA 公钥并要求等于固定锚。复现：
+Signatures use RFC 6979 deterministic nonces; two generations are byte-identical. Two independent checks also verify signatures: `openssl dgst -sha256 -verify` verifies each during generation, and tests use the approved Rust `secp256k1` library to recover the CA public key from the certificate and require it to match the pinned anchor. To reproduce:
 
 ```bash
 sh ci/fetch-keycard-upstream.sh
-python3 test-vectors/keycard/generate-select-vectors.py [--cache-dir DIR] [输出文件]
+python3 test-vectors/keycard/generate-select-vectors.py [--cache-dir DIR] [output-file]
 ```
 
-这些向量只覆盖 SELECT 的解析与分类，不含握手、PIN 或账户读取，也没有真卡结果。
+These vectors cover only SELECT parsing and classification, not handshake, PIN or account reading, and contain no physical-card results.
 
-## v2 向量
+## v2 vectors
 
-`v2-vectors.json` 由 Go 1.27.1 在固定的 keycard-go v4.0.2 模块中生成，SHA-256 为 `5639ca188ae98755e55be96013db6cd4b2b0b9dd2dc2f65e791a280083bacda7`。生成器调用 SDK 的 ECDH、HKDF、CCM 与 APDU 序列化实现，并用该模块固定的 go-ethereum v1.10.26 签名。密钥是公开的合成夹具；握手签名同时覆盖高 S 与低 S，应用状态字节按 Applet 布局固定。Applet 4.0 和 4.0.1 的 `SecureChannelV2.java` 摘要相同。
+`v2-vectors.json` was generated with Go 1.27.1 in the pinned keycard-go v4.0.2 module; its SHA-256 is `5639ca188ae98755e55be96013db6cd4b2b0b9dd2dc2f65e791a280083bacda7`. The generator calls the SDK's ECDH, HKDF, CCM and APDU serialization implementations and signs with the module-pinned go-ethereum v1.10.26. Keys are public synthetic fixtures; handshake signatures cover both high S and low S, and application status bytes follow the pinned Applet layout. `SecureChannelV2.java` has the same hash in Applet 4.0 and 4.0.1.
 
 ```bash
 sh ci/fetch-keycard-upstream.sh
@@ -68,132 +68,132 @@ root=$PWD
 cmp /tmp/oms-keycard-v2-vectors.json test-vectors/keycard/v2-vectors.json
 ```
 
-固定值核对握手签名、双向密钥、连续两次请求与响应、认证的内层拒绝和最后可用计数值。软件测试使用原始向量和逐字节变造的反例，覆盖错误签名、坏标签、重放、外层拒绝、无对应请求的响应、重复在途交换、计数耗尽及传输失败；这些反例不替代真卡。
+Pinned values check handshake signatures, keys in both directions, two consecutive requests and responses, an authenticated inner rejection and the last usable counter value. Software tests use the original vectors and bytewise mutations to cover wrong signatures, bad tags, replay, outer rejection, a response without a corresponding request, duplicate in-flight exchanges, counter exhaustion and transport failure; these negative cases do not replace physical-card testing.
 
-## 账户与授权向量
+## Account and authorization vectors
 
-`account-vectors.json` 固定授权与账户读取的命令形状：`VERIFY PIN` 与三条 `EXPORT KEY` 的完整内层 APDU（含 `m/0h/1` 的路径编码）、模板长度，以及「从不发送」的 `P2 = 0x00`（私钥导出）。生成器逐条断言固定 Applet 4.0 与 keycard-go v4.0.2 的指令号、P1/P2、6 位 PIN 长度、密钥模板标签，以及 Applet 拒绝扩展主密钥的表达式；断言失败即停止生成。
+`account-vectors.json` pins command shapes for authorization and account reading: complete inner APDUs for `VERIFY PIN` and three `EXPORT KEY` commands (including path encoding for `m/0h/1`), template lengths, and `P2 = 0x00` (private-key export), which is never sent. The generator asserts instruction numbers, P1/P2, six-digit PIN length, key template tags and the Applet expression rejecting the extended master key against pinned Applet 4.0 and keycard-go v4.0.2; an assertion failure stops generation.
 
-- **合成测试 PIN**：`246810` 只用于脚本卡片，不是任何真实卡的 PIN，也不得作为真实 PIN 使用。
-- **账户字段的外部依据**：[官方 BIP32 测试向量](../bip/bip32.json)的 `bip32-vector1`。测试用脚本卡片按路径返回该向量的公钥与链码，再由后端组装 `AccountInfo`；断言主指纹 `3442193e`、父指纹 `5c1bd648`、账户公钥与链码都等于向量里 `m/0h/1` 的 xpub 字段。卡片算术由向量提供，后端只做指纹与组装。
-- **导出形状**：Applet 4.0 的 `EXPORT KEY` 返回 65 字节未压缩公钥（`0x04 || X || Y`），公开导出模板 69 字节、扩展导出模板 103 字节；后端压回 33 字节。
-- **签名形状**：同一清单的 `sign` 段固定 `SIGN` 的 `00 C0 01 00`、32 字节哈希 + 路径布局、`A0 81` 模板、65 字节未压缩派生公钥、DER 无 sighash 字节与卡片 10 层路径上限；`never_sent` 记录账户读取不发送的取值，Schnorr 签名见独立向量。
-- **覆盖的行为**：未信任卡与坏握手零 PIN、PIN 只发一次、错误 PIN 报认证后的剩余次数、PIN 后超时不重发、失败关通道、空路径不发命令、从不发送私钥导出或主链码。
+- **Synthetic test PIN**: `246810` is only for scripted cards, is not a real card PIN and must not be used as one.
+- **External basis for account fields**: `bip32-vector1` in the [official BIP32 test vectors](../bip/bip32.json). The scripted test card returns the vector's public key and chain code for the path, and the backend assembles `AccountInfo`. Assertions require master fingerprint `3442193e`, parent fingerprint `5c1bd648`, account public key and chain code to match the vector's `m/0h/1` xpub fields. The vector supplies card arithmetic; the backend only computes fingerprints and assembles fields.
+- **Export shape**: Applet 4.0 `EXPORT KEY` returns a 65-byte uncompressed public key (`0x04 || X || Y`), a 69-byte public export template and a 103-byte extended export template; the backend compresses the key to 33 bytes.
+- **Signature shape**: The same manifest's `sign` section pins `SIGN` `00 C0 01 00`, the 32-byte hash + path layout, `A0 81` template, 65-byte uncompressed derived public key, DER without a sighash byte and the card's 10-level path limit. `never_sent` records values not sent for account reading; Schnorr signing has separate vectors.
+- **Covered behavior**: Zero PINs for an untrusted card or bad handshake, PIN sent only once, authenticated remaining-attempt count after a wrong PIN, no resend after a post-PIN timeout, channel closure on failure, no command for an empty path, and no private-key export or master chain code sent.
 
-复现：
-
-```bash
-sh ci/fetch-keycard-upstream.sh
-python3 test-vectors/keycard/generate-account-vectors.py [--cache-dir DIR] [输出文件]
-```
-
-真卡账户对照入口见[硬件卡验收第 3 节](../../docs/development/testing/硬件卡验收.md#授权与账户读取)，实测结果见[桌面真卡与独立核验](../../docs/development/testing/验收证据.md#4-桌面真卡与独立核验)。
-
-## 取源与核对
+To reproduce:
 
 ```bash
 sh ci/fetch-keycard-upstream.sh
+python3 test-vectors/keycard/generate-account-vectors.py [--cache-dir DIR] [output-file]
 ```
 
-脚本把四个固定 commit 取到 `build/upstream-src/keycard/`（`OMS_UPSTREAM_SRC_DIR` 可改），然后调用同一套核对；缓存可重建、被忽略、不提交，也不进入 `check-all`。只跑离线正反例（不需要网络或缓存）用：
+See [hardware-card testing section 3](../../docs/en/development/testing/hardware-card-testing.md#authorization-and-account-reading) for physical-card account comparison and [desktop physical cards and independent verification](../../docs/en/development/testing/evidence.md#4-desktop-physical-cards-and-independent-verification) for observed results.
+
+## Fetching and verification
+
+```bash
+sh ci/fetch-keycard-upstream.sh
+```
+
+The script fetches four pinned commits to `build/upstream-src/keycard/` (configurable with `OMS_UPSTREAM_SRC_DIR`) and runs the same checks. The cache is rebuildable, ignored, not committed and not included in `check-all`. To run only offline positive and negative cases (no network or cache required):
 
 ```bash
 python3 ci/test-keycard-fixture-sources.py
 ```
 
-## 边界
+## Boundaries
 
-- 本目录的合成向量不构成真卡、光学或安全审计结论。
-- 来源变更、新增协议事实或调整锚必须按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批，并同步 `sources.json`、`docs/03-架构设计.md` 第 6.1 节与锁文件。
-- 上游许可证为 Apache-2.0 / MPL-2.0：只阅读或作为工具运行，不搬运、不逐行翻译代码。
+- Synthetic vectors in this directory do not establish physical-card, optical or security-audit results.
+- Changes to sources, new protocol facts or anchor changes require approval under [the source approval rules](../../docs/en/05-development-principles.md#21-source-approval-for-dependencies-and-test-vectors), with corresponding updates to `sources.json`, section 6.1 of `docs/en/03-architecture.md` and the lockfile.
+- Upstream licenses are Apache-2.0 / MPL-2.0: read or run as tools only; do not copy or translate code line by line.
 
-## 自刷身份写入向量
+## Self-flashed identity write vectors
 
-`init-vectors.json` 的证书和两条 APDU 由固定 keycard-go v4.0.2 的证书与 APDU 实现生成；两个私钥是仅供测试的公开数值，不用于产品。生成器先核对固定源码、摘要与两个 Applet 版本的身份门禁、空身份响应和写入长度，再运行官方 SDK。向量用于核对字节与签名格式；脚本卡覆盖拒绝、掉卡、取消和只读恢复，不替代实体 NFC。
+The certificate and two APDUs in `init-vectors.json` are generated by the pinned keycard-go v4.0.2 certificate and APDU implementations. Both private keys are public test-only values, not for production. The generator checks pinned sources, hashes, and both Applet versions' identity gates, empty identity responses and write lengths before running the official SDK. The vectors check bytes and signature formats; scripted cards cover rejection, card removal, cancellation and read-only recovery, not physical NFC.
 
 ```bash
 python3 test-vectors/keycard/generate-init-vectors.py /tmp/oms-keycard-init-vectors.json
 cmp /tmp/oms-keycard-init-vectors.json test-vectors/keycard/init-vectors.json
 ```
 
-## BIP86 Schnorr 向量
+## BIP86 Schnorr vectors
 
-`schnorr-vectors.json` 固定 BIP86 签名所需的命令形状、响应封装与官方账户/签名期望。生成器先核对固定 Applet 4.0 / 4.0.1 的 `SIGN_P1_DERIVE`、`SIGN_BIP340_SCHNORR`、`hash(32) ‖ tweak(32) ‖ path` 布局、BIP340 私钥归一化（偶 Y）与 `88 40` 响应封装，再核对 keycard-go v4.0.2 的 `SignBIP341Schnorr`、`SignWithPathAndAlgo` 的 32→64 字节补齐与 `p1 = source | P1SignDerive`，断言失败即停止生成。
+`schnorr-vectors.json` pins the command shape, response envelope and official account / signature expectations required for BIP86 signing. The generator first checks pinned Applet 4.0 / 4.0.1 `SIGN_P1_DERIVE`, `SIGN_BIP340_SCHNORR`, the `hash(32) ‖ tweak(32) ‖ path` layout, BIP340 private-key normalization (even Y) and the `88 40` response envelope; it then checks keycard-go v4.0.2 `SignBIP341Schnorr`, the 32→64-byte padding in `SignWithPathAndAlgo` and `p1 = source | P1SignDerive`. An assertion failure stops generation.
 
-- **BIP86**：官方测试向量的助记词、首地址 `m/86h/0h/0h/0/0` 的内部键与输出键；种子由 Python `hashlib.pbkdf2_hmac` 独立计算。
-- **BIP341**：官方 key-path 向量的内部键、tweak、sighash、64 字节签名与输出键；签名自带的 sighash 字节单独记录。
-- **响应**：`A0 81 <len> 80 <65 字节未压缩内部公钥> 88 40 <R‖S>`。`80` 是未 tweak 的派生公钥，`88` 是 Applet 对 64 字节 BIP340 签名的封装。
-- **Rust 测试**：用已批准的 bitcoin 库从种子派生内部键并核对官方 BIP86 输出键，用 secp256k1 验证官方 BIP341 签名；脚本卡以同一向量覆盖奇／偶内部公钥、单次签名、错误 tweak、错误输出键、坏签名与不推进度。
+- **BIP86**: Official test-vector mnemonic and internal and output keys for the first address `m/86h/0h/0h/0/0`; the seed is independently computed with Python `hashlib.pbkdf2_hmac`.
+- **BIP341**: Internal key, tweak, sighash, 64-byte signature and output key from the official key-path vector; the signature's appended sighash byte is recorded separately.
+- **Response**: `A0 81 <len> 80 <65-byte uncompressed internal public key> 88 40 <R‖S>`. `80` is the untweaked derived public key; `88` is the Applet's envelope for the 64-byte BIP340 signature.
+- **Rust tests**: The approved bitcoin library derives the internal key from the seed and checks the official BIP86 output key; secp256k1 verifies the official BIP341 signature. A scripted card uses the same vector to cover odd / even internal public keys, a single signature, wrong tweak, wrong output key, bad signature and no progress advancement.
 
 ```bash
 python3 test-vectors/keycard/generate-schnorr-vectors.py /tmp/oms-keycard-schnorr-vectors.json
 cmp /tmp/oms-keycard-schnorr-vectors.json test-vectors/keycard/schnorr-vectors.json
 ```
 
-向量只核对命令、响应与密码学期望，不构成实体卡签名或 Android 入口结论。
+The vectors check only commands, responses and cryptographic expectations; they do not establish physical-card signing or Android entry-point results.
 
-## 卡内熵向量
+## On-card entropy vectors
 
-`challenge-vectors.json` 固定 `GET CHALLENGE` 的内层命令形状 `80 84 20 00 00`、P1 的合法范围 1–245、零长度与超长的拒绝状态字 `0x6A86`，以及两版 Applet 与官方 SDK 的源码事实。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_GET_CHALLENGE`、`getChallenge` 的 P1 读取与上限检查、`crypto.random.generateData` 调用、`secureChannel.respond(apdu, len, SW_NO_ERROR)` 响应封装，以及 `processSecured` 中未初始化分支同样放行该命令的事实，再核对 keycard-go v4.0.2 的 `NewCommandGetChallenge` 与 `GetChallenge`，断言失败即停止生成。
+`challenge-vectors.json` pins the `GET CHALLENGE` inner command shape `80 84 20 00 00`, valid P1 range 1–245, rejection status word `0x6A86` for zero and excessive lengths, and source facts from both Applet versions and the official SDK. The generator first checks pinned Applet 4.0 / 4.0.1 `INS_GET_CHALLENGE`, P1 reading and upper-bound checking in `getChallenge`, the `crypto.random.generateData` call, the `secureChannel.respond(apdu, len, SW_NO_ERROR)` response envelope, and the fact that the uninitialized branch in `processSecured` also allows this command. It then checks keycard-go v4.0.2 `NewCommandGetChallenge` and `GetChallenge`; an assertion failure stops generation.
 
-- **不需要 PIN**：Applet 在 `pin == null` 分支也放行该命令，取熵与凭据无关；向量只固定这一源码事实，不证明实体卡行为。
-- **响应认证**：卡内随机数在 Secure Channel v2 密文内返回并带 CCM 标签，命令本身不含主机提供的随机输入。
-- **Rust 测试**：脚本卡按该形状返回 32 字节，覆盖长度不符、状态字拒绝与取熵不验 PIN；混合后的 24 词与 [熵混合向量](../bip/card-entropy-mix.json)的固定输入一致。
+- **No PIN required**: The Applet permits this command in the `pin == null` branch too; entropy collection is independent of credentials. The vector pins only this source fact and does not prove physical-card behavior.
+- **Response authentication**: On-card random bytes return inside Secure Channel v2 ciphertext with a CCM tag; the command itself contains no host-supplied random input.
+- **Rust tests**: A scripted card returns 32 bytes in this shape and covers length mismatch, status-word rejection and entropy collection without PIN verification. The resulting mixed 24 words match the fixed inputs in the [entropy mixing vector](../bip/card-entropy-mix.json).
 
 ```bash
 python3 test-vectors/keycard/generate-challenge-vectors.py /tmp/oms-keycard-challenge-vectors.json
 cmp /tmp/oms-keycard-challenge-vectors.json test-vectors/keycard/challenge-vectors.json
 ```
 
-向量只核对命令形状与源码事实，不证明卡内随机数质量，也不构成实体卡结论。
+The vectors check only command shape and source facts; they do not establish on-card randomness quality or physical-card results.
 
-## 钱包写入向量
+## Wallet write vectors
 
-`wallet-vectors.json` 固定 BIP39 种子、BIP84 账户与代表性子公钥，以及 `LOAD KEY` 的命令形状。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_LOAD_KEY`、`LOAD_KEY_P1_SEED`、`CHAIN_CODE_SIZE`、`KEY_UID_LENGTH`、`BIP39_SEED_SIZE`、种子长度范围、`pin.isValidated()` 前置条件与 `LOAD KEY` 返回 32 字节 key UID，再核对 keycard-go v4.0.2 的 `LoadSeed` 与常量，断言失败即停止生成。
+`wallet-vectors.json` pins the BIP39 seed, BIP84 account and representative child public key, and `LOAD KEY` command shape. The generator first checks pinned Applet 4.0 / 4.0.1 `INS_LOAD_KEY`, `LOAD_KEY_P1_SEED`, `CHAIN_CODE_SIZE`, `KEY_UID_LENGTH`, `BIP39_SEED_SIZE`, seed length range, the `pin.isValidated()` precondition and the 32-byte key UID returned by `LOAD KEY`. It then checks keycard-go v4.0.2 `LoadSeed` and constants; an assertion failure stops generation.
 
-- **种子**：由 Python `hashlib.pbkdf2_hmac("sha512", mnemonic, "mnemonic", 2048, 64)` 独立计算，与 Rust 产品代码无关。
-- **账户期望**：官方 BIP84 测试向量的 `root_zpub`、`account_zpub` 与第一个收款公钥；生成器用 base58check 校验并解出公钥与链码，另把账户 zpub 转成标准 xpub 文本供 FFI 核对。
-- **key UID**：主公钥的 SHA-256，用于核对 `LOAD KEY` 的响应与卡片随后报告的主公钥一致。
-- **Rust 测试**：用已批准的 bitcoin 库从种子派生主密钥与 `m/84h/0h/0h`，逐项等于向量；脚本卡以同一向量返回导出，覆盖单次写入、已加载钱包与错卡零 `LOAD KEY`、读回不符与掉卡只读核对。
+- **Seed**: Computed with Python `hashlib.pbkdf2_hmac("sha512", mnemonic, "mnemonic", 2048, 64)`, independently of Rust product code.
+- **Account expectations**: `root_zpub`, `account_zpub` and the first receiving public key from the official BIP84 test vector. The generator validates base58check and decodes the public key and chain code, and converts the account zpub to standard xpub text for FFI checks.
+- **Key UID**: SHA-256 of the master public key, used to check that the `LOAD KEY` response matches the master public key subsequently reported by the card.
+- **Rust tests**: The approved bitcoin library derives the master key and `m/84h/0h/0h` from the seed and checks each against the vector. A scripted card returns exports using the same vector, covering a single write, zero `LOAD KEY` commands for a loaded wallet or wrong card, readback mismatch, and read-only checking after card removal.
 
 ```bash
 python3 test-vectors/keycard/generate-wallet-vectors.py /tmp/oms-keycard-wallet-vectors.json
 cmp /tmp/oms-keycard-wallet-vectors.json test-vectors/keycard/wallet-vectors.json
 ```
 
-向量只核对字节、命令形状与账户组装，不构成实体卡写入或 NFC 结论。
+The vectors check only bytes, command shape and account assembly; they do not establish physical-card write or NFC results.
 
-## PIN／PUK INIT 向量
+## PIN / PUK INIT vectors
 
-`credentials-vectors.json` 固定 INIT 载荷 `PIN(6) || PUK(12)`、PUK 前 6 位（Applet 未显式收到胁迫 PIN 时的默认值）、默认重试次数与两种拒绝状态字。生成器先核对固定 Applet 4.0 / 4.0.1 的 `PIN_LENGTH`、`PUK_LENGTH`、默认次数、载荷长度检查与 `altPinOff = OFFSET_CDATA + PIN_LENGTH`，再核对 keycard-go v4.0.2 的 `buildInitData` 顺序与 `InitV2` 的空 shared secret；断言失败即停止生成。
+`credentials-vectors.json` pins the INIT payload `PIN(6) || PUK(12)`, the first six PUK digits (the default duress PIN when the Applet is not explicitly given one), default retry counts and two rejection status words. The generator first checks pinned Applet 4.0 / 4.0.1 `PIN_LENGTH`, `PUK_LENGTH`, default counts, payload length checks and `altPinOff = OFFSET_CDATA + PIN_LENGTH`, then checks the order in keycard-go v4.0.2 `buildInitData` and empty shared secret in `InitV2`; an assertion failure stops generation.
 
 ```bash
 python3 test-vectors/keycard/generate-credential-vectors.py /tmp/oms-keycard-credential-vectors.json
 cmp /tmp/oms-keycard-credential-vectors.json test-vectors/keycard/credentials-vectors.json
 ```
 
-向量只核对字节与默认值；Rust 脚本卡覆盖未登记或错卡零凭据、单次 INIT、结果未知只读核对、剩余次数与锁定、PUK 与 PIN 冲突重抽，不替代实体卡。
+The vectors check only bytes and defaults. Rust scripted-card tests cover zero credentials for an unregistered or wrong card, a single INIT, read-only checking after an unknown result, remaining attempts and lockout, and redrawing when PUK and PIN conflict; they do not replace physical-card testing.
 
-钱包 key UID 由 OpenSSL 将 BIP84 根公钥转换为 65 字节未压缩格式后计算 SHA-256。
+The wallet key UID is computed by converting the BIP84 root public key to 65-byte uncompressed format with OpenSSL and then applying SHA-256.
 
-## 恢复出厂向量
+## Factory reset vectors
 
-`reset-vectors.json` 固定 Keycard 4.0 / 4.0.1 的 `FACTORY RESET`：明文命令 `80 FD AA 55`（无 Lc、无 Le）、P1／P2 魔数、能力位 `0x10`、身份门禁 `6985`、错误 P1／P2 的 `6A86`，以及身份证书与私钥不在清除范围。生成器先核对 `sources.json` 的摘要，再断言两版 Applet 的命令号、魔数、能力位、`process` 的身份门禁、`factoryReset` 的清除项与「不触碰 `idCert`」、`shouldRespond` 依赖安全通道，以及 keycard-go v4.0.2 的 CLA `0x80`、命令形状、空数据不写 Lc、明文发送与 IdentApplet AID；断言失败即停止生成。
+`reset-vectors.json` pins Keycard 4.0 / 4.0.1 `FACTORY RESET`: plaintext command `80 FD AA 55` (no Lc or Le), P1 / P2 magic values, capability bit `0x10`, identity gate `6985`, `6A86` for wrong P1 / P2, and the exclusion of the identity certificate and private key from clearing. The generator checks `sources.json` hashes, then asserts both Applet versions' instruction number, magic values, capability bit, identity gate in `process`, items cleared by `factoryReset` and that it does not touch `idCert`, and the secure-channel dependency of `shouldRespond`. It also checks keycard-go v4.0.2 CLA `0x80`, command shape, omission of Lc for empty data, plaintext transmission and IdentApplet AID. An assertion failure stops generation.
 
 ```bash
 python3 test-vectors/keycard/generate-reset-vectors.py /tmp/oms-keycard-reset-vectors.json
 cmp /tmp/oms-keycard-reset-vectors.json test-vectors/keycard/reset-vectors.json
 ```
 
-Rust 脚本卡以同一向量覆盖识别分支、无重置能力、确认拒绝、坏握手、一次发送、掉响应后的只读核对与取消不重发。向量只核对命令与状态事实，不构成实体卡擦除或 NFC 结论。
+Rust scripted-card tests use the same vector to cover identification branches, absent reset capability, confirmation rejection, bad handshake, a single transmission, read-only checking after a lost response, and no resend after cancellation. The vectors check only command and status facts; they do not establish physical-card erasure or NFC results.
 
-## 修改 PIN 与 PUK 解锁向量
+## Change PIN and PUK unblock vectors
 
-`pin-manage-vectors.json` 固定 Keycard 4.0 / 4.0.1 的 `CHANGE PIN`（`80 21 00 00 06 <6字节新PIN>`）与 `UNBLOCK PIN`（`80 22 00 00 12 <12字节PUK || 6字节新PIN>`）命令形状、前置状态条件（`CHANGE PIN` 要求先 `VERIFY PIN`；`UNBLOCK PIN` 要求 PIN 剩余次数为 0）、状态字映射（`0x63CX` PUK 剩余次数、`0x6983`、`0x6985`、`0x6A80`、`0x6A86`）以及避免新 PIN 与 PUK 前 6 位（默认胁迫 PIN）冲突的规则。生成器先核对 `sources.json` 摘要与两版 `KeycardApplet.java`、`keycard-go` 源码，断言失败即停止生成。
+`pin-manage-vectors.json` pins the Keycard 4.0 / 4.0.1 command shapes for `CHANGE PIN` (`80 21 00 00 06 <6-byte new PIN>`) and `UNBLOCK PIN` (`80 22 00 00 12 <12-byte PUK || 6-byte new PIN>`), prerequisite states (`CHANGE PIN` requires prior `VERIFY PIN`; `UNBLOCK PIN` requires zero PIN attempts remaining), status-word mappings (`0x63CX` for PUK attempts remaining, `0x6983`, `0x6985`, `0x6A80`, `0x6A86`), and the rule preventing the new PIN from conflicting with the first six PUK digits (the default duress PIN). The generator first checks `sources.json` hashes and both versions' `KeycardApplet.java` and `keycard-go` source; an assertion failure stops generation.
 
 ```bash
 python3 test-vectors/keycard/generate-pin-manage-vectors.py /tmp/oms-keycard-pin-manage-vectors.json
 cmp /tmp/oms-keycard-pin-manage-vectors.json test-vectors/keycard/pin-manage-vectors.json
 ```
 
-向量只核对命令形状与源码事实，不替代实体 NFC 或真卡修改／解锁结论。
+The vectors check only command shapes and source facts; they do not replace physical NFC or physical-card change / unblock results.

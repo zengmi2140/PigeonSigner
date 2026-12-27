@@ -1,4 +1,4 @@
-name: 基础检查
+name: Project checks
 
 'on':
   pull_request:
@@ -16,22 +16,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: 检出代码
+      - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: 检查文档链接和关键配置
+      - name: Check documentation links and key settings
         run: python3 ci/check-docs.py
-      - name: 检查 Android 文案与语言资源
+      - name: Check Android copy and translations
         run: python3 ci/check-localization.py
-      - name: 检查源码规则
+      - name: Check source code rules
         run: |
           if ! command -v rg >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ripgrep
           fi
           sh ci/check-source.sh
-      - name: 检查容器声明与护栏正反例
+      - name: Verify container settings and test the safeguards
         run: |
           python3 ci/check-android-toolchain.py --config-only
           python3 ci/test-source-guards.py

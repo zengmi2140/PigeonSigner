@@ -8,7 +8,7 @@
 //!
 //! Protocol facts, file digests and the production / test CA anchors are fixed in
 //! `test-vectors/keycard/sources.json`; the approved dependency set is listed in
-//! `docs/03-架构设计.md` section 6.1.
+//! `docs/zh-CN/03-architecture.md` section 6.1.
 #![forbid(unsafe_code)]
 
 mod account;

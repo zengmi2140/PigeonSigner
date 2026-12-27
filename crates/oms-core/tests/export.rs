@@ -1,4 +1,4 @@
-//! Signature merge and trim (docs/04-接口与规范.md PSBT verification): the exported PSBT holds
+//! Signature merge and trim (docs/zh-CN/04-interfaces.md PSBT verification): the exported PSBT holds
 //! the unsigned transaction and one verified DER + SIGHASH_ALL low-S signature
 //! per wallet input, nothing else.
 

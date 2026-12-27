@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 查看安全问题报告方式
-    url: https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md#2-如何报告
-    about: 请通过本仓库的 GitHub 私密漏洞报告（Security → Advisories）提交，切勿在公开 Issue 或 PR 中披露漏洞细节。
+  - name: Report a security vulnerability privately
+    url: https://github.com/zengmi2140/PigeonSigner/blob/main/SECURITY.md#2-how-to-report
+    about: Use Security → Advisories to submit a private vulnerability report. Never disclose details in a public issue or pull request.

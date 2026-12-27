@@ -1043,7 +1043,7 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
     use oms_signer_api::ScriptType;
     // 0.16 reports P2TR only while its Schnorr policy is enabled, which is the
     // default this upper bound describes; a card with the policy blocked
-    // reports a strict subset once authorized (docs/protocols/卡片公共接口.md card model rules).
+    // reports a strict subset once authorized (docs/zh-CN/protocols/card-interface.md card model rules).
     let cases = [
         (
             crate::CardModel::SatochipV0_12,

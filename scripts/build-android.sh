@@ -22,7 +22,7 @@ case "${1:-}" in
     ""|--native-only|--check-bindings) ;;
     *) printf 'Usage: %s [--native-only|--check-bindings]\n' "$0" >&2; exit 2 ;;
 esac
-[ -x "$bindgen" ] || { printf 'FAIL: uniffi-bindgen not found at %s; install version %s or set OMS_BINDGEN (see docs/development/快速开始.md)\n' "$bindgen" "$bindgen_version" >&2; exit 1; }
+[ -x "$bindgen" ] || { printf 'FAIL: uniffi-bindgen not found at %s; install version %s or set OMS_BINDGEN (see docs/en/development/quick-start.md)\n' "$bindgen" "$bindgen_version" >&2; exit 1; }
 cargo build --locked -p oms-ffi
 binding_out=app-android/src/main/generated
 if [ "${1:-}" = --check-bindings ]; then
@@ -53,7 +53,7 @@ if [ "${1:-}" = --check-bindings ]; then
 fi
 test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = "$ndk_version"
 # Panic source locations must not encode the checkout or registry cache path.
-# The internal Debug acceptance build uses isolated artifacts (docs/protocols/Keycard.md BIP86 Schnorr signing).
+# The internal Debug acceptance build uses isolated artifacts (docs/en/protocols/keycard.md BIP86 Schnorr signing).
 features=""
 native_out="app-android/src/main/jniLibs"
 if [ "${OMS_KEYCARD_BIP86_ACCEPTANCE:-0}" = "1" ]; then
@@ -64,6 +64,6 @@ fi
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/oms --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
     cargo ndk -t arm64-v8a -t x86_64 -o "$native_out" build --release --locked -p oms-ffi $features
 if [ "${1:-}" != --native-only ]; then
-    [ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
+    [ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/en/development/quick-start.md)\n' "$gradle" >&2; exit 1; }
     "$gradle" -p app-android assembleDebug assembleRelease lint --console=plain
 fi

@@ -13,7 +13,7 @@ PY
 gradle_version="$(toolchain_value gradle)"
 gradle="${OMS_GRADLE:-$(command -v gradle 2>/dev/null || true)}"
 [ -n "$gradle" ] || gradle="$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle"
-[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
+[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/en/development/quick-start.md)\n' "$gradle" >&2; exit 1; }
 python3 ci/check-android-toolchain.py
 python3 ci/check-localization.py
 sh scripts/build-android.sh --check-bindings

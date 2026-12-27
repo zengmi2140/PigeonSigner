@@ -2,6 +2,7 @@
 """Exercise documentation discovery and validation in an isolated Git repository."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import importlib.util
 from io import StringIO
 import os
@@ -45,10 +46,55 @@ class DocumentationChecks(unittest.TestCase):
         self.assertEqual(status, expected, output.getvalue())
         return output.getvalue()
 
+    def test_translation_status(self):
+        source = self.root / "docs/zh-CN/design/guide.md"
+        translation = self.root / "docs/en/design/guide.md"
+        for path in (source, translation):
+            path.parent.mkdir(parents=True)
+        source.write_bytes("指南\r\n".encode())
+        self.assertIn("missing translation", self.check(0))
+        translation.write_text("# Guide")
+        self.assertIn("invalid source-sha256", self.check(1))
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        translation.write_text(f"<!-- source-sha256: {digest} -->\n# Guide")
+        self.assertNotIn("WARN", self.check(0))
+        source.write_text("新版指南")
+        self.assertIn("outdated translation", self.check(0))
+        source.unlink()
+        self.assertIn("missing source", self.check(1))
+
+    def test_root_translation_pairs(self):
+        for stem in ("CONTRIBUTING", "SECURITY"):
+            source = self.root / f"{stem}.zh-CN.md"
+            target = self.root / f"{stem}.md"
+            source.write_text(f"[English]({target.name})")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            target.write_text(f"<!-- source-sha256: {digest} -->\n[简体中文]({source.name})")
+            self.assertNotIn("WARN", self.check(0))
+            source.write_text(source.read_text() + "\n更新")
+            self.assertIn(f"outdated translation: {target.name}", self.check(0))
+            target.write_text("# Missing header")
+            self.assertIn("invalid source-sha256", self.check(1))
+            source.unlink()
+            target.unlink()
+
     def test_readme_requires_warning_and_navigation(self):
-        links = " ".join(f"[link]({target})" for target in self.docs.PUBLIC_LINKS)
+        original = " ".join(f"[link]({target})" for target in self.docs.PUBLIC_LINKS)
         for name, phrases in self.docs.WARNINGS.items():
+            links = original.replace("docs/zh-CN/", "docs/en/") if name == "README.md" else original
+            if name == "README.zh-CN.md":
+                links = links.replace("SECURITY.md", "SECURITY.zh-CN.md").replace("CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md")
+            wrong = links.replace("docs/en/", "docs/zh-CN/") if name == "README.md" else links.replace("docs/zh-CN/", "docs/en/")
             warning = "> " + " ".join(phrases)
+            missing = []
+            self.docs.check_readme(name, warning + "\n" + wrong, missing)
+            self.assertTrue(any("quick-start.md" in e for e in missing))
+            for stem in ("SECURITY", "CONTRIBUTING"):
+                expected = stem + (".md" if name == "README.md" else ".zh-CN.md")
+                other = stem + (".zh-CN.md" if name == "README.md" else ".md")
+                errors = []
+                self.docs.check_readme(name, warning + "\n" + links.replace(expected, other), errors)
+                self.assertTrue(any(expected in e for e in errors))
             errors = []
             self.docs.check_readme(name, warning + "\n" + links, errors)
             self.assertEqual(errors, [])
@@ -57,6 +103,16 @@ class DocumentationChecks(unittest.TestCase):
             errors.clear()
             self.docs.check_readme(name, warning + "\n" + links.replace("TERMS.md", "bad.md"), errors)
             self.assertTrue(any("TERMS.md" in e for e in errors))
+            extra_doc = "docs/zh-CN/01-product-specification.md" if name == "README.md" else "docs/en/01-product-specification.md"
+            extra_root = "SECURITY.zh-CN.md" if name == "README.md" else "SECURITY.md"
+            for extra in (extra_doc, extra_root):
+                errors.clear()
+                self.docs.check_readme(name, warning + "\n" + links + f" [extra]({extra})", errors)
+                self.assertTrue(any("wrong-language link" in e and extra in e for e in errors))
+
+    def test_slugify_strips_curly_apostrophes(self):
+        self.assertEqual(self.docs.slugify("Ian Coleman’s tool"), "ian-colemans-tool")
+        self.assertEqual(self.docs.slugify("‘Quoted’ title"), "quoted-title")
 
     def test_policy_resources_require_both_sections(self):
         xml = '<resources><string name="help_terms_risk">risk</string></resources>'

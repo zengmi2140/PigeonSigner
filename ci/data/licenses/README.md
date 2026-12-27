@@ -1,12 +1,12 @@
-# 许可证构建数据
+# License Build Data
 
-> **读者**：维护 Android 许可证打包及发布包检查的人。
+> **Audience**: People maintaining Android license packaging and release package checks.
 
-本目录保存 Android 构建和包检查使用的固定输入。
+This directory contains fixed inputs used by Android builds and package checks.
 
-| 输入 | 用途 |
+| Input | Purpose |
 | --- | --- |
-| [runtime-licenses.json](runtime-licenses.json) | [Gradle 构建配置](../../../app-android/build.gradle.kts)中的 `prepareLicenseAssets` 任务和 [ci/prepare-licenses.py](../../prepare-licenses.py) 用它收集运行时依赖的许可证。 |
-| [license-sources.json](license-sources.json) | [ci/check-package.py](../../check-package.py) 用它校验上游许可证原文与包内允许条目。 |
+| [runtime-licenses.json](runtime-licenses.json) | Used by the `prepareLicenseAssets` task in the [Gradle build configuration](../../../app-android/build.gradle.kts) and [ci/prepare-licenses.py](../../prepare-licenses.py) to collect runtime dependency licenses. |
+| [license-sources.json](license-sources.json) | Used by [ci/check-package.py](../../check-package.py) to verify upstream license texts and permitted package entries. |
 
-依赖变化时，按[审批流程](../../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)更新对应清单。构建生成的许可证文件位于 `app-android/build/generated/license-assets/`。
+When dependencies change, update the relevant manifests under the [approval process](../../../docs/en/05-development-principles.md#21-source-approval-for-dependencies-and-test-vectors). Generated license files are located in `app-android/build/generated/license-assets/`.

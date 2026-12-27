@@ -1,19 +1,20 @@
-<!-- 疑似漏洞请按 SECURITY.md 私下报告。勿提交助记词、PIN、PUK、真实钱包资料或未脱敏日志。 -->
-关联 Issue：<!-- 填写 #编号 -->
+<!-- Follow SECURITY.md to report suspected vulnerabilities privately. Never include recovery phrases, PINs, PUKs, real wallet data, or unredacted logs. -->
+<!-- You can write in English or Chinese. -->
+Related issue: <!-- #123 -->
 
-## 做了什么
+## What changed?
 
-<!-- 什么情况下会遇到问题？改动后有什么不同？ -->
+<!-- When does the problem occur? What changes for the user or developer? -->
 
-## 验证了什么
+## What did you verify?
 
-<!-- 列出实际运行的命令和退出结果。文档改动说明怎样核对引用与命令。 -->
-<!-- 如适用，补充公开测试向量、独立工具及结果、设备与卡片版本或候选包摘要。 -->
+<!-- List the commands you ran and their exit status. For documentation, explain how you checked links, references, and commands. -->
+<!-- Where relevant, include public test vectors, independent tools and results, device and card versions, or the candidate APK digest. -->
 
-## 还没验证什么
+## What still needs testing?
 
-<!-- 哪些相关场景仍待验证？请区分模拟测试、真卡操作和相机实扫。没有则写“无”。 -->
+<!-- Distinguish simulations from tests with physical cards and actual camera scans. Write “None” if nothing remains. -->
 
-## 已知问题与待决定
+## Known limitations and open questions
 
-<!-- 说明剩余限制、需要审查者决定的事项及文档同步情况。涉及依赖或向量时，附审批依据与结论。没有则写“无”。 -->
+<!-- Note any limitations, decisions for reviewers, and documentation updates. For dependency or test vector changes, include the basis for approval and the decision. Write “None” if none apply. -->

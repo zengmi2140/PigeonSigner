@@ -1,24 +1,24 @@
-# 内置键盘的公开输入预期
+# Test cases for the built-in keyboard
 
-> **读者**：实现与验证 Android 秘密输入边界的人
+> **Audience**: People implementing and verifying Android secret-input boundaries.
 
-来源、固定 commit、文件摘要和二进制格式以 `sources.json` 为准；修改来源或预期前按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-依赖与测试向量的来源审批)审批。
+See `sources.json` for sources, pinned commits, file digests, and binary formats. Changes to sources or expectations require approval under [the source approval rules](../../docs/en/05-development-principles.md#21-source-approval-for-dependencies-and-test-vectors).
 
-- 产品资源 `app-android/src/main/assets/bip39-english.txt` 是规范原始英文词表，随附 MIT 许可。它是全部 2048 个公开词，不是某个测试助记词的词序列。
-- `utf8.bin` 由项目外的 CPython 内置 UTF-8 编码器产生，覆盖标量的 1–4 字节边界、NUL、重音的组合/分解原始输入。它只裁定传输字节，不裁定种子派生或 NFKD 规范化。
-- 产品输入缓冲只接收整数码点、保留可清零字节，规范化仍由 Rust 负责。
+- The product asset `app-android/src/main/assets/bip39-english.txt` is the canonical original English wordlist, supplied under the MIT license. It contains all 2048 public words, not the word sequence of a test mnemonic.
+- `utf8.bin` is produced by the external CPython built-in UTF-8 encoder. It covers the 1–4 byte scalar boundaries, NUL, and raw composed/decomposed accented input. It checks only the bytes sent, not seed derivation or NFKD normalization.
+- The product input buffer accepts integer code points only and retains clearable bytes; Rust remains responsible for normalization.
 
-复核二进制预期：
+To verify the binary expectations:
 
 ```bash
 python3 test-vectors/input/generate.py
 ```
 
-该脚本先与批准摘要比对，再写回同样的公开字节。修改预期必须先走项目审批，不能从 OMS 输出反推预期。
+The script checks the approved digest before writing back the same public bytes. Changes to expectations require project approval first; expectations must not be inferred from OMS output.
 
-`seed-ui.json` / `seed-ui.bin` 按 A-024 记录 7 组公开导入向量，包括 12/24 词、空/ASCII passphrase、Unicode 组合/分解与混合标量。`generate-seed-ui.py` 使用[既有词表来源清单](sources.json)记录的固定 python-mnemonic 身份，以及 [Ian Coleman 固定来源清单](../ian-coleman/sources.json) 所指 0.5.6 离线文件中的 bitcoinjs 模块，独立生成指纹和主网 BIP84 账户 0 收款地址 0；与官方 BIP39 根键、BIP84 地址交叉断言。该操作是外部库裁判，未操作浏览器 UI；它复现固定公开预期，不把当前 `ci/toolchain.json` 政策值当作历史来源身份。
+`seed-ui.json` / `seed-ui.bin` record seven sets of public import vectors under A-024, including 12/24 words, empty/ASCII passphrases, Unicode composition/decomposition, and mixed scalars. `generate-seed-ui.py` independently generates fingerprints and mainnet BIP84 account 0 receive address 0 using the pinned python-mnemonic identity in the [existing wordlist source manifest](sources.json) and the bitcoinjs module in the 0.5.6 offline file identified by the [pinned Ian Coleman source manifest](../ian-coleman/sources.json). It cross-checks against the official BIP39 root key and BIP84 address. This is an external-library verification, not a browser UI exercise; it reproduces pinned public expectations without treating the current `ci/toolchain.json` policy value as a historical source identity.
 
-二进制格式依次为 BE u32 案例数；每例 BE u32 词数、BE u16 词序号；BE u32 码点数、BE u32 码点；案例名、指纹、地址各为 BE u16 长度加 ASCII 字节。只放进独立测试 APK。
+The binary format consists of a BE u32 case count; for each case, a BE u32 word count and BE u16 word indices; a BE u32 code-point count and BE u32 code points; and the case name, fingerprint, and address, each as a BE u16 length followed by ASCII bytes. It is included only in the separate test APK.
 
 ```bash
 python3 test-vectors/input/generate-seed-ui.py
