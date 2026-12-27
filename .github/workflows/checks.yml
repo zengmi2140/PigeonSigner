@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   checks:
-    name: 文档、本地化与源码规则
+    name: Docs, localization, and source rules
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
